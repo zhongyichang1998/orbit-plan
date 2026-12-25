@@ -1,22 +1,127 @@
-import { PrismaClient, WorkspaceRole, WorkspaceType } from "@prisma/client";
+import {
+  PrismaClient,
+  Priority,
+  ProjectStatus,
+  RagStatus,
+  TaskStatus,
+  TaskType,
+  WorkspaceRole,
+  WorkspaceType,
+} from "@prisma/client";
+import { addDays, startOfDay } from "date-fns";
+import { hashPassword } from "../src/lib/password";
+import { recalculateProjectRollups } from "../src/lib/wbs-rollup";
 
 const prisma = new PrismaClient();
 
+function d(offsetDays: number): Date {
+  return addDays(startOfDay(new Date()), offsetDays);
+}
+
+async function upsertTask(data: {
+  id: string;
+  projectId: string;
+  parentId?: string | null;
+  wbsCode: string;
+  sortOrder: number;
+  title: string;
+  description?: string;
+  type: TaskType;
+  status: TaskStatus;
+  priority: Priority;
+  assigneeId?: string | null;
+  startDate: Date;
+  endDate: Date;
+  estimatedHours: number;
+  progress: number;
+}) {
+  return prisma.wbsTask.upsert({
+    where: { id: data.id },
+    update: {
+      parentId: data.parentId ?? null,
+      wbsCode: data.wbsCode,
+      sortOrder: data.sortOrder,
+      title: data.title,
+      description: data.description ?? null,
+      type: data.type,
+      status: data.status,
+      priority: data.priority,
+      assigneeId: data.assigneeId ?? null,
+      startDate: data.startDate,
+      endDate: data.endDate,
+      estimatedHours: data.estimatedHours,
+      progress: data.progress,
+    },
+    create: {
+      id: data.id,
+      projectId: data.projectId,
+      parentId: data.parentId ?? null,
+      wbsCode: data.wbsCode,
+      sortOrder: data.sortOrder,
+      title: data.title,
+      description: data.description ?? null,
+      type: data.type,
+      status: data.status,
+      priority: data.priority,
+      assigneeId: data.assigneeId ?? null,
+      startDate: data.startDate,
+      endDate: data.endDate,
+      estimatedHours: data.estimatedHours,
+      progress: data.progress,
+    },
+  });
+}
+
 async function main() {
+  const defaultPasswordHash = hashPassword("Orbit1234!");
+
+  // 1. Seed Users
   const demoUser = await prisma.user.upsert({
     where: { email: "demo@orbitplan.local" },
-    update: {
-      name: "张明 · 演示账号",
-      locale: "zh-CN",
-    },
+    update: { name: "张明 · 演示账号", locale: "zh-CN", passwordHash: defaultPasswordHash },
     create: {
       email: "demo@orbitplan.local",
       name: "张明 · 演示账号",
       locale: "zh-CN",
+      passwordHash: defaultPasswordHash,
     },
   });
 
-  const personalWorkspace = await prisma.workspace.upsert({
+  const pmoUser = await prisma.user.upsert({
+    where: { email: "pmo@orbitplan.local" },
+    update: { name: "林悦 · PMO总监", locale: "zh-CN", passwordHash: defaultPasswordHash },
+    create: {
+      email: "pmo@orbitplan.local",
+      name: "林悦 · PMO总监",
+      locale: "zh-CN",
+      passwordHash: defaultPasswordHash,
+    },
+  });
+
+  const pmUser = await prisma.user.upsert({
+    where: { email: "pm@orbitplan.local" },
+    update: { name: "陈浩 · 项目经理", locale: "zh-CN", passwordHash: defaultPasswordHash },
+    create: {
+      email: "pm@orbitplan.local",
+      name: "陈浩 · 项目经理",
+      locale: "zh-CN",
+      passwordHash: defaultPasswordHash,
+    },
+  });
+
+  const devUser = await prisma.user.upsert({
+    where: { email: "dev@orbitplan.local" },
+    update: { name: "苏然 · 研发工程师", locale: "zh-CN", passwordHash: defaultPasswordHash },
+    create: {
+      email: "dev@orbitplan.local",
+      name: "苏然 · 研发工程师",
+      locale: "zh-CN",
+      passwordHash: defaultPasswordHash,
+    },
+  });
+
+  // 2. Seed Workspaces
+  const personalWs = await prisma.workspace.upsert({
     where: { slug: "demo-personal" },
     update: {
       name: "张明的个人空间",
@@ -31,7 +136,7 @@ async function main() {
     },
   });
 
-  const enterpriseWorkspace = await prisma.workspace.upsert({
+  const enterpriseWs = await prisma.workspace.upsert({
     where: { slug: "orbit-tech-demo" },
     update: {
       name: "星轨科技（演示企业）",
@@ -46,39 +151,740 @@ async function main() {
     },
   });
 
-  await prisma.workspaceMember.upsert({
-    where: {
-      workspaceId_userId: {
-        workspaceId: personalWorkspace.id,
-        userId: demoUser.id,
-      },
+  // 3. Seed Memberships
+  const memberships = [
+    { workspaceId: personalWs.id, userId: demoUser.id, role: WorkspaceRole.OWNER },
+    { workspaceId: enterpriseWs.id, userId: demoUser.id, role: WorkspaceRole.OWNER },
+    { workspaceId: enterpriseWs.id, userId: pmoUser.id, role: WorkspaceRole.PMO },
+    { workspaceId: enterpriseWs.id, userId: pmUser.id, role: WorkspaceRole.PROJECT_MANAGER },
+    { workspaceId: enterpriseWs.id, userId: devUser.id, role: WorkspaceRole.MEMBER },
+  ];
+
+  for (const m of memberships) {
+    await prisma.workspaceMember.upsert({
+      where: { workspaceId_userId: { workspaceId: m.workspaceId, userId: m.userId } },
+      update: { role: m.role },
+      create: m,
+    });
+  }
+
+  // 4. Seed Personal Lightweight Project
+  const personalProject = await prisma.project.upsert({
+    where: { workspaceId_code: { workspaceId: personalWs.id, code: "PER-2026-001" } },
+    update: {
+      name: "2027 个人成长与技术体系升级",
+      description: "围绕云原生架构、PPM 管理方法论与系统复盘的个人年度成长计划。",
+      status: ProjectStatus.ACTIVE,
+      ragStatus: RagStatus.GREEN,
+      priority: Priority.HIGH,
+      ownerId: demoUser.id,
+      startDate: d(-7),
+      endDate: d(45),
     },
-    update: { role: WorkspaceRole.OWNER },
     create: {
-      workspaceId: personalWorkspace.id,
-      userId: demoUser.id,
-      role: WorkspaceRole.OWNER,
+      workspaceId: personalWs.id,
+      code: "PER-2026-001",
+      name: "2027 个人成长与技术体系升级",
+      description: "围绕云原生架构、PPM 管理方法论与系统复盘的个人年度成长计划。",
+      status: ProjectStatus.ACTIVE,
+      ragStatus: RagStatus.GREEN,
+      priority: Priority.HIGH,
+      ownerId: demoUser.id,
+      startDate: d(-7),
+      endDate: d(45),
     },
   });
 
-  await prisma.workspaceMember.upsert({
-    where: {
-      workspaceId_userId: {
-        workspaceId: enterpriseWorkspace.id,
-        userId: demoUser.id,
-      },
+  await upsertTask({
+    id: "seed-per-phase-1",
+    projectId: personalProject.id,
+    wbsCode: "1",
+    sortOrder: 1,
+    title: "阶段 1：知识体系梳理",
+    type: TaskType.PHASE,
+    status: TaskStatus.IN_PROGRESS,
+    priority: Priority.HIGH,
+    assigneeId: demoUser.id,
+    startDate: d(-7),
+    endDate: d(14),
+    estimatedHours: 24,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-per-task-1-1",
+    projectId: personalProject.id,
+    parentId: "seed-per-phase-1",
+    wbsCode: "1.1",
+    sortOrder: 1,
+    title: "整理 PPM 与易趋核心流程笔记",
+    type: TaskType.TASK,
+    status: TaskStatus.DONE,
+    priority: Priority.HIGH,
+    assigneeId: demoUser.id,
+    startDate: d(-7),
+    endDate: d(-2),
+    estimatedHours: 8,
+    progress: 100,
+  });
+  await upsertTask({
+    id: "seed-per-task-1-2",
+    projectId: personalProject.id,
+    parentId: "seed-per-phase-1",
+    wbsCode: "1.2",
+    sortOrder: 2,
+    title: "完成 Next.js App Router 性能优化实践",
+    type: TaskType.TASK,
+    status: TaskStatus.IN_PROGRESS,
+    priority: Priority.MEDIUM,
+    assigneeId: demoUser.id,
+    startDate: d(-1),
+    endDate: d(10),
+    estimatedHours: 16,
+    progress: 50,
+  });
+  await upsertTask({
+    id: "seed-per-phase-2",
+    projectId: personalProject.id,
+    wbsCode: "2",
+    sortOrder: 2,
+    title: "阶段 2：输出与复盘",
+    type: TaskType.PHASE,
+    status: TaskStatus.TODO,
+    priority: Priority.MEDIUM,
+    assigneeId: demoUser.id,
+    startDate: d(15),
+    endDate: d(35),
+    estimatedHours: 16,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-per-ms-2-1",
+    projectId: personalProject.id,
+    parentId: "seed-per-phase-2",
+    wbsCode: "2.1",
+    sortOrder: 1,
+    title: "发布个人年度技术与管理复盘文章",
+    type: TaskType.MILESTONE,
+    status: TaskStatus.TODO,
+    priority: Priority.HIGH,
+    assigneeId: demoUser.id,
+    startDate: d(35),
+    endDate: d(35),
+    estimatedHours: 4,
+    progress: 0,
+  });
+
+  // 5. Seed Personal Todos (8 realistic Chinese items)
+  const todos = [
+    {
+      id: "seed-todo-1",
+      title: "审核核心交易系统云原生重构 Sprint 2 排期",
+      notes: "重点关注压测环境准备时间与里程碑节点。",
+      completed: false,
+      isMyDay: true,
+      priority: Priority.URGENT,
+      dueDate: d(0),
+      tags: ["工作", "项目"],
+      projectId: personalProject.id,
     },
-    update: { role: WorkspaceRole.OWNER },
+    {
+      id: "seed-todo-2",
+      title: "整理 Q1 个人 OKR 与关键产出清单",
+      notes: "对照去年目标完成情况补充 3 个可量化 KR。",
+      completed: false,
+      isMyDay: true,
+      priority: Priority.HIGH,
+      dueDate: d(0),
+      tags: ["复盘", "规划"],
+      projectId: personalProject.id,
+    },
+    {
+      id: "seed-todo-3",
+      title: "阅读《项目组合管理实践指南》第 4 章",
+      notes: "记录需求打分模型与 Stage-Gate 门控指标。",
+      completed: false,
+      isMyDay: true,
+      priority: Priority.MEDIUM,
+      dueDate: d(1),
+      tags: ["学习"],
+      projectId: null,
+    },
+    {
+      id: "seed-todo-4",
+      title: "回复 PMO 关于等保三级预算拆分邮件",
+      notes: null,
+      completed: true,
+      isMyDay: true,
+      priority: Priority.HIGH,
+      dueDate: d(0),
+      tags: ["工作"],
+      projectId: null,
+    },
+    {
+      id: "seed-todo-5",
+      title: "预订下周跨部门架构评审会议室",
+      notes: "预计 8 人参会，需配备投屏设备。",
+      completed: false,
+      isMyDay: false,
+      priority: Priority.LOW,
+      dueDate: d(3),
+      tags: ["工作"],
+      projectId: null,
+    },
+    {
+      id: "seed-todo-6",
+      title: "补完上周产品体验走查记录",
+      notes: "聚焦甘特图缩放与拖拽手感改进点。",
+      completed: false,
+      isMyDay: false,
+      priority: Priority.HIGH,
+      dueDate: d(-1),
+      tags: ["复盘", "产品"],
+      projectId: null,
+    },
+    {
+      id: "seed-todo-7",
+      title: "周末健身 5 公里有氧跑",
+      notes: null,
+      completed: false,
+      isMyDay: false,
+      priority: Priority.LOW,
+      dueDate: d(4),
+      tags: ["生活"],
+      projectId: null,
+    },
+    {
+      id: "seed-todo-8",
+      title: "归档 2026 年第四季度个人学习书单",
+      notes: "整理电子笔记并同步知识库。",
+      completed: true,
+      isMyDay: false,
+      priority: Priority.MEDIUM,
+      dueDate: d(-2),
+      tags: ["学习", "复盘"],
+      projectId: null,
+    },
+  ];
+
+  for (const todo of todos) {
+    await prisma.personalTodo.upsert({
+      where: { id: todo.id },
+      update: {
+        title: todo.title,
+        notes: todo.notes,
+        completed: todo.completed,
+        completedAt: todo.completed ? d(-1) : null,
+        isMyDay: todo.isMyDay,
+        priority: todo.priority,
+        dueDate: todo.dueDate,
+        tags: todo.tags,
+        projectId: todo.projectId,
+      },
+      create: {
+        id: todo.id,
+        workspaceId: personalWs.id,
+        userId: demoUser.id,
+        title: todo.title,
+        notes: todo.notes,
+        completed: todo.completed,
+        completedAt: todo.completed ? d(-1) : null,
+        isMyDay: todo.isMyDay,
+        priority: todo.priority,
+        dueDate: todo.dueDate,
+        tags: todo.tags,
+        projectId: todo.projectId,
+      },
+    });
+  }
+
+  // 6. Seed Enterprise Projects
+  const prj1 = await prisma.project.upsert({
+    where: { workspaceId_code: { workspaceId: enterpriseWs.id, code: "PRJ-2026-001" } },
+    update: {
+      name: "核心交易系统云原生重构",
+      description: "将单体交易核心拆分为高可用容器化微服务架构，提升高峰期吞吐与弹性扩容能力。",
+      status: ProjectStatus.ACTIVE,
+      ragStatus: RagStatus.GREEN,
+      priority: Priority.HIGH,
+      ownerId: pmUser.id,
+      startDate: d(-10),
+      endDate: d(38),
+    },
     create: {
-      workspaceId: enterpriseWorkspace.id,
-      userId: demoUser.id,
-      role: WorkspaceRole.OWNER,
+      workspaceId: enterpriseWs.id,
+      code: "PRJ-2026-001",
+      name: "核心交易系统云原生重构",
+      description: "将单体交易核心拆分为高可用容器化微服务架构，提升高峰期吞吐与弹性扩容能力。",
+      status: ProjectStatus.ACTIVE,
+      ragStatus: RagStatus.GREEN,
+      priority: Priority.HIGH,
+      ownerId: pmUser.id,
+      startDate: d(-10),
+      endDate: d(38),
     },
   });
 
-  console.log("Seed completed:", {
-    user: demoUser.email,
-    workspaces: [personalWorkspace.slug, enterpriseWorkspace.slug],
+  // PRJ-2026-001: 3-level WBS tree (12 nodes)
+  await upsertTask({
+    id: "seed-p1-1",
+    projectId: prj1.id,
+    wbsCode: "1",
+    sortOrder: 1,
+    title: "阶段 1：架构规划与基线确立",
+    type: TaskType.PHASE,
+    status: TaskStatus.DONE,
+    priority: Priority.HIGH,
+    assigneeId: pmoUser.id,
+    startDate: d(-10),
+    endDate: d(2),
+    estimatedHours: 48,
+    progress: 100,
+  });
+  await upsertTask({
+    id: "seed-p1-1-1",
+    projectId: prj1.id,
+    parentId: "seed-p1-1",
+    wbsCode: "1.1",
+    sortOrder: 1,
+    title: "领域边界划分与服务拆分方案",
+    type: TaskType.TASK,
+    status: TaskStatus.DONE,
+    priority: Priority.HIGH,
+    assigneeId: demoUser.id,
+    startDate: d(-10),
+    endDate: d(-4),
+    estimatedHours: 24,
+    progress: 100,
+  });
+  await upsertTask({
+    id: "seed-p1-1-2",
+    projectId: prj1.id,
+    parentId: "seed-p1-1",
+    wbsCode: "1.2",
+    sortOrder: 2,
+    title: "架构评审委员会签核",
+    type: TaskType.MILESTONE,
+    status: TaskStatus.DONE,
+    priority: Priority.URGENT,
+    assigneeId: pmoUser.id,
+    startDate: d(-2),
+    endDate: d(-2),
+    estimatedHours: 8,
+    progress: 100,
+  });
+  await upsertTask({
+    id: "seed-p1-2",
+    projectId: prj1.id,
+    wbsCode: "2",
+    sortOrder: 2,
+    title: "阶段 2：核心微服务研发",
+    type: TaskType.PHASE,
+    status: TaskStatus.IN_PROGRESS,
+    priority: Priority.HIGH,
+    assigneeId: pmUser.id,
+    startDate: d(-1),
+    endDate: d(24),
+    estimatedHours: 160,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p1-2-1",
+    projectId: prj1.id,
+    parentId: "seed-p1-2",
+    wbsCode: "2.1",
+    sortOrder: 1,
+    title: "订单与账务服务改造",
+    type: TaskType.PHASE,
+    status: TaskStatus.IN_PROGRESS,
+    priority: Priority.HIGH,
+    assigneeId: devUser.id,
+    startDate: d(-1),
+    endDate: d(15),
+    estimatedHours: 80,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p1-2-1-1",
+    projectId: prj1.id,
+    parentId: "seed-p1-2-1",
+    wbsCode: "2.1.1",
+    sortOrder: 1,
+    title: "订单幂等与分布式事务重构",
+    type: TaskType.TASK,
+    status: TaskStatus.DONE,
+    priority: Priority.HIGH,
+    assigneeId: devUser.id,
+    startDate: d(-1),
+    endDate: d(6),
+    estimatedHours: 40,
+    progress: 100,
+  });
+  await upsertTask({
+    id: "seed-p1-2-1-2",
+    projectId: prj1.id,
+    parentId: "seed-p1-2-1",
+    wbsCode: "2.1.2",
+    sortOrder: 2,
+    title: "账务双写校验与异步对账",
+    type: TaskType.TASK,
+    status: TaskStatus.IN_PROGRESS,
+    priority: Priority.URGENT,
+    assigneeId: demoUser.id,
+    startDate: d(4),
+    endDate: d(15),
+    estimatedHours: 40,
+    progress: 55,
+  });
+  await upsertTask({
+    id: "seed-p1-2-2",
+    projectId: prj1.id,
+    parentId: "seed-p1-2",
+    wbsCode: "2.2",
+    sortOrder: 2,
+    title: "API 网关与服务网格配置",
+    type: TaskType.TASK,
+    status: TaskStatus.IN_REVIEW,
+    priority: Priority.MEDIUM,
+    assigneeId: devUser.id,
+    startDate: d(5),
+    endDate: d(18),
+    estimatedHours: 40,
+    progress: 80,
+  });
+  await upsertTask({
+    id: "seed-p1-2-3",
+    projectId: prj1.id,
+    parentId: "seed-p1-2",
+    wbsCode: "2.3",
+    sortOrder: 3,
+    title: "开发封板与提测里程碑",
+    type: TaskType.MILESTONE,
+    status: TaskStatus.TODO,
+    priority: Priority.HIGH,
+    assigneeId: pmUser.id,
+    startDate: d(24),
+    endDate: d(24),
+    estimatedHours: 8,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p1-3",
+    projectId: prj1.id,
+    wbsCode: "3",
+    sortOrder: 3,
+    title: "阶段 3：压测与灰度切换",
+    type: TaskType.PHASE,
+    status: TaskStatus.TODO,
+    priority: Priority.HIGH,
+    assigneeId: pmUser.id,
+    startDate: d(25),
+    endDate: d(38),
+    estimatedHours: 56,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p1-3-1",
+    projectId: prj1.id,
+    parentId: "seed-p1-3",
+    wbsCode: "3.1",
+    sortOrder: 1,
+    title: "全链路 3x 峰值压力测试",
+    type: TaskType.TASK,
+    status: TaskStatus.TODO,
+    priority: Priority.HIGH,
+    assigneeId: devUser.id,
+    startDate: d(25),
+    endDate: d(32),
+    estimatedHours: 32,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p1-3-2",
+    projectId: prj1.id,
+    parentId: "seed-p1-3",
+    wbsCode: "3.2",
+    sortOrder: 2,
+    title: "生产流量全量切流上线",
+    type: TaskType.MILESTONE,
+    status: TaskStatus.TODO,
+    priority: Priority.URGENT,
+    assigneeId: pmoUser.id,
+    startDate: d(38),
+    endDate: d(38),
+    estimatedHours: 8,
+    progress: 0,
+  });
+
+  // PRJ-2026-002: 8 nodes
+  const prj2 = await prisma.project.upsert({
+    where: { workspaceId_code: { workspaceId: enterpriseWs.id, code: "PRJ-2026-002" } },
+    update: {
+      name: "集团数据中台二期建设",
+      description: "统一指标口径与实时数仓建设，支撑经营驾驶舱与财务月结自动化。",
+      status: ProjectStatus.ACTIVE,
+      ragStatus: RagStatus.AMBER,
+      priority: Priority.URGENT,
+      ownerId: demoUser.id,
+      startDate: d(-8),
+      endDate: d(42),
+    },
+    create: {
+      workspaceId: enterpriseWs.id,
+      code: "PRJ-2026-002",
+      name: "集团数据中台二期建设",
+      description: "统一指标口径与实时数仓建设，支撑经营驾驶舱与财务月结自动化。",
+      status: ProjectStatus.ACTIVE,
+      ragStatus: RagStatus.AMBER,
+      priority: Priority.URGENT,
+      ownerId: demoUser.id,
+      startDate: d(-8),
+      endDate: d(42),
+    },
+  });
+
+  await upsertTask({
+    id: "seed-p2-1",
+    projectId: prj2.id,
+    wbsCode: "1",
+    sortOrder: 1,
+    title: "阶段 1：数据治理与标准定义",
+    type: TaskType.PHASE,
+    status: TaskStatus.IN_PROGRESS,
+    priority: Priority.HIGH,
+    assigneeId: demoUser.id,
+    startDate: d(-8),
+    endDate: d(12),
+    estimatedHours: 64,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p2-1-1",
+    projectId: prj2.id,
+    parentId: "seed-p2-1",
+    wbsCode: "1.1",
+    sortOrder: 1,
+    title: "核心经营指标字典统一",
+    type: TaskType.TASK,
+    status: TaskStatus.DONE,
+    priority: Priority.HIGH,
+    assigneeId: pmoUser.id,
+    startDate: d(-8),
+    endDate: d(-1),
+    estimatedHours: 24,
+    progress: 100,
+  });
+  await upsertTask({
+    id: "seed-p2-1-2",
+    projectId: prj2.id,
+    parentId: "seed-p2-1",
+    wbsCode: "1.2",
+    sortOrder: 2,
+    title: "主数据血缘采集与质量校验规则",
+    type: TaskType.TASK,
+    status: TaskStatus.IN_PROGRESS,
+    priority: Priority.URGENT,
+    assigneeId: devUser.id,
+    startDate: d(0),
+    endDate: d(12),
+    estimatedHours: 40,
+    progress: 40,
+  });
+  await upsertTask({
+    id: "seed-p2-2",
+    projectId: prj2.id,
+    wbsCode: "2",
+    sortOrder: 2,
+    title: "阶段 2：实时湖仓与指标服务",
+    type: TaskType.PHASE,
+    status: TaskStatus.TODO,
+    priority: Priority.HIGH,
+    assigneeId: pmUser.id,
+    startDate: d(13),
+    endDate: d(36),
+    estimatedHours: 96,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p2-2-1",
+    projectId: prj2.id,
+    parentId: "seed-p2-2",
+    wbsCode: "2.1",
+    sortOrder: 1,
+    title: "CDC 实时同步管道部署",
+    type: TaskType.TASK,
+    status: TaskStatus.IN_PROGRESS,
+    priority: Priority.HIGH,
+    assigneeId: devUser.id,
+    startDate: d(13),
+    endDate: d(24),
+    estimatedHours: 48,
+    progress: 20,
+  });
+  await upsertTask({
+    id: "seed-p2-2-2",
+    projectId: prj2.id,
+    parentId: "seed-p2-2",
+    wbsCode: "2.2",
+    sortOrder: 2,
+    title: "高管驾驶舱 API 聚合层开发",
+    type: TaskType.TASK,
+    status: TaskStatus.TODO,
+    priority: Priority.MEDIUM,
+    assigneeId: demoUser.id,
+    startDate: d(22),
+    endDate: d(34),
+    estimatedHours: 40,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p2-2-3",
+    projectId: prj2.id,
+    parentId: "seed-p2-2",
+    wbsCode: "2.3",
+    sortOrder: 3,
+    title: "业务试运行验收",
+    type: TaskType.MILESTONE,
+    status: TaskStatus.TODO,
+    priority: Priority.HIGH,
+    assigneeId: pmoUser.id,
+    startDate: d(36),
+    endDate: d(36),
+    estimatedHours: 8,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p2-3",
+    projectId: prj2.id,
+    wbsCode: "3",
+    sortOrder: 3,
+    title: "二期正式上线与移交运维",
+    type: TaskType.MILESTONE,
+    status: TaskStatus.TODO,
+    priority: Priority.URGENT,
+    assigneeId: demoUser.id,
+    startDate: d(42),
+    endDate: d(42),
+    estimatedHours: 8,
+    progress: 0,
+  });
+
+  // PRJ-2026-003: 5 nodes
+  const prj3 = await prisma.project.upsert({
+    where: { workspaceId_code: { workspaceId: enterpriseWs.id, code: "PRJ-2026-003" } },
+    update: {
+      name: "年度信息安全等保三级合规",
+      description: "完成漏洞扫描、权限审计整改、安全设备升级与测评机构复测取证。",
+      status: ProjectStatus.PLANNING,
+      ragStatus: RagStatus.GREEN,
+      priority: Priority.MEDIUM,
+      ownerId: pmoUser.id,
+      startDate: d(2),
+      endDate: d(44),
+    },
+    create: {
+      workspaceId: enterpriseWs.id,
+      code: "PRJ-2026-003",
+      name: "年度信息安全等保三级合规",
+      description: "完成漏洞扫描、权限审计整改、安全设备升级与测评机构复测取证。",
+      status: ProjectStatus.PLANNING,
+      ragStatus: RagStatus.GREEN,
+      priority: Priority.MEDIUM,
+      ownerId: pmoUser.id,
+      startDate: d(2),
+      endDate: d(44),
+    },
+  });
+
+  await upsertTask({
+    id: "seed-p3-1",
+    projectId: prj3.id,
+    wbsCode: "1",
+    sortOrder: 1,
+    title: "阶段 1：差距分析与整改计划",
+    type: TaskType.PHASE,
+    status: TaskStatus.TODO,
+    priority: Priority.MEDIUM,
+    assigneeId: pmoUser.id,
+    startDate: d(2),
+    endDate: d(18),
+    estimatedHours: 32,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p3-1-1",
+    projectId: prj3.id,
+    parentId: "seed-p3-1",
+    wbsCode: "1.1",
+    sortOrder: 1,
+    title: "资产清点与网络边界安全扫描",
+    type: TaskType.TASK,
+    status: TaskStatus.TODO,
+    priority: Priority.HIGH,
+    assigneeId: devUser.id,
+    startDate: d(2),
+    endDate: d(10),
+    estimatedHours: 16,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p3-1-2",
+    projectId: prj3.id,
+    parentId: "seed-p3-1",
+    wbsCode: "1.2",
+    sortOrder: 2,
+    title: "输出整改清单与排期方案",
+    type: TaskType.TASK,
+    status: TaskStatus.TODO,
+    priority: Priority.MEDIUM,
+    assigneeId: pmUser.id,
+    startDate: d(11),
+    endDate: d(18),
+    estimatedHours: 16,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p3-2",
+    projectId: prj3.id,
+    wbsCode: "2",
+    sortOrder: 2,
+    title: "安全策略整改与日志留存加固",
+    type: TaskType.TASK,
+    status: TaskStatus.TODO,
+    priority: Priority.HIGH,
+    assigneeId: devUser.id,
+    startDate: d(19),
+    endDate: d(35),
+    estimatedHours: 40,
+    progress: 0,
+  });
+  await upsertTask({
+    id: "seed-p3-3",
+    projectId: prj3.id,
+    wbsCode: "3",
+    sortOrder: 3,
+    title: "等保三级测评通过取证",
+    type: TaskType.MILESTONE,
+    status: TaskStatus.TODO,
+    priority: Priority.HIGH,
+    assigneeId: pmoUser.id,
+    startDate: d(44),
+    endDate: d(44),
+    estimatedHours: 8,
+    progress: 0,
+  });
+
+  // 7. Recalculate WBS codes, parent progress & project progress rollups
+  const projectIds = [personalProject.id, prj1.id, prj2.id, prj3.id];
+  const progressMap: Record<string, number> = {};
+  for (const pid of projectIds) {
+    progressMap[pid] = await prisma.$transaction((tx) => recalculateProjectRollups(tx, pid));
+  }
+
+  console.log("Phase 1 seed completed:", {
+    users: [demoUser.email, pmoUser.email, pmUser.email, devUser.email],
+    workspaces: [personalWs.slug, enterpriseWs.slug],
+    todos: todos.length,
+    projectProgress: progressMap,
   });
 }
 
