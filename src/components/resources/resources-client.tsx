@@ -15,7 +15,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { buildWeekBuckets, computeCapacityHeatmap } from "@/lib/resource-capacity";
+import { buildWeekBuckets, computeCapacityHeatmap, type CapacityOverlayTaskInput, type CapacityOverlayTimesheetInput } from "@/lib/resource-capacity";
 import { formatUtcDateKey } from "@/lib/timesheet";
 import {
   getInitials,
@@ -39,6 +39,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AnimatedTabs } from "@/components/ui/animated-tabs";
 
 type ResourceTab = "heatmap" | "profiles" | "org";
+type HeatmapLayer = "combined" | "allocation" | "task" | "actual";
 
 interface ProjectOption {
   id: string;
@@ -52,6 +53,8 @@ interface ResourcesClientProps {
   initialDepartments: DepartmentDTO[];
   initialJobRoles: JobRoleDTO[];
   initialAllocations: ResourceAllocationDTO[];
+  wbsTaskOverlays?: CapacityOverlayTaskInput[];
+  timesheetOverlays?: CapacityOverlayTimesheetInput[];
   projects: ProjectOption[];
   initialWeekAnchor: string;
   canManage: boolean;
@@ -78,12 +81,15 @@ export function ResourcesClient({
   initialDepartments,
   initialJobRoles,
   initialAllocations,
+  wbsTaskOverlays = [],
+  timesheetOverlays = [],
   projects,
   initialWeekAnchor,
   canManage,
   canAllocate,
 }: ResourcesClientProps) {
   const [activeTab, setActiveTab] = React.useState<ResourceTab>("heatmap");
+  const [heatmapLayer, setHeatmapLayer] = React.useState<HeatmapLayer>("combined");
   const [profiles, setProfiles] = React.useState<ResourceProfileDTO[]>(initialProfiles);
   const [departments, setDepartments] = React.useState<DepartmentDTO[]>(initialDepartments);
   const [jobRoles, setJobRoles] = React.useState<JobRoleDTO[]>(initialJobRoles);
@@ -150,8 +156,12 @@ export function ResourcesClient({
 
   const weeks = React.useMemo(() => buildWeekBuckets(weekAnchor, 6), [weekAnchor]);
   const heatmap = React.useMemo(
-    () => computeCapacityHeatmap(filteredProfiles, allocations, weeks),
-    [filteredProfiles, allocations, weeks]
+    () =>
+      computeCapacityHeatmap(filteredProfiles, allocations, weeks, {
+        wbsTasks: wbsTaskOverlays,
+        timesheetEntries: timesheetOverlays,
+      }),
+    [filteredProfiles, allocations, weeks, wbsTaskOverlays, timesheetOverlays]
   );
 
   // Keep selected cell drawer synced when allocations update
@@ -580,6 +590,30 @@ export function ResourcesClient({
                   <ChevronRight className="h-3.5 w-3.5" />
                 </Button>
               </div>
+              <div className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5 text-[11px]">
+                {(
+                  [
+                    { id: "combined", label: "三层叠加" },
+                    { id: "allocation", label: "规划分配" },
+                    { id: "task", label: "WBS 负荷" },
+                    { id: "actual", label: "实际填报" },
+                  ] as const
+                ).map((layer) => (
+                  <button
+                    key={layer.id}
+                    type="button"
+                    onClick={() => setHeatmapLayer(layer.id)}
+                    className={cn(
+                      "rounded-md px-2 py-1 font-medium transition-colors",
+                      heatmapLayer === layer.id
+                        ? "bg-[var(--secondary)] text-[var(--secondary-foreground)]"
+                        : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    )}
+                  >
+                    {layer.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
               <span className="inline-flex items-center gap-1.5">
@@ -681,12 +715,41 @@ export function ResourcesClient({
                                   UTIL_CELL_STYLES[cell.level]
                                 )}
                               >
-                                <span className="text-sm tabular-nums leading-tight">
-                                  {cell.utilizationPct}%
-                                </span>
-                                <span className="mt-0.5 text-[10px] tabular-nums opacity-80">
-                                  {cell.allocatedHours}h / {cell.capacityHours}h
-                                </span>
+                                {heatmapLayer === "task" ? (
+                                  <>
+                                    <span className="text-sm tabular-nums leading-tight">
+                                      {cell.taskUtilizationPct ?? 0}%
+                                    </span>
+                                    <span className="mt-0.5 text-[10px] tabular-nums opacity-80">
+                                      WBS {cell.taskDemandHours ?? 0}h / {cell.capacityHours}h
+                                    </span>
+                                  </>
+                                ) : heatmapLayer === "actual" ? (
+                                  <>
+                                    <span className="text-sm tabular-nums leading-tight">
+                                      {cell.actualUtilizationPct ?? 0}%
+                                    </span>
+                                    <span className="mt-0.5 text-[10px] tabular-nums opacity-80">
+                                      实 {cell.actualHours ?? 0}h / {cell.capacityHours}h
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="text-sm tabular-nums leading-tight">
+                                      {cell.utilizationPct}%
+                                    </span>
+                                    <span className="mt-0.5 text-[10px] tabular-nums opacity-80">
+                                      {cell.allocatedHours}h / {cell.capacityHours}h
+                                    </span>
+                                    {heatmapLayer === "combined" &&
+                                    ((cell.taskDemandHours ?? 0) > 0 || (cell.actualHours ?? 0) > 0) ? (
+                                      <span className="mt-0.5 flex gap-1.5 text-[9px] tabular-nums opacity-75">
+                                        <span>任{cell.taskDemandHours ?? 0}</span>
+                                        <span>实{cell.actualHours ?? 0}</span>
+                                      </span>
+                                    ) : null}
+                                  </>
+                                )}
                               </button>
                             </td>
                           );
@@ -1054,6 +1117,50 @@ export function ResourcesClient({
                     </div>
                   );
                 })
+              )}
+            </div>
+
+            <div className="space-y-2 border-t border-[var(--border)] pt-3">
+              <div className="text-xs font-semibold text-[var(--foreground)]">
+                WBS 任务负荷明细（{activeDrawerData.cell.taskDemandHours ?? 0}h）
+              </div>
+              {(activeDrawerData.cell.taskItems ?? []).length === 0 ? (
+                <p className="text-xs text-[var(--muted-foreground)]">该周暂无未完成指派任务负荷</p>
+              ) : (
+                (activeDrawerData.cell.taskItems ?? []).map((ti) => (
+                  <div
+                    key={ti.taskId}
+                    className="flex items-center justify-between rounded-lg bg-sky-50/60 px-3 py-1.5 text-xs"
+                  >
+                    <span className="truncate pr-2 text-slate-700">
+                      <span className="font-mono text-[10px] text-sky-700">{ti.projectCode} {ti.wbsCode}</span>{" "}
+                      {ti.title}
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums text-sky-800">{ti.hours}h</span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="space-y-2 border-t border-[var(--border)] pt-3">
+              <div className="text-xs font-semibold text-[var(--foreground)]">
+                工时实际填报明细（{activeDrawerData.cell.actualHours ?? 0}h）
+              </div>
+              {(activeDrawerData.cell.actualItems ?? []).length === 0 ? (
+                <p className="text-xs text-[var(--muted-foreground)]">该周暂无工时填报记录</p>
+              ) : (
+                (activeDrawerData.cell.actualItems ?? []).map((ai) => (
+                  <div
+                    key={ai.projectId}
+                    className="flex items-center justify-between rounded-lg bg-emerald-50/60 px-3 py-1.5 text-xs"
+                  >
+                    <span className="truncate pr-2 text-slate-700">
+                      <span className="font-mono text-[10px] text-emerald-700">{ai.projectCode}</span>{" "}
+                      {ai.projectName}
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums text-emerald-800">{ai.hours}h</span>
+                  </div>
+                ))
               )}
             </div>
 

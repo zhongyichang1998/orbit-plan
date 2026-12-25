@@ -1,15 +1,25 @@
 import type {
+  CapacityActualBreakdownDTO,
   CapacityCellDTO,
   CapacityHeatmapResultDTO,
+  CapacityTaskBreakdownDTO,
   CapacityWeekBucketDTO,
+  ProjectStatus,
   ResourceAllocationDTO,
   ResourceHeatmapRowDTO,
   ResourceProfileDTO,
+  TimesheetStatus,
   UtilizationLevel,
 } from "@/types/domain";
 import { formatUtcDateKey, normalizeWeekStart } from "@/lib/timesheet";
 
 const MS_PER_DAY = 86400000;
+const INACTIVE_PROJECT_STATUSES = new Set<ProjectStatus>([
+  "ON_HOLD",
+  "COMPLETED",
+  "ARCHIVED",
+  "CANCELLED",
+]);
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
@@ -72,6 +82,18 @@ function countOverlappingWorkdays(
   return count;
 }
 
+function countTotalWorkdays(start: Date, end: Date): number {
+  if (end.getTime() < start.getTime()) return 0;
+  let count = 0;
+  const cursor = new Date(start.getTime());
+  while (cursor.getTime() <= end.getTime()) {
+    const dow = cursor.getUTCDay();
+    if (dow !== 0 && dow !== 6) count += 1;
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return count;
+}
+
 export function classifyUtilization(utilizationPct: number): UtilizationLevel {
   if (utilizationPct <= 0) return "EMPTY";
   if (utilizationPct < 70) return "UNDER";
@@ -79,14 +101,47 @@ export function classifyUtilization(utilizationPct: number): UtilizationLevel {
   return "OVERLOADED";
 }
 
+export interface CapacityOverlayTaskInput {
+  id: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  projectStatus?: ProjectStatus;
+  wbsCode: string;
+  title: string;
+  assigneeId: string | null;
+  status: string;
+  type: string;
+  startDate: string | Date | null;
+  endDate: string | Date | null;
+  estimatedHours: number | null;
+}
+
+export interface CapacityOverlayTimesheetInput {
+  userId: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  workDate: string | Date;
+  hours: number;
+  status: TimesheetStatus;
+}
+
+export interface CapacityOverlays {
+  wbsTasks?: CapacityOverlayTaskInput[];
+  timesheetEntries?: CapacityOverlayTimesheetInput[];
+}
+
 /**
- * Compute weekly capacity utilization heatmap across resources and allocations.
- * Pro-rates each allocation by overlapping Mon–Fri workdays inside each week bucket.
+ * Compute weekly capacity utilization heatmap across resources and active allocations.
+ * Automatically ignores allocations belonging to ON_HOLD / COMPLETED / ARCHIVED / CANCELLED projects.
+ * Optionally overlays WBS leaf task demand and non-rejected actual timesheet hours.
  */
 export function computeCapacityHeatmap(
   resources: ResourceProfileDTO[],
   allocations: ResourceAllocationDTO[],
-  weeks: CapacityWeekBucketDTO[]
+  weeks: CapacityWeekBucketDTO[],
+  overlays?: CapacityOverlays
 ): CapacityHeatmapResultDTO {
   let totalCapacityHours = 0;
   let totalAllocatedHours = 0;
@@ -95,13 +150,61 @@ export function computeCapacityHeatmap(
 
   const allocsByUser = new Map<string, ResourceAllocationDTO[]>();
   for (const alloc of allocations) {
+    if (alloc.project?.status && INACTIVE_PROJECT_STATUSES.has(alloc.project.status)) {
+      continue;
+    }
     const list = allocsByUser.get(alloc.userId) ?? [];
     list.push(alloc);
     allocsByUser.set(alloc.userId, list);
   }
 
+  const tasksByUser = new Map<string, Array<CapacityOverlayTaskInput & { start: Date; end: Date; totalWorkdays: number }>>();
+  for (const task of overlays?.wbsTasks ?? []) {
+    if (!task.assigneeId || task.type === "PHASE" || task.status === "DONE") continue;
+    if (task.projectStatus && INACTIVE_PROJECT_STATUSES.has(task.projectStatus)) continue;
+    if (!task.startDate || !task.endDate) continue;
+    const est = task.estimatedHours ?? 0;
+    if (est <= 0) continue;
+    const start = toUtcDay(task.startDate);
+    const end = toUtcDay(task.endDate);
+    const totalWorkdays = Math.max(1, countTotalWorkdays(start, end));
+    const list = tasksByUser.get(task.assigneeId) ?? [];
+    list.push({ ...task, start, end, totalWorkdays });
+    tasksByUser.set(task.assigneeId, list);
+  }
+
+  const actualByUserWeek = new Map<string, Map<string, { total: number; byProject: Map<string, CapacityActualBreakdownDTO> }>>();
+  for (const entry of overlays?.timesheetEntries ?? []) {
+    if (entry.status === "REJECTED" || entry.hours <= 0) continue;
+    const weekKey = formatUtcDateKey(normalizeWeekStart(entry.workDate));
+    let weekMap = actualByUserWeek.get(entry.userId);
+    if (!weekMap) {
+      weekMap = new Map();
+      actualByUserWeek.set(entry.userId, weekMap);
+    }
+    let bucket = weekMap.get(weekKey);
+    if (!bucket) {
+      bucket = { total: 0, byProject: new Map() };
+      weekMap.set(weekKey, bucket);
+    }
+    bucket.total = round1(bucket.total + entry.hours);
+    const prev = bucket.byProject.get(entry.projectId);
+    if (prev) {
+      prev.hours = round1(prev.hours + entry.hours);
+    } else {
+      bucket.byProject.set(entry.projectId, {
+        projectId: entry.projectId,
+        projectCode: entry.projectCode,
+        projectName: entry.projectName,
+        hours: round1(entry.hours),
+      });
+    }
+  }
+
   const rows: ResourceHeatmapRowDTO[] = resources.map((resource) => {
     const userAllocs = allocsByUser.get(resource.userId) ?? [];
+    const userTasks = tasksByUser.get(resource.userId) ?? [];
+    const userActualWeeks = actualByUserWeek.get(resource.userId);
     let userTotalAllocated = 0;
     let userTotalCapacity = 0;
     let overloadedWeeks = 0;
@@ -133,8 +236,35 @@ export function computeCapacityHeatmap(
         });
       }
 
+      let taskDemandHours = 0;
+      const taskItems: CapacityTaskBreakdownDTO[] = [];
+      for (const task of userTasks) {
+        const overlapDays = countOverlappingWorkdays(task.start, task.end, weekStartDate);
+        if (overlapDays <= 0) continue;
+        const hours = round1((task.estimatedHours ?? 0) * (overlapDays / task.totalWorkdays));
+        if (hours <= 0) continue;
+        taskDemandHours = round1(taskDemandHours + hours);
+        taskItems.push({
+          taskId: task.id,
+          projectId: task.projectId,
+          projectCode: task.projectCode,
+          projectName: task.projectName,
+          wbsCode: task.wbsCode,
+          title: task.title,
+          hours,
+        });
+      }
+
+      const actualBucket = userActualWeeks?.get(week.weekStart);
+      const actualHours = actualBucket?.total ?? 0;
+      const actualItems = actualBucket ? Array.from(actualBucket.byProject.values()) : [];
+
       const utilizationPct =
         capacityHours > 0 ? Math.round((allocatedHours / capacityHours) * 100) : 0;
+      const taskUtilizationPct =
+        capacityHours > 0 ? Math.round((taskDemandHours / capacityHours) * 100) : 0;
+      const actualUtilizationPct =
+        capacityHours > 0 ? Math.round((actualHours / capacityHours) * 100) : 0;
       const level = classifyUtilization(utilizationPct);
 
       if (level === "OVERLOADED") {
@@ -153,6 +283,12 @@ export function computeCapacityHeatmap(
         utilizationPct,
         level,
         items,
+        taskDemandHours,
+        actualHours,
+        taskUtilizationPct,
+        actualUtilizationPct,
+        taskItems,
+        actualItems,
       };
     });
 

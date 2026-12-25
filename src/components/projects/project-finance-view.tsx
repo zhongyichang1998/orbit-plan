@@ -3,8 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   Camera,
   Clock,
+  Lock,
   Pencil,
   Plus,
   Trash2,
@@ -22,6 +24,8 @@ import {
   type CostEntryDTO,
   type EvmMetricsDTO,
   type EvmSnapshotDTO,
+  type ProjectStatus,
+  type RaidItemDTO,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -34,11 +38,15 @@ import { Textarea } from "@/components/ui/textarea";
 
 interface ProjectFinanceViewProps {
   projectId: string;
+  projectStatus: ProjectStatus;
+  autoLaborCosting: boolean;
+  changeRaidItems: RaidItemDTO[];
   initialBudgetLines: BudgetLineDTO[];
   initialCostEntries: CostEntryDTO[];
   initialSnapshots: EvmSnapshotDTO[];
   initialEvm: EvmMetricsDTO;
   canEdit: boolean;
+  canManagePortfolio: boolean;
 }
 
 function fmtMoney(amount: number): string {
@@ -180,20 +188,33 @@ function EvmSCurveChart({
         <line x1={74} y1={0} x2={90} y2={0} stroke="#059669" strokeWidth={2.5} />
         <text x={94} y={3} fontSize={10} fill="#047857">EV 挣值</text>
         <line x1={142} y1={0} x2={158} y2={0} stroke="var(--primary)" strokeWidth={2.5} />
-        <text x={162} y={3} fontSize={10} fill="#4338ca">AC 实际</text>
+        <text x={162} y={3} fontSize={10} fill="var(--primary)">AC 实际</text>
       </g>
     </svg>
   );
 }
 
+const PV_BASIS_LABELS: Record<string, string> = {
+  BASELINE: "激活基线",
+  WBS: "WBS 排期",
+  LINEAR: "线性工期",
+  FROZEN: "暂停冻结",
+};
+
 export function ProjectFinanceView({
   projectId,
+  projectStatus,
+  autoLaborCosting,
+  changeRaidItems,
   initialBudgetLines,
   initialCostEntries,
   initialSnapshots,
   initialEvm,
   canEdit,
+  canManagePortfolio,
 }: ProjectFinanceViewProps) {
+  const budgetLocked = projectStatus !== "PLANNING" && !canManagePortfolio;
+  const canEditBudget = canEdit && !budgetLocked;
   const [budgetLines, setBudgetLines] = React.useState<BudgetLineDTO[]>(initialBudgetLines);
   const [costEntries, setCostEntries] = React.useState<CostEntryDTO[]>(initialCostEntries);
   const [snapshots, setSnapshots] = React.useState<EvmSnapshotDTO[]>(initialSnapshots);
@@ -207,7 +228,9 @@ export function ProjectFinanceView({
   const [bType, setBType] = React.useState<BudgetType>("OPEX");
   const [bCat, setBCat] = React.useState<BudgetCategory>("LABOR");
   const [bAmount, setBAmount] = React.useState("100000");
+  const [bChangeRaidId, setBChangeRaidId] = React.useState("");
   const [bNotes, setBNotes] = React.useState("");
+  const [capWarnings, setCapWarnings] = React.useState<string[]>([]);
   const [savingBudget, setSavingBudget] = React.useState(false);
 
   // Cost dialog
@@ -245,6 +268,7 @@ export function ProjectFinanceView({
     setBType(line?.type ?? "OPEX");
     setBCat(line?.category ?? "LABOR");
     setBAmount(line ? String(line.plannedAmount) : "100000");
+    setBChangeRaidId(line?.changeRaidItemId ?? "");
     setBNotes(line?.notes ?? "");
     setBudgetModalOpen(true);
   };
@@ -265,6 +289,7 @@ export function ProjectFinanceView({
           type: bType,
           category: bCat,
           plannedAmount: Number(bAmount),
+          changeRaidItemId: bChangeRaidId || null,
           notes: bNotes || null,
         }),
       });
@@ -273,6 +298,7 @@ export function ProjectFinanceView({
         setFeedback({ type: "err", text: data.error ?? "保存预算科目失败" });
         return;
       }
+      setCapWarnings(Array.isArray(data.budgetCapWarnings) ? data.budgetCapWarnings : []);
       setBudgetModalOpen(false);
       await reloadBundle();
       setFeedback({ type: "ok", text: editingBudget ? "预算科目已更新" : "已新增预算科目" });
@@ -384,6 +410,17 @@ export function ProjectFinanceView({
         </div>
       ) : null}
 
+      {capWarnings.length > 0 ? (
+        <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+          {capWarnings.map((w, idx) => (
+            <div key={idx} className="flex items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+              <span>{w}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       {/* Top EVM Strip */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
         <Card>
@@ -402,8 +439,13 @@ export function ProjectFinanceView({
               {fmtWan(evm.pv)} <span className="text-xs font-normal text-slate-400">/</span>{" "}
               <span className="text-emerald-700">{fmtWan(evm.ev)}</span>
             </div>
-            <div className="mt-0.5 text-[10px] tabular-nums text-[var(--muted-foreground)]">
-              SV {evm.sv >= 0 ? "+" : ""}{fmtWan(evm.sv)}
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] tabular-nums text-[var(--muted-foreground)]">
+              <span>SV {evm.sv >= 0 ? "+" : ""}{fmtWan(evm.sv)}</span>
+              {evm.pvBasis ? (
+                <span className={cn("rounded px-1 py-0.2", evm.pvFrozen ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600")}>
+                  PV口径:{PV_BASIS_LABELS[evm.pvBasis] ?? evm.pvBasis}
+                </span>
+              ) : null}
             </div>
           </CardContent>
         </Card>
@@ -414,7 +456,7 @@ export function ProjectFinanceView({
               {fmtMoney(evm.ac)}
             </div>
             <div className="mt-0.5 text-[10px] tabular-nums text-[var(--muted-foreground)]">
-              含已批人力 {fmtWan(evm.approvedLaborCost)} · 消耗 {evm.budgetBurnPct}%
+              已批人力 {fmtWan(evm.approvedLaborCost)}（可计费 {fmtWan(evm.billableLaborCost ?? evm.approvedLaborCost)}）· 消耗 {evm.budgetBurnPct}%
             </div>
           </CardContent>
         </Card>
@@ -485,10 +527,16 @@ export function ProjectFinanceView({
               <CardTitle className="flex items-center gap-2 text-base">
                 <Wallet className="h-4 w-4 text-[var(--primary)]" />
                 预算科目（CAPEX / OPEX）
+                {projectStatus !== "PLANNING" ? (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                    <Lock className="h-2.5 w-2.5" />
+                    {canManagePortfolio ? "执行期变更留痕" : "执行期已锁定"}
+                  </span>
+                ) : null}
               </CardTitle>
-              <CardDescription>所有科目合计即为项目完工预算 BAC</CardDescription>
+              <CardDescription>所有科目合计即为项目完工预算 BAC（进入 ACTIVE 后仅 PMO+ 可调整）</CardDescription>
             </div>
-            {canEdit ? (
+            {canEditBudget ? (
               <Button size="sm" onClick={() => openBudgetModal()}>
                 <Plus className="h-3.5 w-3.5" />
                 新增预算科目
@@ -504,13 +552,13 @@ export function ProjectFinanceView({
                     <th className="px-3 py-2.5 font-medium">类型</th>
                     <th className="px-3 py-2.5 font-medium">类别</th>
                     <th className="px-3 py-2.5 text-right font-medium">计划金额</th>
-                    {canEdit ? <th className="px-4 py-2.5 text-right font-medium">操作</th> : null}
+                    {canEditBudget ? <th className="px-4 py-2.5 text-right font-medium">操作</th> : null}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
                   {budgetLines.length === 0 ? (
                     <tr>
-                      <td colSpan={canEdit ? 5 : 4} className="py-8 text-center text-[var(--muted-foreground)]">
+                      <td colSpan={canEditBudget ? 5 : 4} className="py-8 text-center text-[var(--muted-foreground)]">
                         暂未配置预算科目
                       </td>
                     </tr>
@@ -518,7 +566,14 @@ export function ProjectFinanceView({
                     budgetLines.map((line) => (
                       <tr key={line.id} className="hover:bg-slate-50/60">
                         <td className="px-4 py-2.5">
-                          <div className="font-medium text-[var(--foreground)]">{line.name}</div>
+                          <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--foreground)]">
+                            <span>{line.name}</span>
+                            {line.changeRaidItem ? (
+                              <span className="rounded bg-violet-50 px-1.5 py-0.2 font-mono text-[10px] text-violet-700">
+                                {line.changeRaidItem.code}
+                              </span>
+                            ) : null}
+                          </div>
                           {line.notes ? <div className="text-[11px] text-[var(--muted-foreground)]">{line.notes}</div> : null}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5">
@@ -532,7 +587,7 @@ export function ProjectFinanceView({
                         <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">
                           {fmtMoney(line.plannedAmount)}
                         </td>
-                        {canEdit ? (
+                        {canEditBudget ? (
                           <td className="whitespace-nowrap px-4 py-2.5 text-right">
                             <button
                               type="button"
@@ -631,7 +686,11 @@ export function ProjectFinanceView({
                       </div>
                     ) : null}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5">OPEX · 人力成本</td>
+                  <td className="whitespace-nowrap px-3 py-2.5">
+                    {(evm.approvedCapexLaborCost ?? 0) > 0
+                      ? `CAPEX ${fmtWan(evm.approvedCapexLaborCost ?? 0)} / OPEX ${fmtWan(evm.approvedOpexLaborCost ?? evm.approvedLaborCost)}`
+                      : "OPEX · 人力成本"}
+                  </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-[var(--muted-foreground)]">实时汇总</td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-emerald-700">
                     {fmtMoney(evm.approvedLaborCost)}
@@ -706,6 +765,19 @@ export function ProjectFinanceView({
             <label className="text-xs font-medium">计划预算金额 (CNY)</label>
             <Input type="number" min={0} step={100} value={bAmount} onChange={(e) => setBAmount(e.target.value)} required />
           </div>
+          {changeRaidItems.length > 0 ? (
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium">关联变更单（CHANGE RAID，推荐）</label>
+              <Select value={bChangeRaidId} onChange={(e) => setBChangeRaidId(e.target.value)}>
+                <option value="">不关联变更单</option>
+                {changeRaidItems.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.code} · {r.title}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <label className="text-xs font-medium">备注（可选）</label>
             <Textarea value={bNotes} onChange={(e) => setBNotes(e.target.value)} />
@@ -750,9 +822,11 @@ export function ProjectFinanceView({
             <div className="space-y-1.5">
               <label className="text-xs font-medium">类别</label>
               <Select value={cCat} onChange={(e) => setCCat(e.target.value as BudgetCategory)}>
-                {(Object.keys(BUDGET_CATEGORY_LABELS) as BudgetCategory[]).map((c) => (
-                  <option key={c} value={c}>{BUDGET_CATEGORY_LABELS[c]}</option>
-                ))}
+                {(Object.keys(BUDGET_CATEGORY_LABELS) as BudgetCategory[])
+                  .filter((c) => !(autoLaborCosting && c === "LABOR"))
+                  .map((c) => (
+                    <option key={c} value={c}>{BUDGET_CATEGORY_LABELS[c]}</option>
+                  ))}
               </Select>
             </div>
             <div className="space-y-1.5">
@@ -760,6 +834,11 @@ export function ProjectFinanceView({
               <Input type="number" min={0.01} step={0.01} value={cAmount} onChange={(e) => setCAmount(e.target.value)} required />
             </div>
           </div>
+          {autoLaborCosting ? (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-[11px] text-emerald-800">
+              当前项目已开启工时自动核算人力成本，已屏蔽手工「人力成本 (LABOR)」入账以防双计；外包费用请选择「外包/供应商」。
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <label className="text-xs font-medium">供应商（可选）</label>
             <Input value={cVendor} onChange={(e) => setCVendor(e.target.value)} />

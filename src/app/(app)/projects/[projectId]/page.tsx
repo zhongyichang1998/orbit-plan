@@ -5,6 +5,8 @@ import {
   serializeBaseline,
   serializeDeliverable,
   serializeDependency,
+  serializePortfolio,
+  serializeProgram,
   serializeProject,
   serializeRaidItem,
   serializeStatusReport,
@@ -27,13 +29,15 @@ export default async function ProjectDetailPage({
   if (!auth) redirect("/login");
 
   const { projectId } = await params;
+  const workspaceId = auth.activeWorkspace.id;
 
   const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
+    where: { id: projectId, workspaceId },
     include: {
       owner: { select: { id: true, name: true, email: true } },
       portfolio: { select: { id: true, code: true, name: true } },
       program: { select: { id: true, code: true, name: true } },
+      sourceDemand: { select: { id: true } },
       tasks: {
         include: { assignee: { select: { id: true, name: true, email: true } } },
       },
@@ -44,6 +48,9 @@ export default async function ProjectDetailPage({
 
   const [
     members,
+    projectMembers,
+    portfolios,
+    programs,
     dependencies,
     baselines,
     raidItems,
@@ -53,9 +60,23 @@ export default async function ProjectDetailPage({
     financeBundle,
   ] = await Promise.all([
     prisma.workspaceMember.findMany({
-      where: { workspaceId: auth.activeWorkspace.id },
+      where: { workspaceId },
       include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
       orderBy: { joinedAt: "asc" },
+    }),
+    prisma.projectMember.findMany({
+      where: { projectId },
+      include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+      orderBy: { joinedAt: "asc" },
+    }),
+    prisma.portfolio.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.program.findMany({
+      where: { workspaceId },
+      include: { portfolio: { select: { id: true, code: true, name: true } } },
+      orderBy: { createdAt: "asc" },
     }),
     prisma.taskDependency.findMany({
       where: { projectId },
@@ -92,10 +113,15 @@ export default async function ProjectDetailPage({
       select: {
         taskId: true,
         hours: true,
-        timesheet: { select: { status: true } },
+        timesheet: {
+          select: {
+            status: true,
+            projectApprovals: { where: { projectId }, select: { status: true } },
+          },
+        },
       },
     }),
-    loadProjectFinanceBundle(auth.activeWorkspace.id, projectId),
+    loadProjectFinanceBundle(workspaceId, projectId),
   ]);
 
   const sortedTasks = [...project.tasks]
@@ -112,13 +138,19 @@ export default async function ProjectDetailPage({
     timesheetEntries.map((e) => ({
       taskId: e.taskId,
       hours: e.hours,
-      status: e.timesheet.status as TimesheetStatus,
+      status: (e.timesheet.projectApprovals[0]?.status ?? e.timesheet.status) as TimesheetStatus,
     }))
   );
 
   const canDeleteProject =
     auth.permissions.canManageWorkspace ||
     (auth.permissions.canCreateProject && project.ownerId === auth.user.id);
+
+  const isProjectMember =
+    auth.activeWorkspace.type === "PERSONAL" ||
+    auth.permissions.canManagePortfolio ||
+    project.ownerId === auth.user.id ||
+    projectMembers.some((pm) => pm.userId === auth.user.id);
 
   return (
     <ProjectWorkspace
@@ -139,10 +171,23 @@ export default async function ProjectDetailPage({
         joinedAt: m.joinedAt.toISOString(),
         user: m.user,
       }))}
+      initialProjectMembers={projectMembers.map((pm) => ({
+        id: pm.id,
+        projectId: pm.projectId,
+        userId: pm.userId,
+        role: pm.role,
+        joinedAt: pm.joinedAt.toISOString(),
+        user: pm.user,
+      }))}
+      portfolios={portfolios.map(serializePortfolio)}
+      programs={programs.map(serializeProgram)}
       currentUserId={auth.user.id}
-      canEditTask={auth.permissions.canEditTask}
+      canEditTask={auth.permissions.canEditTask && isProjectMember}
       canEditProject={auth.permissions.canCreateProject}
+      canManagePortfolio={auth.permissions.canManagePortfolio}
       canDeleteProject={canDeleteProject}
+      enforceDemandIntake={auth.activeWorkspace.enforceDemandIntake ?? true}
+      isPersonal={auth.activeWorkspace.type === "PERSONAL"}
     />
   );
 }

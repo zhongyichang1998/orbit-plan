@@ -8,6 +8,12 @@ import {
   serializeWbsTask,
 } from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
+import { recalculateProjectRollups } from "@/lib/wbs-rollup";
+import {
+  loadProjectFinanceBundle,
+  validateProgramPortfolioHierarchy,
+} from "@/lib/project-finance";
+import { ensureProjectMember } from "@/lib/project-access";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +21,9 @@ export const dynamic = "force-dynamic";
 const updateProjectSchema = z.object({
   name: z.string().trim().min(1, "项目名称不能为空").max(120).optional(),
   description: z.string().trim().max(2000).nullable().optional(),
-  status: z.enum(["PLANNING", "ACTIVE", "ON_HOLD", "COMPLETED", "ARCHIVED"]).optional(),
+  status: z
+    .enum(["PLANNING", "ACTIVE", "ON_HOLD", "COMPLETED", "ARCHIVED", "CANCELLED"])
+    .optional(),
   ragStatus: z.enum(["GREEN", "AMBER", "RED"]).optional(),
   priority: z.enum(["URGENT", "HIGH", "MEDIUM", "LOW"]).optional(),
   ownerId: z.string().nullable().optional(),
@@ -23,6 +31,9 @@ const updateProjectSchema = z.object({
   endDate: z.string().nullable().optional(),
   portfolioId: z.string().nullable().optional(),
   programId: z.string().nullable().optional(),
+  autoScheduleDates: z.boolean().optional(),
+  autoLaborCosting: z.boolean().optional(),
+  cancelReason: z.string().trim().max(500).nullable().optional(),
 });
 
 export async function GET(
@@ -39,6 +50,7 @@ export async function GET(
       owner: { select: { id: true, name: true, email: true } },
       portfolio: { select: { id: true, code: true, name: true } },
       program: { select: { id: true, code: true, name: true } },
+      sourceDemand: { select: { id: true } },
       tasks: {
         include: {
           assignee: { select: { id: true, name: true, email: true } },
@@ -89,6 +101,7 @@ export async function PATCH(
   const { projectId } = await context.params;
   const existing = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
+    include: { sourceDemand: { select: { id: true } } },
   });
   if (!existing) {
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
@@ -101,6 +114,44 @@ export async function PATCH(
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "参数校验失败" },
         { status: 400 }
+      );
+    }
+
+    const nextStatus = parsed.data.status ?? existing.status;
+
+    // Demand intake gate on PLANNING -> ACTIVE for enterprise projects without approved demand
+    if (
+      auth.activeWorkspace.type === "ENTERPRISE" &&
+      existing.status === "PLANNING" &&
+      nextStatus === "ACTIVE" &&
+      !existing.sourceDemand &&
+      !auth.permissions.canManagePortfolio
+    ) {
+      const ws = await prisma.workspace.findUnique({
+        where: { id: auth.activeWorkspace.id },
+        select: { enforceDemandIntake: true },
+      });
+      if (ws?.enforceDemandIntake) {
+        return NextResponse.json(
+          {
+            error:
+              "已启用立项需求门禁，非 PMO 角色不可直接将未立项的规划项目切换为「进行中」",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
+    // Stop-loss CANCELLED requires PMO+ in enterprise workspaces
+    if (
+      parsed.data.status === "CANCELLED" &&
+      existing.status !== "CANCELLED" &&
+      auth.activeWorkspace.type === "ENTERPRISE" &&
+      !auth.permissions.canManagePortfolio
+    ) {
+      return NextResponse.json(
+        { error: "仅 PMO 及以上角色可执行项目止损终止操作" },
+        { status: 403 }
       );
     }
 
@@ -119,71 +170,144 @@ export async function PATCH(
       }
     }
 
-    let portfolioUpdate: string | null | undefined = parsed.data.portfolioId;
-    const programUpdate: string | null | undefined = parsed.data.programId;
+    // Validate combined effective portfolioId & programId hierarchy
+    const effectivePortfolioInput =
+      parsed.data.portfolioId !== undefined ? parsed.data.portfolioId : existing.portfolioId;
+    const effectiveProgramInput =
+      parsed.data.programId !== undefined ? parsed.data.programId : existing.programId;
 
-    if (programUpdate) {
-      const program = await prisma.program.findFirst({
-        where: { id: programUpdate, workspaceId: auth.activeWorkspace.id },
-        select: { id: true, portfolioId: true },
-      });
-      if (!program) {
-        return NextResponse.json({ error: "所选项目群不存在或不属于当前空间" }, { status: 400 });
+    let resolvedPortfolioId = existing.portfolioId;
+    let resolvedProgramId = existing.programId;
+    if (parsed.data.portfolioId !== undefined || parsed.data.programId !== undefined) {
+      const hierarchy = await validateProgramPortfolioHierarchy(
+        auth.activeWorkspace.id,
+        effectivePortfolioInput,
+        effectiveProgramInput
+      );
+      if (!hierarchy.ok) {
+        return NextResponse.json({ error: hierarchy.error }, { status: 400 });
       }
-      if (portfolioUpdate === undefined && program.portfolioId) {
-        portfolioUpdate = program.portfolioId;
-      }
-    }
-
-    if (portfolioUpdate) {
-      const portfolio = await prisma.portfolio.findFirst({
-        where: { id: portfolioUpdate, workspaceId: auth.activeWorkspace.id },
-        select: { id: true },
-      });
-      if (!portfolio) {
-        return NextResponse.json({ error: "所选项目组合不存在或不属于当前空间" }, { status: 400 });
-      }
+      resolvedPortfolioId = hierarchy.portfolioId;
+      resolvedProgramId = hierarchy.programId;
     }
 
     const startDate = parseOptionalDate(parsed.data.startDate);
     const endDate = parseOptionalDate(parsed.data.endDate);
+    const effectiveStart = startDate !== undefined ? startDate : existing.startDate;
+    const effectiveEnd = endDate !== undefined ? endDate : existing.endDate;
+    if (effectiveStart && effectiveEnd && effectiveEnd.getTime() < effectiveStart.getTime()) {
+      return NextResponse.json({ error: "计划结束日期不能早于开始日期" }, { status: 400 });
+    }
 
-    const updated = await prisma.project.update({
-      where: { id: projectId },
-      data: {
-        ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
-        ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
-        ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
-        ...(parsed.data.ragStatus !== undefined ? { ragStatus: parsed.data.ragStatus } : {}),
-        ...(parsed.data.priority !== undefined ? { priority: parsed.data.priority } : {}),
-        ...(parsed.data.ownerId !== undefined ? { ownerId: parsed.data.ownerId } : {}),
-        ...(portfolioUpdate !== undefined ? { portfolioId: portfolioUpdate || null } : {}),
-        ...(programUpdate !== undefined ? { programId: programUpdate || null } : {}),
-        ...(startDate !== undefined ? { startDate } : {}),
-        ...(endDate !== undefined ? { endDate } : {}),
-      },
-      include: {
-        owner: { select: { id: true, name: true, email: true } },
-        portfolio: { select: { id: true, code: true, name: true } },
-        program: { select: { id: true, code: true, name: true } },
-        tasks: { select: { type: true, status: true } },
-      },
+    const now = new Date();
+    let releasedBudgetUpdate: number | undefined;
+    let pausedAtUpdate: Date | null | undefined;
+    let cancelledAtUpdate: Date | null | undefined;
+    let ragStatusUpdate = parsed.data.ragStatus;
+
+    if (parsed.data.status === "ON_HOLD" && existing.status !== "ON_HOLD") {
+      pausedAtUpdate = now;
+    } else if (parsed.data.status === "ACTIVE" && existing.status === "ON_HOLD") {
+      pausedAtUpdate = null;
+    }
+
+    if (parsed.data.status === "CANCELLED" && existing.status !== "CANCELLED") {
+      const bundle = await loadProjectFinanceBundle(auth.activeWorkspace.id, projectId);
+      const bac = bundle?.evm.bac ?? 0;
+      const ac = bundle?.evm.ac ?? 0;
+      releasedBudgetUpdate = Math.max(0, Math.round((bac - ac) * 100) / 100);
+      cancelledAtUpdate = now;
+      ragStatusUpdate = "RED";
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.project.update({
+        where: { id: projectId },
+        data: {
+          ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+          ...(parsed.data.description !== undefined
+            ? { description: parsed.data.description }
+            : {}),
+          ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
+          ...(ragStatusUpdate !== undefined ? { ragStatus: ragStatusUpdate } : {}),
+          ...(parsed.data.priority !== undefined ? { priority: parsed.data.priority } : {}),
+          ...(parsed.data.ownerId !== undefined ? { ownerId: parsed.data.ownerId } : {}),
+          ...(parsed.data.portfolioId !== undefined || parsed.data.programId !== undefined
+            ? { portfolioId: resolvedPortfolioId, programId: resolvedProgramId }
+            : {}),
+          ...(startDate !== undefined ? { startDate } : {}),
+          ...(endDate !== undefined ? { endDate } : {}),
+          ...(parsed.data.autoScheduleDates !== undefined
+            ? { autoScheduleDates: parsed.data.autoScheduleDates }
+            : {}),
+          ...(parsed.data.autoLaborCosting !== undefined
+            ? { autoLaborCosting: parsed.data.autoLaborCosting }
+            : {}),
+          ...(parsed.data.cancelReason !== undefined
+            ? { cancelReason: parsed.data.cancelReason || null }
+            : {}),
+          ...(pausedAtUpdate !== undefined ? { pausedAt: pausedAtUpdate } : {}),
+          ...(cancelledAtUpdate !== undefined ? { cancelledAt: cancelledAtUpdate } : {}),
+          ...(releasedBudgetUpdate !== undefined
+            ? { releasedBudget: releasedBudgetUpdate }
+            : {}),
+        },
+      });
+
+      if (parsed.data.ownerId) {
+        await ensureProjectMember(tx, projectId, parsed.data.ownerId, "PM");
+      }
+
+      // Stop-loss closure: preserve sunk costs/timesheets, release future resource allocations
+      if (parsed.data.status === "CANCELLED" && existing.status !== "CANCELLED") {
+        await tx.resourceAllocation.deleteMany({
+          where: { projectId, startDate: { gte: now } },
+        });
+        await tx.resourceAllocation.updateMany({
+          where: { projectId, startDate: { lt: now }, endDate: { gt: now } },
+          data: { endDate: now },
+        });
+      }
+
+      if (parsed.data.autoScheduleDates === true && !existing.autoScheduleDates) {
+        await recalculateProjectRollups(tx, projectId);
+      }
+
+      return tx.project.findUniqueOrThrow({
+        where: { id: projectId },
+        include: {
+          owner: { select: { id: true, name: true, email: true } },
+          portfolio: { select: { id: true, code: true, name: true } },
+          program: { select: { id: true, code: true, name: true } },
+          sourceDemand: { select: { id: true } },
+          tasks: { select: { type: true, status: true } },
+        },
+      });
     });
 
+    const isCancelled = parsed.data.status === "CANCELLED" && existing.status !== "CANCELLED";
     await emitGovernanceEvent({
       audit: {
         workspaceId: auth.activeWorkspace.id,
         actorId: auth.user.id,
-        action: "PROJECT_UPDATED",
+        action: isCancelled ? "PROJECT_CANCELLED" : "PROJECT_UPDATED",
         entityType: "PROJECT",
         entityId: updated.id,
         entityLabel: updated.code,
-        summary: `更新项目「${updated.name}」（状态：${updated.status}，健康度：${updated.ragStatus}）`,
+        summary: isCancelled
+          ? `止损终止项目「${updated.name}」，释放剩余预算 ¥${(releasedBudgetUpdate ?? 0).toLocaleString("zh-CN")} 并回收未来资源分配`
+          : `更新项目「${updated.name}」（状态：${updated.status}，健康度：${updated.ragStatus}）`,
         metadata: {
           code: updated.code,
           status: updated.status,
           ragStatus: updated.ragStatus,
           priority: updated.priority,
+          ...(isCancelled
+            ? {
+                releasedBudget: releasedBudgetUpdate ?? 0,
+                cancelReason: updated.cancelReason,
+              }
+            : {}),
         },
         ...getRequestAuditMeta(req),
       },

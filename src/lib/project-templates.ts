@@ -18,10 +18,12 @@ export function buildTemplateTasks(
   baseStartDate: Date = new Date()
 ): Array<
   Omit<TemplateTaskNode, "startOffsetDays" | "endOffsetDays" | "children"> & {
+    assigneeId: null;
     startDate: Date;
     endDate: Date;
     children: Array<
       Omit<TemplateTaskNode, "startOffsetDays" | "endOffsetDays" | "children"> & {
+        assigneeId: null;
         startDate: Date;
         endDate: Date;
       }
@@ -39,8 +41,8 @@ export function buildTemplateTasks(
         type: "PHASE",
         priority: "HIGH",
         startOffsetDays: 0,
-        endOffsetDays: 6,
-        estimatedHours: 24,
+        endOffsetDays: 4,
+        estimatedHours: 0,
         children: [
           {
             title: "梳理核心需求与 Backlog 优先级",
@@ -66,7 +68,7 @@ export function buildTemplateTasks(
         priority: "HIGH",
         startOffsetDays: 5,
         endOffsetDays: 18,
-        estimatedHours: 80,
+        estimatedHours: 0,
         children: [
           {
             title: "核心接口设计与数据结构实现",
@@ -100,7 +102,7 @@ export function buildTemplateTasks(
         priority: "MEDIUM",
         startOffsetDays: 19,
         endOffsetDays: 25,
-        estimatedHours: 24,
+        estimatedHours: 0,
         children: [
           {
             title: "灰度发布与线上监控核验",
@@ -129,7 +131,7 @@ export function buildTemplateTasks(
         priority: "HIGH",
         startOffsetDays: 0,
         endOffsetDays: 10,
-        estimatedHours: 40,
+        estimatedHours: 0,
         children: [
           {
             title: "制定项目章程与干系人清单",
@@ -162,8 +164,8 @@ export function buildTemplateTasks(
         type: "PHASE",
         priority: "HIGH",
         startOffsetDays: 11,
-        endOffsetDays: 32,
-        estimatedHours: 120,
+        endOffsetDays: 31,
+        estimatedHours: 0,
         children: [
           {
             title: "概要设计与数据库建模",
@@ -189,7 +191,7 @@ export function buildTemplateTasks(
         priority: "MEDIUM",
         startOffsetDays: 32,
         endOffsetDays: 45,
-        estimatedHours: 56,
+        estimatedHours: 0,
         children: [
           {
             title: "集成测试与性能压测",
@@ -212,24 +214,41 @@ export function buildTemplateTasks(
     ];
   }
 
-  return rawNodes.map((node) => ({
-    title: node.title,
-    description: node.description,
-    type: node.type,
-    status: node.status ?? "TODO",
-    priority: node.priority ?? "MEDIUM",
-    estimatedHours: node.estimatedHours,
-    startDate: addDays(anchor, node.startOffsetDays),
-    endDate: addDays(anchor, node.endOffsetDays),
-    children: (node.children ?? []).map((child) => ({
+  return rawNodes.map((node) => {
+    const children = (node.children ?? []).map((child) => ({
       title: child.title,
       description: child.description,
       type: child.type,
       status: child.status ?? "TODO",
       priority: child.priority ?? "MEDIUM",
+      assigneeId: null as null,
       estimatedHours: child.estimatedHours,
       startDate: addDays(anchor, child.startOffsetDays),
       endDate: addDays(anchor, child.endOffsetDays),
-    })),
-  }));
+    }));
+
+    const hasChildren = children.length > 0;
+    const sumHours = hasChildren
+      ? Math.round(children.reduce((sum, c) => sum + c.estimatedHours, 0) * 10) / 10
+      : node.estimatedHours;
+    const startDate = hasChildren
+      ? new Date(Math.min(...children.map((c) => c.startDate.getTime())))
+      : addDays(anchor, node.startOffsetDays);
+    const endDate = hasChildren
+      ? new Date(Math.max(...children.map((c) => c.endDate.getTime())))
+      : addDays(anchor, node.endOffsetDays);
+
+    return {
+      title: node.title,
+      description: node.description,
+      type: node.type,
+      status: node.status ?? "TODO",
+      priority: node.priority ?? "MEDIUM",
+      assigneeId: null as null,
+      estimatedHours: sumHours,
+      startDate,
+      endDate,
+      children,
+    };
+  });
 }

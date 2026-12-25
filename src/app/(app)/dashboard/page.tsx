@@ -113,7 +113,13 @@ export default async function DashboardPage() {
       take: 6,
     }),
     auth.permissions.canApproveTimesheet
-      ? prisma.timesheet.count({ where: { workspaceId, status: "SUBMITTED" } })
+      ? prisma.timesheetProjectApproval.count({
+          where: {
+            status: "SUBMITTED",
+            timesheet: { workspaceId, userId: { not: auth.user.id } },
+            ...(!auth.permissions.canManagePortfolio ? { project: { ownerId: auth.user.id } } : {}),
+          },
+        })
       : Promise.resolve(0),
     prisma.workspaceMember.findMany({
       where: { workspaceId },
@@ -127,7 +133,10 @@ export default async function DashboardPage() {
       },
     }),
     prisma.resourceAllocation.findMany({
-      where: { workspaceId },
+      where: {
+        workspaceId,
+        project: { status: { in: ["PLANNING", "ACTIVE"] } },
+      },
       include: {
         project: { select: { id: true, code: true, name: true, status: true } },
         user: { select: { id: true, name: true, email: true } },

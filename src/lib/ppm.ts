@@ -1,12 +1,14 @@
 import type {
   DemandAction,
   DemandStatus,
+  EvmMetricsDTO,
   ExecutiveSummaryDTO,
   PortfolioDTO,
   PortfolioRollupDTO,
   ProgramDTO,
   ProgramRollupDTO,
   ProjectFinancialSummaryDTO,
+  ProjectStatus,
   RagStatus,
 } from "@/types/domain";
 import { classifyEvmHealth } from "@/lib/evm";
@@ -27,6 +29,12 @@ function clampScore(score: number): number {
   if (!Number.isFinite(score)) return 3;
   return Math.max(1, Math.min(5, Math.round(score)));
 }
+
+const RAG_RANK: Record<RagStatus, number> = {
+  GREEN: 1,
+  AMBER: 2,
+  RED: 3,
+};
 
 /**
  * Compute weighted demand priority score (0..100).
@@ -56,6 +64,53 @@ export function computeDemandRoiPct(
   if (!Number.isFinite(estimatedBudget) || estimatedBudget <= 0) return null;
   const benefit = Number.isFinite(expectedBenefit) ? expectedBenefit : 0;
   return Math.round(((benefit - estimatedBudget) / estimatedBudget) * 100);
+}
+
+/**
+ * Evaluate stop-loss (Kill Criteria) signals for active or paused projects.
+ */
+export function evaluateKillCriteria(
+  evm: EvmMetricsDTO,
+  criticalRaidCount: number,
+  status: ProjectStatus
+): { needsKillReview: boolean; killReviewReasons: string[] } {
+  if (status !== "ACTIVE" && status !== "ON_HOLD") {
+    return { needsKillReview: false, killReviewReasons: [] };
+  }
+  const reasons: string[] = [];
+  if (evm.ac > 0 && evm.cpi < 0.75) {
+    reasons.push(`CPI ${evm.cpi.toFixed(2)} < 0.75（成本严重超支）`);
+  }
+  if (evm.pv > 0 && evm.spi < 0.75) {
+    reasons.push(`SPI ${evm.spi.toFixed(2)} < 0.75（进度严重滞后）`);
+  }
+  if (criticalRaidCount > 0) {
+    reasons.push(`存在 ${criticalRaidCount} 项未关闭严重(CRITICAL)风险/问题`);
+  }
+  return {
+    needsKillReview: reasons.length > 0,
+    killReviewReasons: reasons,
+  };
+}
+
+/**
+ * Automatically derive group RAG health from worst child project RAG and aggregate CPI/SPI.
+ */
+export function deriveGroupRag(
+  items: ProjectFinancialSummaryDTO[],
+  cpi: number,
+  spi: number
+): RagStatus {
+  let worst: RagStatus = "GREEN";
+  for (const item of items) {
+    if (RAG_RANK[item.project.ragStatus] > RAG_RANK[worst]) {
+      worst = item.project.ragStatus;
+    }
+  }
+  const evmHealth = classifyEvmHealth(cpi, spi);
+  if (evmHealth === "CRITICAL") return "RED";
+  if (evmHealth === "WATCH" && RAG_RANK[worst] < RAG_RANK.AMBER) return "AMBER";
+  return worst;
 }
 
 export type DemandTransitionResult =
@@ -134,9 +189,14 @@ export function validateDemandTransition(
   return { ok: false, error: "不支持的需求动作", httpStatus: 400 };
 }
 
+function isIncludedInPortfolioRollup(status: ProjectStatus): boolean {
+  return status !== "ARCHIVED" && status !== "CANCELLED";
+}
+
 function aggregateMetrics(items: ProjectFinancialSummaryDTO[]) {
   const unique = new Map<string, ProjectFinancialSummaryDTO>();
   for (const item of items) {
+    if (!isIncludedInPortfolioRollup(item.project.status)) continue;
     unique.set(item.project.id, item);
   }
   const list = Array.from(unique.values());
@@ -149,7 +209,12 @@ function aggregateMetrics(items: ProjectFinancialSummaryDTO[]) {
   let capexActual = 0;
   let opexActual = 0;
   let progressSum = 0;
+  let bacWeightedProgressSum = 0;
+  let hoursWeightSum = 0;
+  let hoursWeightedProgressSum = 0;
   let highRaidCount = 0;
+  let onHoldProjectCount = 0;
+  let killReviewCount = 0;
 
   for (const item of list) {
     bac += item.evm.bac;
@@ -161,22 +226,44 @@ function aggregateMetrics(items: ProjectFinancialSummaryDTO[]) {
     capexActual += item.evm.capexActual;
     opexActual += item.evm.opexActual;
     progressSum += item.project.progress;
+    bacWeightedProgressSum += item.project.progress * Math.max(0, item.evm.bac);
+    const estH = Math.max(0, item.totalEstimatedHours ?? 0);
+    hoursWeightSum += estH;
+    hoursWeightedProgressSum += item.project.progress * estH;
     highRaidCount += item.highRaidCount;
+    if (item.project.status === "ON_HOLD") onHoldProjectCount += 1;
+    if (item.needsKillReview) killReviewCount += 1;
+  }
+
+  let avgProgress = 0;
+  if (list.length > 0) {
+    if (bac > 0) {
+      avgProgress = Math.round(bacWeightedProgressSum / bac);
+    } else if (hoursWeightSum > 0) {
+      avgProgress = Math.round(hoursWeightedProgressSum / hoursWeightSum);
+    } else {
+      avgProgress = Math.round(progressSum / list.length);
+    }
   }
 
   const cpi = ac === 0 ? 1 : roundRatio(ev / ac);
   const spi = pv === 0 ? 1 : roundRatio(ev / pv);
+  const health = classifyEvmHealth(cpi, spi);
+  const derivedRagStatus = deriveGroupRag(list, cpi, spi);
 
   return {
     projectCount: list.length,
-    avgProgress: list.length > 0 ? Math.round(progressSum / list.length) : 0,
+    avgProgress,
     bac: round2(bac),
     pv: round2(pv),
     ev: round2(ev),
     ac: round2(ac),
     cpi,
     spi,
-    health: classifyEvmHealth(cpi, spi),
+    health,
+    derivedRagStatus,
+    onHoldProjectCount,
+    killReviewCount,
     capexPlanned: round2(capexPlanned),
     opexPlanned: round2(opexPlanned),
     capexActual: round2(capexActual),
@@ -186,9 +273,9 @@ function aggregateMetrics(items: ProjectFinancialSummaryDTO[]) {
 }
 
 /**
- * Roll up Project financials into Program -> Portfolio -> ExecutiveSummary.
- * Deduplicates projects by project.id inside each portfolio so projects attached
- * to both a program and its parent portfolio are never double-counted.
+ * Roll up active/planning/on-hold/completed projects into Program -> Portfolio -> ExecutiveSummary.
+ * Automatically excludes ARCHIVED and CANCELLED projects, weights avgProgress by BAC (or hours),
+ * derives RAG health from worst child / CPI-SPI, and calculates budgetCap usage alerts.
  */
 export function computePortfolioRollups(
   portfolios: PortfolioDTO[],
@@ -197,6 +284,11 @@ export function computePortfolioRollups(
   pendingDemandCount: number,
   totalHighRaidCount?: number
 ): ExecutiveSummaryDTO {
+  const activeItems = projectFinancials.filter((pf) =>
+    isIncludedInPortfolioRollup(pf.project.status)
+  );
+  const excludedProjectCount = projectFinancials.length - activeItems.length;
+
   const programById = new Map(programs.map((p) => [p.id, p]));
   const programsByPortfolioId = new Map<string, ProgramDTO[]>();
 
@@ -211,12 +303,12 @@ export function computePortfolioRollups(
   const directByPortfolioId = new Map<string, ProjectFinancialSummaryDTO[]>();
   const unassignedProjects: ProjectFinancialSummaryDTO[] = [];
 
-  for (const pf of projectFinancials) {
+  for (const pf of activeItems) {
     const progId = pf.project.programId ?? null;
     const portId = pf.project.portfolioId ?? null;
     const linkedProgram = progId ? programById.get(progId) : undefined;
 
-    if (linkedProgram) {
+    if (linkedProgram && linkedProgram.portfolioId) {
       const list = projectsByProgramId.get(linkedProgram.id) ?? [];
       list.push(pf);
       projectsByProgramId.set(linkedProgram.id, list);
@@ -238,9 +330,25 @@ export function computePortfolioRollups(
     const programRollups: ProgramRollupDTO[] = childPrograms.map((program) => {
       const progProjects = projectsByProgramId.get(program.id) ?? [];
       const agg = aggregateMetrics(progProjects);
+      const hasOverride = Boolean(
+        program.ragOverrideReason?.trim() && program.ragStatus !== agg.derivedRagStatus
+      );
+      const effectiveRagStatus =
+        agg.projectCount === 0
+          ? program.ragStatus
+          : hasOverride
+            ? program.ragStatus
+            : agg.derivedRagStatus;
+      const budgetCapUsagePct =
+        program.budgetCap > 0 ? Math.round((agg.bac / program.budgetCap) * 100) : null;
+
       return {
         program,
         ...agg,
+        effectiveRagStatus,
+        ragOverridden: agg.projectCount > 0 && hasOverride,
+        budgetCapUsagePct,
+        isOverBudgetCap: program.budgetCap > 0 && agg.bac > program.budgetCap,
         projects: progProjects,
       };
     });
@@ -251,11 +359,26 @@ export function computePortfolioRollups(
       ...directProjects,
     ];
     const portfolioAgg = aggregateMetrics(allPortfolioProjects);
+    const hasOverride = Boolean(
+      portfolio.ragOverrideReason?.trim() && portfolio.ragStatus !== portfolioAgg.derivedRagStatus
+    );
+    const effectiveRagStatus =
+      portfolioAgg.projectCount === 0
+        ? portfolio.ragStatus
+        : hasOverride
+          ? portfolio.ragStatus
+          : portfolioAgg.derivedRagStatus;
+    const budgetCapUsagePct =
+      portfolio.budgetCap > 0 ? Math.round((portfolioAgg.bac / portfolio.budgetCap) * 100) : null;
 
     return {
       portfolio,
       programCount: childPrograms.length,
       ...portfolioAgg,
+      effectiveRagStatus,
+      ragOverridden: portfolioAgg.projectCount > 0 && hasOverride,
+      budgetCapUsagePct,
+      isOverBudgetCap: portfolio.budgetCap > 0 && portfolioAgg.bac > portfolio.budgetCap,
       programs: programRollups,
       directProjects,
     };
@@ -270,11 +393,11 @@ export function computePortfolioRollups(
     }
   }
 
-  const grand = aggregateMetrics(projectFinancials);
+  const grand = aggregateMetrics(activeItems);
   const ragCounts: Record<RagStatus, number> = { GREEN: 0, AMBER: 0, RED: 0 };
   let activeProjectCount = 0;
 
-  for (const pf of projectFinancials) {
+  for (const pf of activeItems) {
     ragCounts[pf.project.ragStatus] += 1;
     if (pf.project.status === "ACTIVE") activeProjectCount += 1;
   }
@@ -282,8 +405,11 @@ export function computePortfolioRollups(
   return {
     portfolioCount: portfolios.length,
     programCount: programs.length,
-    projectCount: projectFinancials.length,
+    projectCount: activeItems.length,
     activeProjectCount,
+    onHoldProjectCount: grand.onHoldProjectCount,
+    excludedProjectCount,
+    killReviewCount: grand.killReviewCount,
     totalBac: grand.bac,
     totalPv: grand.pv,
     totalEv: grand.ev,

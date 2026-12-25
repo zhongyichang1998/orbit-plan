@@ -66,6 +66,13 @@ export function serializeProject(project: {
   startDate: Date | null;
   endDate: Date | null;
   progress: number;
+  autoScheduleDates?: boolean;
+  autoLaborCosting?: boolean;
+  pausedAt?: Date | null;
+  cancelledAt?: Date | null;
+  cancelReason?: string | null;
+  releasedBudget?: number;
+  sourceDemand?: { id: string } | null;
   createdAt: Date;
   updatedAt: Date;
   tasks?: Array<{ type: string; status: string }>;
@@ -90,6 +97,13 @@ export function serializeProject(project: {
     startDate: toIsoOrNull(project.startDate),
     endDate: toIsoOrNull(project.endDate),
     progress: project.progress,
+    autoScheduleDates: project.autoScheduleDates ?? true,
+    autoLaborCosting: project.autoLaborCosting ?? true,
+    pausedAt: toIsoOrNull(project.pausedAt),
+    cancelledAt: toIsoOrNull(project.cancelledAt),
+    cancelReason: project.cancelReason ?? null,
+    releasedBudget: project.releasedBudget ?? 0,
+    sourceDemandId: project.sourceDemand?.id ?? null,
     taskCount: leafTasks.length,
     doneTaskCount: leafTasks.filter((t) => t.status === "DONE").length,
     milestoneCount: tasks.filter((t) => t.type === "MILESTONE").length,
@@ -517,9 +531,24 @@ export function serializeTimesheet(ts: {
     workDate: Date;
     hours: number;
     billable: boolean;
+    costType?: string;
+    unitRateSnapshot?: number | null;
     notes: string | null;
     project?: { id: string; code: string; name: string };
     task?: { id: string; wbsCode: string; title: string } | null;
+  }>;
+  projectApprovals?: Array<{
+    id: string;
+    timesheetId: string;
+    projectId: string;
+    status: string;
+    totalHours: number;
+    submittedAt: Date | null;
+    reviewedById: string | null;
+    reviewedBy?: { id: string; name: string; email: string } | null;
+    reviewedAt: Date | null;
+    reviewComment: string | null;
+    project?: { id: string; code: string; name: string; ownerId?: string | null };
   }>;
   createdAt: Date;
   updatedAt: Date;
@@ -545,9 +574,24 @@ export function serializeTimesheet(ts: {
       workDate: e.workDate.toISOString(),
       hours: e.hours,
       billable: e.billable,
+      costType: (e.costType as BudgetType) ?? "OPEX",
+      unitRateSnapshot: e.unitRateSnapshot ?? null,
       notes: e.notes,
       project: e.project,
       task: e.task ?? null,
+    })),
+    projectApprovals: ts.projectApprovals?.map((pa) => ({
+      id: pa.id,
+      timesheetId: pa.timesheetId,
+      projectId: pa.projectId,
+      status: pa.status as TimesheetStatus,
+      totalHours: pa.totalHours,
+      submittedAt: toIsoOrNull(pa.submittedAt),
+      reviewedById: pa.reviewedById,
+      reviewedBy: pa.reviewedBy ?? null,
+      reviewedAt: toIsoOrNull(pa.reviewedAt),
+      reviewComment: pa.reviewComment,
+      project: pa.project,
     })),
     createdAt: ts.createdAt.toISOString(),
     updatedAt: ts.updatedAt.toISOString(),
@@ -563,6 +607,7 @@ export function serializePortfolio(p: {
   strategicTheme: string | null;
   status: string;
   ragStatus: string;
+  ragOverrideReason?: string | null;
   ownerId: string | null;
   owner?: { id: string; name: string; email: string } | null;
   fiscalYear: number;
@@ -580,6 +625,7 @@ export function serializePortfolio(p: {
     strategicTheme: p.strategicTheme,
     status: p.status as PortfolioStatus,
     ragStatus: p.ragStatus as RagStatus,
+    ragOverrideReason: p.ragOverrideReason ?? null,
     ownerId: p.ownerId,
     owner: p.owner ?? null,
     fiscalYear: p.fiscalYear,
@@ -601,6 +647,7 @@ export function serializeProgram(p: {
   description: string | null;
   status: string;
   ragStatus: string;
+  ragOverrideReason?: string | null;
   managerId: string | null;
   manager?: { id: string; name: string; email: string } | null;
   budgetCap: number;
@@ -620,6 +667,7 @@ export function serializeProgram(p: {
     description: p.description,
     status: p.status as PortfolioStatus,
     ragStatus: p.ragStatus as RagStatus,
+    ragOverrideReason: p.ragOverrideReason ?? null,
     managerId: p.managerId,
     manager: p.manager ?? null,
     budgetCap: p.budgetCap,
@@ -655,6 +703,11 @@ export function serializeDemandRequest(d: {
   urgencyScore: number;
   riskScore: number;
   weightedScore: number;
+  reviewerStrategicScore?: number | null;
+  reviewerValueScore?: number | null;
+  reviewerUrgencyScore?: number | null;
+  reviewerRiskScore?: number | null;
+  reviewerWeightedScore?: number | null;
   reviewNotes: string | null;
   convertedProjectId: string | null;
   convertedProject?: { id: string; code: string; name: string } | null;
@@ -685,6 +738,11 @@ export function serializeDemandRequest(d: {
     urgencyScore: d.urgencyScore,
     riskScore: d.riskScore,
     weightedScore: d.weightedScore,
+    reviewerStrategicScore: d.reviewerStrategicScore ?? null,
+    reviewerValueScore: d.reviewerValueScore ?? null,
+    reviewerUrgencyScore: d.reviewerUrgencyScore ?? null,
+    reviewerRiskScore: d.reviewerRiskScore ?? null,
+    reviewerWeightedScore: d.reviewerWeightedScore ?? null,
     reviewNotes: d.reviewNotes,
     convertedProjectId: d.convertedProjectId,
     convertedProject: d.convertedProject ?? null,
@@ -700,6 +758,8 @@ export function serializeBudgetLine(b: {
   type: string;
   category: string;
   plannedAmount: number;
+  changeRaidItemId?: string | null;
+  changeRaidItem?: { id: string; code: string; title: string } | null;
   notes: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -711,6 +771,8 @@ export function serializeBudgetLine(b: {
     type: b.type as BudgetType,
     category: b.category as BudgetCategory,
     plannedAmount: b.plannedAmount,
+    changeRaidItemId: b.changeRaidItemId ?? null,
+    changeRaidItem: b.changeRaidItem ?? null,
     notes: b.notes,
     createdAt: b.createdAt.toISOString(),
     updatedAt: b.updatedAt.toISOString(),

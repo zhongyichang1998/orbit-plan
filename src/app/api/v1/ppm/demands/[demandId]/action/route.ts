@@ -4,6 +4,11 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { validateDemandTransition } from "@/lib/ppm";
 import { buildTemplateTasks } from "@/lib/project-templates";
+import {
+  computeBudgetCapWarnings,
+  validateProgramPortfolioHierarchy,
+} from "@/lib/project-finance";
+import { ensureProjectMember } from "@/lib/project-access";
 import { parseOptionalDate, serializeDemandRequest, serializeProject } from "@/lib/serializers";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
 import {
@@ -28,6 +33,7 @@ const actionSchema = z.object({
   reviewNotes: z.string().trim().max(1000).nullable().optional(),
   projectCode: z.string().trim().min(2).max(32).optional(),
   projectName: z.string().trim().min(1).max(120).optional(),
+  ownerId: z.string().nullable().optional(),
   template: z.enum(["BLANK", "AGILE", "WATERFALL"]).optional().default("WATERFALL"),
   startDate: z.string().nullable().optional(),
   endDate: z.string().nullable().optional(),
@@ -73,6 +79,42 @@ export async function POST(
     }
 
     if (action === "CONVERT") {
+      const startDate = parseOptionalDate(parsed.data.startDate) ?? new Date();
+      const endDate = parseOptionalDate(parsed.data.endDate);
+      if (!endDate) {
+        return NextResponse.json(
+          { error: "转立项必须指定计划结束日期（用于计算项目 SPI 进度绩效）" },
+          { status: 400 }
+        );
+      }
+      if (endDate.getTime() < startDate.getTime()) {
+        return NextResponse.json({ error: "计划结束日期不能早于启动日期" }, { status: 400 });
+      }
+
+      const ownerId = parsed.data.ownerId?.trim();
+      if (!ownerId) {
+        return NextResponse.json(
+          { error: "转立项必须明确指派项目经理（负责人）" },
+          { status: 400 }
+        );
+      }
+      const ownerMember = await prisma.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId: ownerId } },
+        select: { userId: true },
+      });
+      if (!ownerMember) {
+        return NextResponse.json({ error: "所选项目经理不是当前工作空间成员" }, { status: 400 });
+      }
+
+      const hierarchy = await validateProgramPortfolioHierarchy(
+        workspaceId,
+        existing.portfolioId,
+        existing.programId
+      );
+      if (!hierarchy.ok) {
+        return NextResponse.json({ error: hierarchy.error }, { status: 400 });
+      }
+
       const year = new Date().getUTCFullYear();
       let projectCode = parsed.data.projectCode?.toUpperCase();
       if (!projectCode) {
@@ -100,16 +142,18 @@ export async function POST(
         return NextResponse.json({ error: `项目编号 ${projectCode} 已存在` }, { status: 409 });
       }
 
-      const startDate = parseOptionalDate(parsed.data.startDate) ?? new Date();
-      const endDate = parseOptionalDate(parsed.data.endDate) ?? null;
-      const ownerId = existing.requesterId ?? auth.user.id;
+      const budgetCapWarnings = await computeBudgetCapWarnings(workspaceId, {
+        portfolioId: hierarchy.portfolioId,
+        programId: hierarchy.programId,
+        additionalBac: existing.estimatedBudget,
+      });
 
       const result = await prisma.$transaction(async (tx) => {
         const createdProject = await tx.project.create({
           data: {
             workspaceId,
-            portfolioId: existing.portfolioId,
-            programId: existing.programId,
+            portfolioId: hierarchy.portfolioId,
+            programId: hierarchy.programId,
             code: projectCode,
             name: parsed.data.projectName || existing.title,
             description: existing.description || existing.businessCase || null,
@@ -119,9 +163,13 @@ export async function POST(
             ownerId,
             startDate,
             endDate,
+            autoScheduleDates: true,
+            autoLaborCosting: true,
             progress: 0,
           },
         });
+
+        await ensureProjectMember(tx, createdProject.id, ownerId, "PM");
 
         const templateNodes = buildTemplateTasks(parsed.data.template, startDate);
         for (let i = 0; i < templateNodes.length; i += 1) {
@@ -137,7 +185,7 @@ export async function POST(
               type: node.type,
               status: node.status ?? "TODO",
               priority: node.priority ?? "MEDIUM",
-              assigneeId: ownerId,
+              assigneeId: null,
               startDate: node.startDate,
               endDate: node.endDate,
               estimatedHours: node.estimatedHours,
@@ -158,7 +206,7 @@ export async function POST(
                 type: child.type,
                 status: child.status ?? "TODO",
                 priority: child.priority ?? "MEDIUM",
-                assigneeId: ownerId,
+                assigneeId: null,
                 startDate: child.startDate,
                 endDate: child.endDate,
                 estimatedHours: child.estimatedHours,
@@ -202,6 +250,7 @@ export async function POST(
             owner: { select: { id: true, name: true, email: true } },
             portfolio: { select: { id: true, code: true, name: true } },
             program: { select: { id: true, code: true, name: true } },
+            sourceDemand: { select: { id: true } },
             tasks: { select: { type: true, status: true } },
           },
         });
@@ -222,7 +271,9 @@ export async function POST(
             demandCode: result.updatedDemand.code,
             projectId: result.freshProject.id,
             projectCode: result.freshProject.code,
+            ownerId,
             template: parsed.data.template,
+            budgetCapWarnings,
           },
           ...getRequestAuditMeta(req),
         },
@@ -254,6 +305,7 @@ export async function POST(
       return NextResponse.json({
         demand: serializeDemandRequest(result.updatedDemand),
         project: serializeProject(result.freshProject),
+        budgetCapWarnings,
       });
     }
 
@@ -273,6 +325,15 @@ export async function POST(
       },
       include: demandInclude,
     });
+
+    const budgetCapWarnings =
+      action === "APPROVE"
+        ? await computeBudgetCapWarnings(workspaceId, {
+            portfolioId: updated.portfolioId,
+            programId: updated.programId,
+            additionalBac: updated.estimatedBudget,
+          })
+        : [];
 
     const actionAuditMap = {
       SUBMIT: "DEMAND_SUBMITTED",
@@ -327,7 +388,10 @@ export async function POST(
       },
     });
 
-    return NextResponse.json({ demand: serializeDemandRequest(updated) });
+    return NextResponse.json({
+      demand: serializeDemandRequest(updated),
+      budgetCapWarnings,
+    });
   } catch (error) {
     console.error("Demand action error:", error);
     return NextResponse.json({ error: "需求状态流转失败" }, { status: 500 });

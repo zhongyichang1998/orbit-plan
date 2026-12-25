@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { computeDemandWeightedScore } from "@/lib/ppm";
+import { validateProgramPortfolioHierarchy } from "@/lib/project-finance";
 import { serializeDemandRequest } from "@/lib/serializers";
 import type { DemandStatus } from "@/types/domain";
 
@@ -77,29 +78,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let portfolioId = parsed.data.portfolioId || null;
-    const programId = parsed.data.programId || null;
-
-    if (programId) {
-      const program = await prisma.program.findFirst({
-        where: { id: programId, workspaceId },
-        select: { id: true, portfolioId: true },
-      });
-      if (!program) {
-        return NextResponse.json({ error: "所选项目群不存在" }, { status: 400 });
-      }
-      if (!portfolioId && program.portfolioId) portfolioId = program.portfolioId;
+    const hierarchy = await validateProgramPortfolioHierarchy(
+      workspaceId,
+      parsed.data.portfolioId,
+      parsed.data.programId
+    );
+    if (!hierarchy.ok) {
+      return NextResponse.json({ error: hierarchy.error }, { status: 400 });
     }
-
-    if (portfolioId) {
-      const portfolio = await prisma.portfolio.findFirst({
-        where: { id: portfolioId, workspaceId },
-        select: { id: true },
-      });
-      if (!portfolio) {
-        return NextResponse.json({ error: "所选项目组合不存在" }, { status: 400 });
-      }
-    }
+    const portfolioId = hierarchy.portfolioId;
+    const programId = hierarchy.programId;
 
     let code = parsed.data.code?.toUpperCase();
     if (!code) {

@@ -13,6 +13,7 @@ import {
   GanttChartSquare,
   KanbanSquare,
   ListTree,
+  Pencil,
   Plus,
   ShieldAlert,
   Trash2,
@@ -28,9 +29,12 @@ import {
   type DeliverableDTO,
   type DependencyType,
   type MemberDTO,
+  type PortfolioDTO,
   type Priority,
+  type ProgramDTO,
   type ProjectBaselineDTO,
   type ProjectDTO,
+  type ProjectMemberDTO,
   type ProjectStatus,
   type RagStatus,
   type RaidItemDTO,
@@ -57,6 +61,7 @@ import { DeliverablesView } from "@/components/projects/deliverables-view";
 import { StatusReportsView } from "@/components/projects/status-reports-view";
 import { ProjectFinanceView } from "@/components/projects/project-finance-view";
 import { AnimatedTabs } from "@/components/ui/animated-tabs";
+import { ProjectEditDrawer } from "@/components/projects/project-edit-drawer";
 
 type WorkspaceTab =
   | "wbs"
@@ -78,10 +83,16 @@ interface ProjectWorkspaceProps {
   effortSummary: TaskEffortSummaryDTO;
   financeBundle: ProjectFinanceBundle;
   members: MemberDTO[];
+  initialProjectMembers?: ProjectMemberDTO[];
+  portfolios?: PortfolioDTO[];
+  programs?: ProgramDTO[];
   currentUserId: string;
   canEditTask: boolean;
   canEditProject: boolean;
+  canManagePortfolio?: boolean;
   canDeleteProject: boolean;
+  enforceDemandIntake?: boolean;
+  isPersonal?: boolean;
 }
 
 export function ProjectWorkspace({
@@ -95,10 +106,16 @@ export function ProjectWorkspace({
   effortSummary,
   financeBundle,
   members,
+  initialProjectMembers = [],
+  portfolios = [],
+  programs = [],
   currentUserId,
   canEditTask,
   canEditProject,
+  canManagePortfolio = false,
   canDeleteProject,
+  enforceDemandIntake = true,
+  isPersonal = false,
 }: ProjectWorkspaceProps) {
   const router = useRouter();
   const [project, setProject] = React.useState<ProjectDTO>(initialProject);
@@ -108,6 +125,8 @@ export function ProjectWorkspace({
   const [raidItems, setRaidItems] = React.useState<RaidItemDTO[]>(initialRaidItems);
   const [deliverables, setDeliverables] = React.useState<DeliverableDTO[]>(initialDeliverables);
   const [reports, setReports] = React.useState<StatusReportDTO[]>(initialReports);
+  const [projectMembers, setProjectMembers] = React.useState<ProjectMemberDTO[]>(initialProjectMembers);
+  const [editDrawerOpen, setEditDrawerOpen] = React.useState(false);
 
   const [activeTab, setActiveTab] = React.useState<WorkspaceTab>("wbs");
   const [collapsedIds, setCollapsedIds] = React.useState<Set<string>>(() => new Set());
@@ -470,11 +489,24 @@ export function ProjectWorkspace({
                   }
                   className="h-9 w-28 text-xs"
                 >
-                  {(Object.keys(PROJECT_STATUS_LABELS) as ProjectStatus[]).map((s) => (
-                    <option key={s} value={s}>
-                      {PROJECT_STATUS_LABELS[s]}
-                    </option>
-                  ))}
+                  {(Object.keys(PROJECT_STATUS_LABELS) as ProjectStatus[])
+                    .filter((s) => {
+                      if (s === "CANCELLED" && !isPersonal && !canManagePortfolio && project.status !== "CANCELLED") return false;
+                      if (
+                        s === "ACTIVE" &&
+                        !isPersonal &&
+                        enforceDemandIntake &&
+                        !canManagePortfolio &&
+                        project.status === "PLANNING" &&
+                        !project.sourceDemandId
+                      ) return false;
+                      return true;
+                    })
+                    .map((s) => (
+                      <option key={s} value={s}>
+                        {PROJECT_STATUS_LABELS[s]}
+                      </option>
+                    ))}
                 </Select>
                 <Select
                   aria-label="项目健康度"
@@ -497,6 +529,19 @@ export function ProjectWorkspace({
                 {RAG_LABELS[project.ragStatus]}
               </span>
             )}
+
+            {canEditProject ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9"
+                onClick={() => setEditDrawerOpen(true)}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                编辑属性
+              </Button>
+            ) : null}
 
             {canEditTask ? (
               <Button type="button" size="sm" className="h-9" onClick={() => openCreateModal("")}>
@@ -641,11 +686,15 @@ export function ProjectWorkspace({
       ) : activeTab === "finance" ? (
         <ProjectFinanceView
           projectId={project.id}
+          projectStatus={project.status}
+          autoLaborCosting={project.autoLaborCosting ?? true}
+          changeRaidItems={raidItems.filter((r) => r.type === "CHANGE")}
           initialBudgetLines={financeBundle.budgetLines}
           initialCostEntries={financeBundle.costEntries}
           initialSnapshots={financeBundle.evmSnapshots}
           initialEvm={financeBundle.evm}
           canEdit={canEditProject}
+          canManagePortfolio={isPersonal || canManagePortfolio}
         />
       ) : (
         <StatusReportsView
@@ -839,6 +888,23 @@ export function ProjectWorkspace({
         onDelete={handleDeleteTask}
         onAddDependency={handleAddDependency}
         onDeleteDependency={handleDeleteDependency}
+      />
+
+      <ProjectEditDrawer
+        open={editDrawerOpen}
+        onClose={() => setEditDrawerOpen(false)}
+        project={project}
+        members={members}
+        portfolios={portfolios}
+        programs={programs}
+        projectMembers={projectMembers}
+        canManagePortfolio={canManagePortfolio}
+        isPersonal={isPersonal}
+        onUpdated={(updated) => {
+          setProject(updated);
+          router.refresh();
+        }}
+        onMembersChange={setProjectMembers}
       />
     </div>
   );

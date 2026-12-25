@@ -6,6 +6,7 @@ import { parseOptionalDate, serializeWbsTask } from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
 import { recalculateProjectRollups, wouldCreateCycle } from "@/lib/wbs-rollup";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { canMutateProjectTasks, ensureProjectMember } from "@/lib/project-access";
 
 export const dynamic = "force-dynamic";
 
@@ -31,17 +32,10 @@ export async function PATCH(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canEditTask) {
-    return NextResponse.json({ error: "当前只读角色无权编辑任务" }, { status: 403 });
-  }
-
   const { projectId, taskId } = await context.params;
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true },
-  });
-  if (!project) {
-    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  const access = await canMutateProjectTasks(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   const existing = await prisma.wbsTask.findFirst({
@@ -101,6 +95,27 @@ export async function PATCH(
       else if (parsed.data.status === "IN_REVIEW" && existing.progress < 80) nextProgress = 80;
     }
 
+    // Deliverable gates Milestone completion
+    const nextStatus = parsed.data.status ?? existing.status;
+    if (
+      nextType === "MILESTONE" &&
+      (nextStatus === "DONE" || nextProgress === 100)
+    ) {
+      const unapprovedDeliverables = await prisma.deliverable.findMany({
+        where: { projectId, taskId, status: { not: "APPROVED" } },
+        select: { name: true, status: true },
+      });
+      if (unapprovedDeliverables.length > 0) {
+        const names = unapprovedDeliverables.map((d) => `「${d.name}」`).join("、");
+        return NextResponse.json(
+          {
+            error: `里程碑存在未批准的关联交付物（${names}），须全部审批通过（APPROVED）后才可标记为已完成`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     const resolvedStart = startDate !== undefined ? startDate : existing.startDate;
     let resolvedEnd = endDate !== undefined ? endDate : existing.endDate;
     if (nextType === "MILESTONE" && resolvedStart) {
@@ -132,6 +147,9 @@ export async function PATCH(
         },
       });
 
+      if (parsed.data.assigneeId) {
+        await ensureProjectMember(tx, projectId, parsed.data.assigneeId, "MEMBER");
+      }
       const projectProgress = await recalculateProjectRollups(tx, projectId);
       const tasks = await tx.wbsTask.findMany({
         where: { projectId },
@@ -215,31 +233,37 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ projectId: string; taskId: string }> }
 ) {
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canEditTask) {
-    return NextResponse.json({ error: "当前只读角色无权删除任务" }, { status: 403 });
-  }
-
   const { projectId, taskId } = await context.params;
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true },
-  });
-  if (!project) {
-    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  const access = await canMutateProjectTasks(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   const existing = await prisma.wbsTask.findFirst({
     where: { id: taskId, projectId },
-    select: { id: true },
+    select: {
+      id: true,
+      wbsCode: true,
+      title: true,
+      type: true,
+      _count: { select: { children: true } },
+    },
   });
   if (!existing) {
     return NextResponse.json({ error: "任务不存在" }, { status: 404 });
+  }
+
+  if ((existing.type === "PHASE" || existing._count.children > 0) && !access.isProjectManager) {
+    return NextResponse.json(
+      { error: "普通成员禁止删除阶段节点或包含子任务的父节点，请联系项目经理或 PMO" },
+      { status: 403 }
+    );
   }
 
   const result = await prisma.$transaction(async (tx) => {
@@ -250,6 +274,24 @@ export async function DELETE(
       include: { assignee: { select: { id: true, name: true, email: true } } },
     });
     return { projectProgress, tasks };
+  });
+
+  await emitGovernanceEvent({
+    audit: {
+      workspaceId: auth.activeWorkspace.id,
+      actorId: auth.user.id,
+      action: "TASK_DELETED",
+      entityType: "TASK",
+      entityId: existing.id,
+      entityLabel: existing.wbsCode,
+      summary: `删除 WBS 节点「${existing.wbsCode} ${existing.title}」（含 ${existing._count.children} 个直接子节点）`,
+      metadata: {
+        projectId,
+        type: existing.type,
+        directChildCount: existing._count.children,
+      },
+      ...getRequestAuditMeta(req),
+    },
   });
 
   const sortedTasks = [...result.tasks]
