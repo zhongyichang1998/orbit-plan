@@ -2,8 +2,10 @@ import type {
   BaselineSnapshotDTO,
   DeliverableDTO,
   DeliverableStatus,
+  DepartmentDTO,
   DependencyType,
   ImpactLevel,
+  JobRoleDTO,
   PersonalTodoDTO,
   Priority,
   ProjectBaselineDTO,
@@ -13,12 +15,17 @@ import type {
   RaidItemDTO,
   RaidStatus,
   RaidType,
+  ResourceAllocationDTO,
+  ResourceProfileDTO,
   StatusReportDTO,
   TaskDependencyDTO,
   TaskStatus,
   TaskType,
+  TimesheetDTO,
+  TimesheetStatus,
   WbsTaskDTO,
 } from "@/types/domain";
+import { getEffectiveHourlyRate } from "@/lib/resource-capacity";
 
 export function toIsoOrNull(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
@@ -337,6 +344,188 @@ export function serializePersonalTodo(todo: {
     project: todo.project ?? null,
     createdAt: todo.createdAt.toISOString(),
     updatedAt: todo.updatedAt.toISOString(),
+  };
+}
+
+export function serializeDepartment(d: {
+  id: string;
+  workspaceId: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  _count?: { resourceProfiles: number };
+}): DepartmentDTO {
+  return {
+    id: d.id,
+    workspaceId: d.workspaceId,
+    name: d.name,
+    code: d.code,
+    description: d.description,
+    memberCount: d._count?.resourceProfiles ?? 0,
+    createdAt: d.createdAt.toISOString(),
+    updatedAt: d.updatedAt.toISOString(),
+  };
+}
+
+export function serializeJobRole(r: {
+  id: string;
+  workspaceId: string;
+  name: string;
+  hourlyRate: number;
+  currency: string;
+  description: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  _count?: { resourceProfiles: number };
+}): JobRoleDTO {
+  return {
+    id: r.id,
+    workspaceId: r.workspaceId,
+    name: r.name,
+    hourlyRate: r.hourlyRate,
+    currency: r.currency,
+    description: r.description,
+    memberCount: r._count?.resourceProfiles ?? 0,
+    createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt.toISOString(),
+  };
+}
+
+export function serializeResourceProfile(
+  member: {
+    workspaceId: string;
+    userId: string;
+    user: { id: string; name: string; email: string; avatarUrl: string | null };
+  },
+  profile: {
+    id: string;
+    departmentId: string | null;
+    department: { id: string; name: string; code: string | null } | null;
+    jobRoleId: string | null;
+    jobRole: { id: string; name: string; hourlyRate: number; currency: string } | null;
+    title: string | null;
+    weeklyCapacityHours: number;
+    hourlyRateOverride: number | null;
+    skills: string[];
+    active: boolean;
+  } | null
+): ResourceProfileDTO {
+  const hourlyRateOverride = profile?.hourlyRateOverride ?? null;
+  const jobRole = profile?.jobRole ?? null;
+  return {
+    id: profile?.id ?? null,
+    workspaceId: member.workspaceId,
+    userId: member.userId,
+    departmentId: profile?.departmentId ?? null,
+    department: profile?.department ?? null,
+    jobRoleId: profile?.jobRoleId ?? null,
+    jobRole,
+    title: profile?.title ?? null,
+    weeklyCapacityHours: profile?.weeklyCapacityHours ?? 40,
+    hourlyRateOverride,
+    effectiveHourlyRate: getEffectiveHourlyRate({ hourlyRateOverride, jobRole }),
+    skills: profile?.skills ?? [],
+    active: profile?.active ?? true,
+    user: member.user,
+  };
+}
+
+export function serializeAllocation(a: {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  userId: string;
+  startDate: Date;
+  endDate: Date;
+  allocatedHoursPerWeek: number;
+  roleLabel: string | null;
+  notes: string | null;
+  project?: { id: string; code: string; name: string; status: string };
+  user?: { id: string; name: string; email: string };
+  createdAt: Date;
+  updatedAt: Date;
+}): ResourceAllocationDTO {
+  return {
+    id: a.id,
+    workspaceId: a.workspaceId,
+    projectId: a.projectId,
+    userId: a.userId,
+    startDate: a.startDate.toISOString(),
+    endDate: a.endDate.toISOString(),
+    allocatedHoursPerWeek: a.allocatedHoursPerWeek,
+    roleLabel: a.roleLabel,
+    notes: a.notes,
+    project: a.project
+      ? {
+          id: a.project.id,
+          code: a.project.code,
+          name: a.project.name,
+          status: a.project.status as ProjectStatus,
+        }
+      : undefined,
+    user: a.user,
+    createdAt: a.createdAt.toISOString(),
+    updatedAt: a.updatedAt.toISOString(),
+  };
+}
+
+export function serializeTimesheet(ts: {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  weekStart: Date;
+  status: string;
+  totalHours: number;
+  submittedAt: Date | null;
+  reviewedById: string | null;
+  reviewedBy?: { id: string; name: string; email: string } | null;
+  reviewedAt: Date | null;
+  reviewComment: string | null;
+  user?: { id: string; name: string; email: string };
+  entries: Array<{
+    id: string;
+    timesheetId: string;
+    projectId: string;
+    taskId: string | null;
+    workDate: Date;
+    hours: number;
+    billable: boolean;
+    notes: string | null;
+    project?: { id: string; code: string; name: string };
+    task?: { id: string; wbsCode: string; title: string } | null;
+  }>;
+  createdAt: Date;
+  updatedAt: Date;
+}): TimesheetDTO {
+  return {
+    id: ts.id,
+    workspaceId: ts.workspaceId,
+    userId: ts.userId,
+    weekStart: ts.weekStart.toISOString(),
+    status: ts.status as TimesheetStatus,
+    totalHours: ts.totalHours,
+    submittedAt: toIsoOrNull(ts.submittedAt),
+    reviewedById: ts.reviewedById,
+    reviewedBy: ts.reviewedBy ?? null,
+    reviewedAt: toIsoOrNull(ts.reviewedAt),
+    reviewComment: ts.reviewComment,
+    user: ts.user,
+    entries: ts.entries.map((e) => ({
+      id: e.id,
+      timesheetId: e.timesheetId,
+      projectId: e.projectId,
+      taskId: e.taskId,
+      workDate: e.workDate.toISOString(),
+      hours: e.hours,
+      billable: e.billable,
+      notes: e.notes,
+      project: e.project,
+      task: e.task ?? null,
+    })),
+    createdAt: ts.createdAt.toISOString(),
+    updatedAt: ts.updatedAt.toISOString(),
   };
 }
 

@@ -33,6 +33,7 @@ import {
   type RaidItemDTO,
   type StatusReportDTO,
   type TaskDependencyDTO,
+  type TaskEffortSummaryDTO,
   type TaskStatus,
   type TaskType,
   type WbsTaskDTO,
@@ -62,6 +63,7 @@ interface ProjectWorkspaceProps {
   initialRaidItems: RaidItemDTO[];
   initialDeliverables: DeliverableDTO[];
   initialReports: StatusReportDTO[];
+  effortSummary: TaskEffortSummaryDTO;
   members: MemberDTO[];
   currentUserId: string;
   canEditTask: boolean;
@@ -77,6 +79,7 @@ export function ProjectWorkspace({
   initialRaidItems,
   initialDeliverables,
   initialReports,
+  effortSummary,
   members,
   currentUserId,
   canEditTask,
@@ -410,6 +413,20 @@ export function ProjectWorkspace({
               <span>负责人：{project.owner?.name ?? "未指派"}</span>
               <span>节点数：{tasks.length}</span>
               <span>依赖数：{dependencies.length}</span>
+              {effortSummary.totalEstimatedHours > 0 || effortSummary.totalLoggedHours > 0 ? (
+                <Link
+                  href="/timesheets"
+                  className={cn(
+                    "tabular-nums hover:underline",
+                    effortSummary.totalEstimatedHours > 0 &&
+                      effortSummary.totalLoggedHours > effortSummary.totalEstimatedHours
+                      ? "font-medium text-rose-600"
+                      : "text-slate-600"
+                  )}
+                >
+                  工时：实 {effortSummary.totalLoggedHours}h / 计 {effortSummary.totalEstimatedHours}h
+                </Link>
+              ) : null}
               {baselineComparison && baselineComparison.summary.delayedCount > 0 ? (
                 <span className="rounded bg-rose-50 px-1.5 py-0.5 font-medium text-rose-700">
                   基线延期 {baselineComparison.summary.delayedCount} 项（最大 +
@@ -551,6 +568,8 @@ export function ProjectWorkspace({
           criticalTaskIds={criticalTaskSet}
           showCriticalPath={showCriticalPath}
           baselineByTaskId={baselineComparison?.byTaskId ?? null}
+          effortByTaskId={effortSummary.byTaskId}
+          showEffortColumn={effortSummary.totalLoggedHours > 0}
           collapsedIds={collapsedIds}
           canEdit={canEditTask}
           onToggleCollapse={toggleCollapse}

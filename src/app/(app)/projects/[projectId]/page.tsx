@@ -10,8 +10,10 @@ import {
   serializeStatusReport,
   serializeWbsTask,
 } from "@/lib/serializers";
+import { computeTaskEffortSummary } from "@/lib/timesheet";
 import { compareWbsCodes } from "@/lib/wbs";
 import { ProjectWorkspace } from "@/components/projects/project-workspace";
+import type { TimesheetStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +39,7 @@ export default async function ProjectDetailPage({
 
   if (!project) notFound();
 
-  const [members, dependencies, baselines, raidItems, deliverables, reports] =
+  const [members, dependencies, baselines, raidItems, deliverables, reports, timesheetEntries] =
     await Promise.all([
       prisma.workspaceMember.findMany({
         where: { workspaceId: auth.activeWorkspace.id },
@@ -74,11 +76,32 @@ export default async function ProjectDetailPage({
         include: { author: { select: { id: true, name: true, email: true } } },
         orderBy: [{ reportDate: "desc" }, { createdAt: "desc" }],
       }),
+      prisma.timesheetEntry.findMany({
+        where: { projectId },
+        select: {
+          taskId: true,
+          hours: true,
+          timesheet: { select: { status: true } },
+        },
+      }),
     ]);
 
   const sortedTasks = [...project.tasks]
     .sort((a, b) => compareWbsCodes(a.wbsCode, b.wbsCode))
     .map(serializeWbsTask);
+
+  const effortSummary = computeTaskEffortSummary(
+    project.tasks.map((t) => ({
+      id: t.id,
+      type: t.type,
+      estimatedHours: t.estimatedHours,
+    })),
+    timesheetEntries.map((e) => ({
+      taskId: e.taskId,
+      hours: e.hours,
+      status: e.timesheet.status as TimesheetStatus,
+    }))
+  );
 
   const canDeleteProject =
     auth.permissions.canManageWorkspace ||
@@ -93,6 +116,7 @@ export default async function ProjectDetailPage({
       initialRaidItems={raidItems.map(serializeRaidItem)}
       initialDeliverables={deliverables.map(serializeDeliverable)}
       initialReports={reports.map(serializeStatusReport)}
+      effortSummary={effortSummary}
       members={members.map((m) => ({
         id: m.id,
         workspaceId: m.workspaceId,

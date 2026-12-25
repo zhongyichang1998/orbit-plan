@@ -6,14 +6,23 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Clock,
   Diamond,
   FolderKanban,
+  Gauge,
   ListTodo,
   TrendingUp,
 } from "lucide-react";
 import { getAuthContext } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { serializeProject, serializeRaidItem, serializeWbsTask } from "@/lib/serializers";
+import { buildWeekBuckets, computeCapacityHeatmap } from "@/lib/resource-capacity";
+import {
+  serializeAllocation,
+  serializeProject,
+  serializeRaidItem,
+  serializeResourceProfile,
+  serializeWbsTask,
+} from "@/lib/serializers";
 import {
   IMPACT_LABELS,
   IMPACT_STYLES,
@@ -37,60 +46,90 @@ export default async function DashboardPage() {
 
   const workspaceId = auth.activeWorkspace.id;
 
-  const [projectsRaw, allTasksCount, upcomingMilestonesRaw, myTasksRaw, highRaidRaw] =
-    await Promise.all([
-      prisma.project.findMany({
-        where: { workspaceId },
-        include: {
-          owner: { select: { id: true, name: true, email: true } },
-          tasks: { select: { type: true, status: true } },
-        },
-        orderBy: [{ updatedAt: "desc" }],
-      }),
-      prisma.wbsTask.count({
-        where: { project: { workspaceId }, type: { not: "PHASE" } },
-      }),
-      prisma.wbsTask.findMany({
-        where: {
-          project: { workspaceId },
-          type: "MILESTONE",
-          status: { not: "DONE" },
-        },
-        include: {
-          assignee: { select: { id: true, name: true, email: true } },
-          project: { select: { id: true, code: true, name: true } },
-        },
-        orderBy: { endDate: "asc" },
-        take: 6,
-      }),
-      prisma.wbsTask.findMany({
-        where: {
-          project: { workspaceId },
-          assigneeId: auth.user.id,
-          type: { not: "PHASE" },
-          status: { not: "DONE" },
-        },
-        include: {
-          assignee: { select: { id: true, name: true, email: true } },
-          project: { select: { id: true, code: true, name: true } },
-        },
-        orderBy: { endDate: "asc" },
-        take: 6,
-      }),
-      prisma.raidItem.findMany({
-        where: {
-          project: { workspaceId },
-          status: { in: ["OPEN", "IN_PROGRESS"] },
-          severity: { in: ["HIGH", "CRITICAL"] },
-        },
-        include: {
-          owner: { select: { id: true, name: true, email: true } },
-          project: { select: { id: true, code: true, name: true } },
-        },
-        orderBy: [{ severity: "desc" }, { dueDate: "asc" }],
-        take: 6,
-      }),
-    ]);
+  const [
+    projectsRaw,
+    allTasksCount,
+    upcomingMilestonesRaw,
+    myTasksRaw,
+    highRaidRaw,
+    pendingTimesheetCount,
+    membersRaw,
+    profilesRaw,
+    allocationsRaw,
+  ] = await Promise.all([
+    prisma.project.findMany({
+      where: { workspaceId },
+      include: {
+        owner: { select: { id: true, name: true, email: true } },
+        tasks: { select: { type: true, status: true } },
+      },
+      orderBy: [{ updatedAt: "desc" }],
+    }),
+    prisma.wbsTask.count({
+      where: { project: { workspaceId }, type: { not: "PHASE" } },
+    }),
+    prisma.wbsTask.findMany({
+      where: {
+        project: { workspaceId },
+        type: "MILESTONE",
+        status: { not: "DONE" },
+      },
+      include: {
+        assignee: { select: { id: true, name: true, email: true } },
+        project: { select: { id: true, code: true, name: true } },
+      },
+      orderBy: { endDate: "asc" },
+      take: 6,
+    }),
+    prisma.wbsTask.findMany({
+      where: {
+        project: { workspaceId },
+        assigneeId: auth.user.id,
+        type: { not: "PHASE" },
+        status: { not: "DONE" },
+      },
+      include: {
+        assignee: { select: { id: true, name: true, email: true } },
+        project: { select: { id: true, code: true, name: true } },
+      },
+      orderBy: { endDate: "asc" },
+      take: 6,
+    }),
+    prisma.raidItem.findMany({
+      where: {
+        project: { workspaceId },
+        status: { in: ["OPEN", "IN_PROGRESS"] },
+        severity: { in: ["HIGH", "CRITICAL"] },
+      },
+      include: {
+        owner: { select: { id: true, name: true, email: true } },
+        project: { select: { id: true, code: true, name: true } },
+      },
+      orderBy: [{ severity: "desc" }, { dueDate: "asc" }],
+      take: 6,
+    }),
+    auth.permissions.canApproveTimesheet
+      ? prisma.timesheet.count({ where: { workspaceId, status: "SUBMITTED" } })
+      : Promise.resolve(0),
+    prisma.workspaceMember.findMany({
+      where: { workspaceId },
+      include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+    }),
+    prisma.resourceProfile.findMany({
+      where: { workspaceId },
+      include: {
+        department: { select: { id: true, name: true, code: true } },
+        jobRole: { select: { id: true, name: true, hourlyRate: true, currency: true } },
+      },
+    }),
+    prisma.resourceAllocation.findMany({
+      where: { workspaceId },
+      include: {
+        project: { select: { id: true, code: true, name: true, status: true } },
+        user: { select: { id: true, name: true, email: true } },
+      },
+    }),
+  ]);
 
   const projects = projectsRaw.map(serializeProject);
   const activeProjects = projects.filter((p) => p.status === "ACTIVE");
@@ -102,6 +141,19 @@ export default async function DashboardPage() {
   const myTasks = myTasksRaw.map(serializeWbsTask);
   const highRaidItems = highRaidRaw.map(serializeRaidItem);
 
+  const profileMap = new Map(profilesRaw.map((p) => [p.userId, p]));
+  const resourceProfiles = membersRaw.map((m) =>
+    serializeResourceProfile(
+      { workspaceId: m.workspaceId, userId: m.userId, user: m.user },
+      profileMap.get(m.userId) ?? null
+    )
+  );
+  const currentWeekHeatmap = computeCapacityHeatmap(
+    resourceProfiles,
+    allocationsRaw.map(serializeAllocation),
+    buildWeekBuckets(new Date(), 1)
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -110,7 +162,7 @@ export default async function DashboardPage() {
             {auth.activeWorkspace.name} · 工作台
           </h1>
           <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-            实时汇总当前工作空间的项目健康度、整体进度、关键里程碑与高优风险预警
+            实时汇总当前工作空间的项目健康度、整体进度、资源负载与待审批工时
           </p>
         </div>
         <Link
@@ -178,6 +230,80 @@ export default async function DashboardPage() {
             </div>
           </CardContent>
         </Card>
+      </div>
+
+      {/* Resource & Timesheet Snapshot */}
+      <div className="grid gap-4 md:grid-cols-2">
+        <Link
+          href="/resources"
+          className="group flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-colors hover:border-indigo-200 hover:bg-indigo-50/20"
+        >
+          <div className="flex items-center gap-3.5">
+            <div
+              className={cn(
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                currentWeekHeatmap.summary.overloadedResourceCount > 0
+                  ? "bg-rose-50 text-rose-600"
+                  : "bg-indigo-50 text-indigo-600"
+              )}
+            >
+              <Gauge className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-[var(--foreground)] group-hover:text-[var(--primary)]">
+                本周资源池负载
+              </div>
+              <div className="mt-0.5 text-xs text-[var(--muted-foreground)] tabular-nums">
+                平均负载率 {currentWeekHeatmap.summary.avgUtilizationPct}% ·{" "}
+                {currentWeekHeatmap.summary.overloadedResourceCount > 0 ? (
+                  <span className="font-medium text-rose-600">
+                    {currentWeekHeatmap.summary.overloadedResourceCount} 人超载预警
+                  </span>
+                ) : (
+                  <span>全员产能处于合理范围</span>
+                )}
+              </div>
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 text-[var(--muted-foreground)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--primary)]" />
+        </Link>
+
+        <Link
+          href="/timesheets"
+          className="group flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-colors hover:border-indigo-200 hover:bg-indigo-50/20"
+        >
+          <div className="flex items-center gap-3.5">
+            <div
+              className={cn(
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                pendingTimesheetCount > 0
+                  ? "bg-amber-50 text-amber-600"
+                  : "bg-emerald-50 text-emerald-600"
+              )}
+            >
+              <Clock className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-[var(--foreground)] group-hover:text-[var(--primary)]">
+                {auth.permissions.canApproveTimesheet ? "工时填报与审批队列" : "我的本周工时填报"}
+              </div>
+              <div className="mt-0.5 text-xs text-[var(--muted-foreground)] tabular-nums">
+                {auth.permissions.canApproveTimesheet ? (
+                  pendingTimesheetCount > 0 ? (
+                    <span className="font-medium text-amber-700">
+                      {pendingTimesheetCount} 份周工时单待审批
+                    </span>
+                  ) : (
+                    <span>暂无待审批工时单</span>
+                  )
+                ) : (
+                  <span>按自然周录入项目与任务工时并提交审核</span>
+                )}
+              </div>
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 text-[var(--muted-foreground)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--primary)]" />
+        </Link>
       </div>
 
       {/* Active Projects Table */}
