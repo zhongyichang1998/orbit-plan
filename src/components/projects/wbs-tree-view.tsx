@@ -19,6 +19,7 @@ import {
   TASK_STATUS_LABELS,
   TASK_STATUS_STYLES,
   type BaselineTaskVarianceDTO,
+  type CrossProjectRiskDTO,
   type TaskDependencyDTO,
   type TaskEffortMetricDTO,
   type TaskStatus,
@@ -37,6 +38,7 @@ interface WbsTreeViewProps {
   showCriticalPath: boolean;
   baselineByTaskId: Record<string, BaselineTaskVarianceDTO> | null;
   effortByTaskId?: Record<string, TaskEffortMetricDTO> | null;
+  crossProjectRisks?: CrossProjectRiskDTO[];
   showEffortColumn?: boolean;
   collapsedIds: Set<string>;
   canEdit: boolean;
@@ -58,6 +60,7 @@ export function WbsTreeView({
   showCriticalPath,
   baselineByTaskId,
   effortByTaskId = null,
+  crossProjectRisks = [],
   showEffortColumn = false,
   collapsedIds,
   canEdit,
@@ -274,6 +277,35 @@ export function WbsTreeView({
                           关键
                         </span>
                       ) : null}
+
+                      {(() => {
+                        const taskRisks = crossProjectRisks.filter(
+                          (r) => r.successorTaskId === task.id
+                        );
+                        if (taskRisks.length === 0) return null;
+                        const blocked = taskRisks.find((r) => r.severity === "BLOCKED");
+                        const warn = taskRisks.find((r) => r.severity === "WARNING");
+                        const top = blocked ?? warn ?? taskRisks[0];
+                        return (
+                          <span
+                            title={`${top.predecessorTask.project.code} ${top.predecessorTask.title}：${top.reason}`}
+                            className={cn(
+                              "shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium",
+                              top.severity === "BLOCKED"
+                                ? "border-rose-300 bg-rose-100 text-rose-800"
+                                : top.severity === "WARNING"
+                                  ? "border-amber-300 bg-amber-50 text-amber-800"
+                                  : "border-sky-200 bg-sky-50 text-sky-700"
+                            )}
+                          >
+                            {top.severity === "BLOCKED"
+                              ? "上游阻塞"
+                              : top.severity === "WARNING"
+                                ? "上游预警"
+                                : "跨项目"}
+                          </span>
+                        );
+                      })()}
 
                       {predCount > 0 ? (
                         <span

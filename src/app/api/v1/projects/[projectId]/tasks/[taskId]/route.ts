@@ -7,6 +7,7 @@ import { compareWbsCodes } from "@/lib/wbs";
 import { recalculateProjectRollups, wouldCreateCycle } from "@/lib/wbs-rollup";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import { canMutateProjectTasks, ensureProjectMember } from "@/lib/project-access";
+import { computeCascadeDateUpdates } from "@/lib/cpm";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,8 @@ const updateTaskSchema = z.object({
   estimatedHours: z.number().min(0).max(5000).nullable().optional(),
   progress: z.number().int().min(0).max(100).optional(),
   sortOrder: z.number().int().min(1).optional(),
+  cascadeDependents: z.boolean().optional().default(false),
+  respectCalendar: z.boolean().optional().default(false),
 });
 
 export async function PATCH(
@@ -171,13 +174,81 @@ export async function PATCH(
       if (parsed.data.assigneeId) {
         await ensureProjectMember(tx, projectId, parsed.data.assigneeId, "MEMBER");
       }
+
+      const cascadedTaskIds: string[] = [];
+      if (
+        parsed.data.cascadeDependents &&
+        (startDate !== undefined || endDate !== undefined) &&
+        resolvedStart &&
+        resolvedEnd
+      ) {
+        const [allProjectTasks, intraDeps, holidays, timeOffs] = await Promise.all([
+          tx.wbsTask.findMany({
+            where: { projectId },
+            select: {
+              id: true,
+              parentId: true,
+              type: true,
+              assigneeId: true,
+              startDate: true,
+              endDate: true,
+            },
+          }),
+          tx.taskDependency.findMany({
+            where: {
+              projectId,
+              isCrossProject: false,
+              predecessor: { projectId },
+              successor: { projectId },
+            },
+            select: {
+              id: true,
+              predecessorId: true,
+              successorId: true,
+              type: true,
+              lagDays: true,
+            },
+          }),
+          parsed.data.respectCalendar
+            ? tx.workspaceHoliday.findMany({
+                where: { workspaceId: auth.activeWorkspace.id },
+                select: { date: true, name: true, isWorkday: true },
+              })
+            : Promise.resolve([]),
+          parsed.data.respectCalendar
+            ? tx.userTimeOff.findMany({
+                where: { workspaceId: auth.activeWorkspace.id },
+                select: { userId: true, startDate: true, endDate: true, reason: true },
+              })
+            : Promise.resolve([]),
+        ]);
+
+        const cascadeUpdates = computeCascadeDateUpdates(
+          allProjectTasks,
+          intraDeps,
+          taskId,
+          resolvedStart,
+          resolvedEnd,
+          parsed.data.respectCalendar
+            ? { holidays, timeOffs, respectWeekends: true }
+            : undefined
+        );
+        for (const cu of cascadeUpdates) {
+          await tx.wbsTask.update({
+            where: { id: cu.taskId },
+            data: { startDate: cu.startDate, endDate: cu.endDate },
+          });
+          cascadedTaskIds.push(cu.taskId);
+        }
+      }
+
       const projectProgress = await recalculateProjectRollups(tx, projectId);
       const tasks = await tx.wbsTask.findMany({
         where: { projectId },
         include: { assignee: { select: { id: true, name: true, email: true } } },
       });
 
-      return { projectProgress, tasks };
+      return { projectProgress, tasks, cascadedTaskIds };
     });
 
     const sortedTasks = [...result.tasks]
@@ -246,6 +317,7 @@ export async function PATCH(
       task: updatedTask,
       tasks: sortedTasks,
       projectProgress: result.projectProgress,
+      cascadedTaskIds: result.cascadedTaskIds,
     });
   } catch (error) {
     console.error("Update WBS task error:", error);

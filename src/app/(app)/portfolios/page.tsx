@@ -22,7 +22,7 @@ export default async function PortfoliosPage() {
 
   const workspaceId = auth.activeWorkspace.id;
 
-  const [overview, membersRaw, jobRolesRaw, profilesRaw, allocationsRaw] = await Promise.all([
+  const [overview, membersRaw, jobRolesRaw, profilesRaw, allocationsRaw, holidaysRaw, timeOffsRaw] = await Promise.all([
     loadWorkspacePpmOverview(workspaceId),
     prisma.workspaceMember.findMany({
       where: { workspaceId },
@@ -52,6 +52,14 @@ export default async function PortfoliosPage() {
         jobRole: { select: { id: true, name: true, hourlyRate: true, currency: true } },
       },
     }),
+    prisma.workspaceHoliday.findMany({
+      where: { workspaceId },
+      select: { date: true, name: true, isWorkday: true },
+    }),
+    prisma.userTimeOff.findMany({
+      where: { workspaceId },
+      select: { userId: true, startDate: true, endDate: true, reason: true },
+    }),
   ]);
 
   const profileMap = new Map(profilesRaw.map((p) => [p.userId, p]));
@@ -67,7 +75,8 @@ export default async function PortfoliosPage() {
     allocationsRaw.map(serializeAllocation),
     jobRoles,
     new Date(),
-    12
+    12,
+    { holidays: holidaysRaw, timeOffs: timeOffsRaw }
   );
 
   return (

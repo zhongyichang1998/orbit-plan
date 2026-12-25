@@ -171,6 +171,25 @@ export interface WbsTaskDTO {
   };
 }
 
+export interface CrossProjectTaskRefDTO {
+  id: string;
+  projectId: string;
+  wbsCode: string;
+  title: string;
+  type: TaskType;
+  status: TaskStatus;
+  startDate: string | null;
+  endDate: string | null;
+  project: {
+    id: string;
+    code: string;
+    name: string;
+    status: ProjectStatus;
+    ragStatus: RagStatus;
+    programId: string | null;
+  };
+}
+
 export interface TaskDependencyDTO {
   id: string;
   projectId: string;
@@ -178,7 +197,45 @@ export interface TaskDependencyDTO {
   successorId: string;
   type: DependencyType;
   lagDays: number;
+  isCrossProject?: boolean;
+  predecessorTask?: CrossProjectTaskRefDTO | null;
+  successorTask?: CrossProjectTaskRefDTO | null;
   createdAt: string;
+}
+
+export interface CrossProjectRiskDTO {
+  dependencyId: string;
+  successorTaskId: string;
+  successorWbsCode: string;
+  successorTitle: string;
+  predecessorTask: CrossProjectTaskRefDTO;
+  severity: "BLOCKED" | "WARNING" | "OK";
+  reason: string;
+}
+
+export interface WorkspaceHolidayDTO {
+  id: string;
+  workspaceId: string;
+  date: string;
+  name: string;
+  isWorkday: boolean;
+  createdAt: string;
+}
+
+export interface UserTimeOffDTO {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  startDate: string;
+  endDate: string;
+  reason: string | null;
+  user?: {
+    id: string;
+    name: string;
+    email: string;
+  };
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface BaselineSnapshotDTO {
@@ -685,6 +742,8 @@ export interface CapacityCellDTO {
   actualUtilizationPct?: number;
   taskItems?: CapacityTaskBreakdownDTO[];
   actualItems?: CapacityActualBreakdownDTO[];
+  deductedHours?: number;
+  calendarNotes?: string[];
 }
 
 export interface ResourceHeatmapRowDTO {
@@ -1190,6 +1249,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   PROJECT_UPDATED: "更新项目",
   PROJECT_DELETED: "删除项目",
   PROJECT_CANCELLED: "止损终止项目",
+  PROJECT_RESUMED: "恢复项目并顺延排期",
+  PROJECT_SPLIT: "拆分 WBS 为独立项目",
+  CALENDAR_UPDATED: "更新工作日历/休假",
+  DEPENDENCY_CREATED: "配置任务依赖",
   TASK_CREATED: "创建任务",
   TASK_UPDATED: "更新任务",
   TASK_COMPLETED: "完成任务",

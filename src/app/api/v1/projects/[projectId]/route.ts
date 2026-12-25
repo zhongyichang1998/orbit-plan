@@ -15,6 +15,7 @@ import {
 } from "@/lib/project-finance";
 import { ensureProjectMember } from "@/lib/project-access";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { addUtcDays, diffUtcDays, toUtcDay } from "@/lib/work-calendar";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,8 @@ const updateProjectSchema = z.object({
   autoScheduleDates: z.boolean().optional(),
   autoLaborCosting: z.boolean().optional(),
   cancelReason: z.string().trim().max(500).nullable().optional(),
+  shiftIncompleteTasks: z.boolean().optional().default(false),
+  resumeShiftDays: z.coerce.number().int().min(0).max(3650).optional(),
 });
 
 export async function GET(
@@ -269,11 +272,53 @@ export async function PATCH(
         });
       }
 
+      let shiftedTaskCount = 0;
+      let shiftDays = 0;
+      let shiftedTasksList: Array<Awaited<ReturnType<typeof tx.wbsTask.findMany<{ include: { assignee: { select: { id: true; name: true; email: true } } } }>>>[number]> | null = null;
+      const isResuming = existing.status === "ON_HOLD" && parsed.data.status === "ACTIVE";
+      if (isResuming && parsed.data.shiftIncompleteTasks) {
+        const pausedDay = existing.pausedAt ? toUtcDay(existing.pausedAt) : null;
+        const todayUtc = toUtcDay(now)!;
+        shiftDays =
+          parsed.data.resumeShiftDays !== undefined
+            ? parsed.data.resumeShiftDays
+            : pausedDay
+              ? Math.max(0, diffUtcDays(todayUtc, pausedDay))
+              : 0;
+        if (shiftDays > 0) {
+          const allTasks = await tx.wbsTask.findMany({
+            where: { projectId },
+            select: { id: true, parentId: true, type: true, status: true, startDate: true, endDate: true },
+          });
+          const parentIds = new Set(allTasks.map((t) => t.parentId).filter((id): id is string => Boolean(id)));
+          for (const t of allTasks) {
+            if (t.status === "DONE") continue;
+            if (t.type === "PHASE" && parentIds.has(t.id)) continue;
+            if (!t.startDate && !t.endDate) continue;
+            const ns = t.startDate ? addUtcDays(toUtcDay(t.startDate)!, shiftDays) : null;
+            const ne = t.endDate ? addUtcDays(toUtcDay(t.endDate)!, shiftDays) : ns;
+            await tx.wbsTask.update({
+              where: { id: t.id },
+              data: {
+                ...(ns ? { startDate: ns } : {}),
+                ...(ne ? { endDate: ne } : {}),
+              },
+            });
+            shiftedTaskCount += 1;
+          }
+          await recalculateProjectRollups(tx, projectId);
+        }
+        shiftedTasksList = await tx.wbsTask.findMany({
+          where: { projectId },
+          include: { assignee: { select: { id: true, name: true, email: true } } },
+        });
+      }
+
       if (parsed.data.autoScheduleDates === true && !existing.autoScheduleDates) {
         await recalculateProjectRollups(tx, projectId);
       }
 
-      return tx.project.findUniqueOrThrow({
+      const projectRow = await tx.project.findUniqueOrThrow({
         where: { id: projectId },
         include: {
           owner: { select: { id: true, name: true, email: true } },
@@ -283,30 +328,41 @@ export async function PATCH(
           tasks: { select: { type: true, status: true } },
         },
       });
+      return { projectRow, shiftedTaskCount, shiftDays, shiftedTasksList, isResuming };
     });
 
     const isCancelled = parsed.data.status === "CANCELLED" && existing.status !== "CANCELLED";
+    const { projectRow: hydrated, shiftedTaskCount, shiftDays, shiftedTasksList, isResuming } = updated;
     await emitGovernanceEvent({
       audit: {
         workspaceId: auth.activeWorkspace.id,
         actorId: auth.user.id,
-        action: isCancelled ? "PROJECT_CANCELLED" : "PROJECT_UPDATED",
+        action: isCancelled
+          ? "PROJECT_CANCELLED"
+          : isResuming && shiftedTaskCount > 0
+            ? "PROJECT_RESUMED"
+            : "PROJECT_UPDATED",
         entityType: "PROJECT",
-        entityId: updated.id,
-        entityLabel: updated.code,
+        entityId: hydrated.id,
+        entityLabel: hydrated.code,
         summary: isCancelled
-          ? `止损终止项目「${updated.name}」，释放剩余预算 ¥${(releasedBudgetUpdate ?? 0).toLocaleString("zh-CN")} 并回收未来资源分配`
-          : `更新项目「${updated.name}」（状态：${updated.status}，健康度：${updated.ragStatus}）`,
+          ? `止损终止项目「${hydrated.name}」，释放剩余预算 ¥${(releasedBudgetUpdate ?? 0).toLocaleString("zh-CN")} 并回收未来资源分配`
+          : isResuming && shiftedTaskCount > 0
+            ? `恢复项目「${hydrated.name}」，批量顺延 ${shiftedTaskCount} 项未完成任务排期 +${shiftDays} 天`
+            : `更新项目「${hydrated.name}」（状态：${hydrated.status}，健康度：${hydrated.ragStatus}）`,
         metadata: {
-          code: updated.code,
-          status: updated.status,
-          ragStatus: updated.ragStatus,
-          priority: updated.priority,
+          code: hydrated.code,
+          status: hydrated.status,
+          ragStatus: hydrated.ragStatus,
+          priority: hydrated.priority,
           ...(isCancelled
             ? {
                 releasedBudget: releasedBudgetUpdate ?? 0,
-                cancelReason: updated.cancelReason,
+                cancelReason: hydrated.cancelReason,
               }
+            : {}),
+          ...(isResuming && shiftedTaskCount > 0
+            ? { shiftDays, shiftedTaskCount }
             : {}),
         },
         ...getRequestAuditMeta(req),
@@ -314,16 +370,27 @@ export async function PATCH(
       webhook: {
         event: "project.updated",
         data: {
-          projectId: updated.id,
-          code: updated.code,
-          name: updated.name,
-          status: updated.status,
-          ragStatus: updated.ragStatus,
+          projectId: hydrated.id,
+          code: hydrated.code,
+          name: hydrated.name,
+          status: hydrated.status,
+          ragStatus: hydrated.ragStatus,
         },
       },
     });
 
-    return NextResponse.json({ project: serializeProject(updated) });
+    return NextResponse.json({
+      project: serializeProject(hydrated),
+      ...(shiftedTasksList
+        ? {
+            tasks: [...shiftedTasksList]
+              .sort((a, b) => compareWbsCodes(a.wbsCode, b.wbsCode))
+              .map(serializeWbsTask),
+            shiftedTaskCount,
+            shiftDays,
+          }
+        : {}),
+    });
   } catch (error) {
     console.error("Update project error:", error);
     return NextResponse.json({ error: "更新项目失败" }, { status: 500 });

@@ -10,15 +10,38 @@ import {
   serializeProject,
   serializeRaidItem,
   serializeStatusReport,
+  serializeUserTimeOff,
   serializeWbsTask,
+  serializeWorkspaceHoliday,
 } from "@/lib/serializers";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
 import { computeTaskEffortSummary } from "@/lib/timesheet";
 import { compareWbsCodes } from "@/lib/wbs";
 import { ProjectWorkspace } from "@/components/projects/project-workspace";
-import type { TimesheetStatus } from "@/types/domain";
+import type { CrossProjectTaskRefDTO, ProjectStatus, RagStatus, TaskStatus, TaskType, TimesheetStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
+
+const depTaskSelect = {
+  id: true,
+  projectId: true,
+  wbsCode: true,
+  title: true,
+  type: true,
+  status: true,
+  startDate: true,
+  endDate: true,
+  project: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      status: true,
+      ragStatus: true,
+      programId: true,
+    },
+  },
+} as const;
 
 export default async function ProjectDetailPage({
   params,
@@ -58,6 +81,9 @@ export default async function ProjectDetailPage({
     reports,
     timesheetEntries,
     financeBundle,
+    programMilestonesRaw,
+    workspaceHolidaysRaw,
+    userTimeOffsRaw,
   ] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { workspaceId },
@@ -79,7 +105,17 @@ export default async function ProjectDetailPage({
       orderBy: { createdAt: "asc" },
     }),
     prisma.taskDependency.findMany({
-      where: { projectId },
+      where: {
+        OR: [
+          { projectId },
+          { predecessor: { projectId } },
+          { successor: { projectId } },
+        ],
+      },
+      include: {
+        predecessor: { select: depTaskSelect },
+        successor: { select: depTaskSelect },
+      },
       orderBy: { createdAt: "asc" },
     }),
     prisma.projectBaseline.findMany({
@@ -122,6 +158,29 @@ export default async function ProjectDetailPage({
       },
     }),
     loadProjectFinanceBundle(workspaceId, projectId, { ensureWeeklySnapshot: true }),
+    project.programId
+      ? prisma.wbsTask.findMany({
+          where: {
+            type: "MILESTONE",
+            projectId: { not: projectId },
+            project: {
+              workspaceId,
+              programId: project.programId,
+              status: { in: ["PLANNING", "ACTIVE", "ON_HOLD"] },
+            },
+          },
+          select: depTaskSelect,
+          orderBy: [{ project: { code: "asc" } }, { endDate: "asc" }],
+        })
+      : Promise.resolve([]),
+    prisma.workspaceHoliday.findMany({
+      where: { workspaceId },
+      orderBy: { date: "asc" },
+    }),
+    prisma.userTimeOff.findMany({
+      where: { workspaceId },
+      orderBy: { startDate: "asc" },
+    }),
   ]);
 
   const sortedTasks = [...project.tasks]
@@ -141,6 +200,25 @@ export default async function ProjectDetailPage({
       status: (e.timesheet.projectApprovals[0]?.status ?? e.timesheet.status) as TimesheetStatus,
     }))
   );
+
+  const programMilestones: CrossProjectTaskRefDTO[] = programMilestonesRaw.map((t) => ({
+    id: t.id,
+    projectId: t.projectId,
+    wbsCode: t.wbsCode,
+    title: t.title,
+    type: t.type as TaskType,
+    status: t.status as TaskStatus,
+    startDate: t.startDate ? t.startDate.toISOString() : null,
+    endDate: t.endDate ? t.endDate.toISOString() : null,
+    project: {
+      id: t.project.id,
+      code: t.project.code,
+      name: t.project.name,
+      status: t.project.status as ProjectStatus,
+      ragStatus: t.project.ragStatus as RagStatus,
+      programId: t.project.programId,
+    },
+  }));
 
   const canDeleteProject =
     auth.permissions.canManageWorkspace ||
@@ -163,6 +241,9 @@ export default async function ProjectDetailPage({
       initialReports={reports.map(serializeStatusReport)}
       effortSummary={effortSummary}
       financeBundle={financeBundle!}
+      programMilestones={programMilestones}
+      workspaceHolidays={workspaceHolidaysRaw.map(serializeWorkspaceHoliday)}
+      userTimeOffs={userTimeOffsRaw.map(serializeUserTimeOff)}
       members={members.map((m) => ({
         id: m.id,
         workspaceId: m.workspaceId,

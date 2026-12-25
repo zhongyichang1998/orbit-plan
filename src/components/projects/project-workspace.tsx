@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import {
+  AlertTriangle,
   ArrowLeft,
   Calendar,
   Download,
@@ -13,19 +14,23 @@ import {
   GanttChartSquare,
   KanbanSquare,
   ListTree,
+  PauseCircle,
   Pencil,
+  PlayCircle,
   Plus,
   ShieldAlert,
   Trash2,
   Wallet,
 } from "lucide-react";
 import { computeBaselineComparison } from "@/lib/baseline";
-import { computeCriticalPath } from "@/lib/cpm";
+import { computeCriticalPath, evaluateCrossProjectRisks } from "@/lib/cpm";
 import type { ProjectFinanceBundle } from "@/lib/project-finance";
+import { diffUtcDays, toUtcDay } from "@/lib/work-calendar";
 import {
   PROJECT_STATUS_LABELS,
   RAG_DOT_STYLES,
   RAG_LABELS,
+  type CrossProjectTaskRefDTO,
   type DeliverableDTO,
   type DependencyType,
   type MemberDTO,
@@ -43,7 +48,9 @@ import {
   type TaskEffortSummaryDTO,
   type TaskStatus,
   type TaskType,
+  type UserTimeOffDTO,
   type WbsTaskDTO,
+  type WorkspaceHolidayDTO,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -82,6 +89,9 @@ interface ProjectWorkspaceProps {
   initialReports: StatusReportDTO[];
   effortSummary: TaskEffortSummaryDTO;
   financeBundle: ProjectFinanceBundle;
+  programMilestones?: CrossProjectTaskRefDTO[];
+  workspaceHolidays?: WorkspaceHolidayDTO[];
+  userTimeOffs?: UserTimeOffDTO[];
   members: MemberDTO[];
   initialProjectMembers?: ProjectMemberDTO[];
   portfolios?: PortfolioDTO[];
@@ -105,6 +115,9 @@ export function ProjectWorkspace({
   initialReports,
   effortSummary: initialEffortSummary,
   financeBundle: initialFinanceBundle,
+  programMilestones = [],
+  workspaceHolidays = [],
+  userTimeOffs = [],
   members,
   initialProjectMembers = [],
   portfolios = [],
@@ -135,10 +148,27 @@ export function ProjectWorkspace({
   const [collapsedIds, setCollapsedIds] = React.useState<Set<string>>(() => new Set());
   const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(null);
   const [showCriticalPath, setShowCriticalPath] = React.useState<boolean>(true);
+  const [autoCascade, setAutoCascade] = React.useState<boolean>(true);
+  const [useWorkingCalendar, setUseWorkingCalendar] = React.useState<boolean>(false);
   const [selectedBaselineId, setSelectedBaselineId] = React.useState<string | null>(
     () => initialBaselines.find((b) => b.isActive)?.id ?? initialBaselines[0]?.id ?? null
   );
-  const [feedback, setFeedback] = React.useState<string | null>(null);
+  const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  // Resume ON_HOLD bulk-shift modal
+  const [resumeModalOpen, setResumeModalOpen] = React.useState(false);
+  const [resumeShiftEnabled, setResumeShiftEnabled] = React.useState(true);
+  const [resumeShiftDays, setResumeShiftDays] = React.useState("0");
+  const [resuming, setResuming] = React.useState(false);
+
+  // Split WBS subtree modal
+  const [splitTarget, setSplitTarget] = React.useState<WbsTaskDTO | null>(null);
+  const [splitName, setSplitName] = React.useState("");
+  const [splitCode, setSplitCode] = React.useState("");
+  const [splitOwnerId, setSplitOwnerId] = React.useState("");
+  const [splitKeepHierarchy, setSplitKeepHierarchy] = React.useState(true);
+  const [splitting, setSplitting] = React.useState(false);
+  const [lastSplitProject, setLastSplitProject] = React.useState<{ id: string; code: string; name: string } | null>(null);
 
   // Create Task Modal
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -166,12 +196,41 @@ export function ProjectWorkspace({
     [selectedTaskId, tasks]
   );
 
-  // Live CPM & Baseline computations
+  // Intra-project deps for CPM graph
+  const intraDependencies = React.useMemo(
+    () =>
+      dependencies.filter(
+        (d) =>
+          !d.isCrossProject &&
+          (!d.predecessorTask || d.predecessorTask.projectId === project.id) &&
+          (!d.successorTask || d.successorTask.projectId === project.id)
+      ),
+    [dependencies, project.id]
+  );
+
+  const calendarOptions = React.useMemo(
+    () =>
+      useWorkingCalendar
+        ? { holidays: workspaceHolidays, timeOffs: userTimeOffs, respectWeekends: true }
+        : undefined,
+    [useWorkingCalendar, workspaceHolidays, userTimeOffs]
+  );
+
+  // Live CPM, Cross-Project Risks & Baseline computations
   const cpm = React.useMemo(
-    () => computeCriticalPath(tasks, dependencies),
-    [tasks, dependencies]
+    () => computeCriticalPath(tasks, intraDependencies, calendarOptions),
+    [tasks, intraDependencies, calendarOptions]
   );
   const criticalTaskSet = React.useMemo(() => new Set(cpm.criticalTaskIds), [cpm]);
+
+  const crossProjectRisks = React.useMemo(
+    () => evaluateCrossProjectRisks(project.id, tasks, dependencies),
+    [project.id, tasks, dependencies]
+  );
+  const actionableCrossRisks = React.useMemo(
+    () => crossProjectRisks.filter((r) => r.severity !== "OK"),
+    [crossProjectRisks]
+  );
 
   const activeBaseline = React.useMemo(
     () =>
@@ -241,6 +300,15 @@ export function ProjectWorkspace({
   };
 
   const handleUpdateProject = async (payload: Record<string, unknown>) => {
+    if (project.status === "ON_HOLD" && payload.status === "ACTIVE" && !("shiftIncompleteTasks" in payload)) {
+      const pausedDay = project.pausedAt ? toUtcDay(project.pausedAt) : null;
+      const todayUtc = toUtcDay(new Date())!;
+      const suggested = pausedDay ? Math.max(0, diffUtcDays(todayUtc, pausedDay)) : 0;
+      setResumeShiftDays(String(suggested));
+      setResumeShiftEnabled(suggested > 0);
+      setResumeModalOpen(true);
+      return;
+    }
     setFeedback(null);
     const res = await fetch(`/api/v1/projects/${project.id}`, {
       method: "PATCH",
@@ -249,11 +317,101 @@ export function ProjectWorkspace({
     });
     const data = await res.json();
     if (!res.ok) {
-      setFeedback(data.error ?? "更新项目失败");
+      setFeedback({ type: "err", text: data.error ?? "更新项目失败" });
       return;
     }
     setProject(data.project as ProjectDTO);
+    if (Array.isArray(data.tasks)) {
+      setTasks(data.tasks as WbsTaskDTO[]);
+    }
     analyticsDirtyRef.current = true;
+  };
+
+  const handleConfirmResume = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResuming(true);
+    setFeedback(null);
+    try {
+      const days = Math.max(0, Number.parseInt(resumeShiftDays || "0", 10) || 0);
+      const res = await fetch(`/api/v1/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "ACTIVE",
+          shiftIncompleteTasks: resumeShiftEnabled && days > 0,
+          resumeShiftDays: days,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: "err", text: data.error ?? "恢复项目失败" });
+        return;
+      }
+      setProject(data.project as ProjectDTO);
+      if (Array.isArray(data.tasks)) {
+        setTasks(data.tasks as WbsTaskDTO[]);
+      }
+      analyticsDirtyRef.current = true;
+      setResumeModalOpen(false);
+      setFeedback({
+        type: "ok",
+        text:
+          resumeShiftEnabled && (data.shiftedTaskCount ?? 0) > 0
+            ? `项目已恢复为进行中，并批量顺延 ${data.shiftedTaskCount} 项未完成任务排期 +${data.shiftDays} 天`
+            : "项目已恢复为进行中",
+      });
+    } finally {
+      setResuming(false);
+    }
+  };
+
+  const openSplitModal = (task: WbsTaskDTO) => {
+    setSplitTarget(task);
+    setSplitName(`${task.title}（独立项目）`);
+    setSplitCode("");
+    setSplitOwnerId(task.assigneeId ?? project.ownerId ?? currentUserId);
+    setSplitKeepHierarchy(Boolean(project.portfolioId || project.programId));
+  };
+
+  const handleConfirmSplit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!splitTarget) return;
+    setSplitting(true);
+    setFeedback(null);
+    setLastSplitProject(null);
+    try {
+      const res = await fetch(`/api/v1/projects/${project.id}/tasks/${splitTarget.id}/split`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: splitName.trim() || undefined,
+          code: splitCode.trim() || undefined,
+          ownerId: splitOwnerId || null,
+          keepPortfolioProgram: splitKeepHierarchy,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: "err", text: data.error ?? "拆分项目失败" });
+        return;
+      }
+      applyServerTaskResult(data);
+      const np = data.newProject as ProjectDTO;
+      setLastSplitProject({ id: np.id, code: np.code, name: np.name });
+      // Refresh dependencies after re-scoping boundary links
+      const depRes = await fetch(`/api/v1/projects/${project.id}/dependencies`);
+      if (depRes.ok) {
+        const depData = await depRes.json();
+        setDependencies(depData.dependencies as TaskDependencyDTO[]);
+      }
+      setSplitTarget(null);
+      setFeedback({
+        type: "ok",
+        text: `已拆分为独立项目 ${np.code}（迁移 ${data.movedTaskCount} 个节点，原项目保留 ${data.preservedTimesheetCount} 条历史工时）`,
+      });
+    } finally {
+      setSplitting(false);
+    }
   };
 
   const handleDeleteProject = async () => {
@@ -267,7 +425,7 @@ export function ProjectWorkspace({
       router.refresh();
     } else {
       const data = await res.json();
-      setFeedback(data.error ?? "删除项目失败");
+      setFeedback({ type: "err", text: data.error ?? "删除项目失败" });
     }
   };
 
@@ -280,10 +438,16 @@ export function ProjectWorkspace({
     });
     const data = await res.json();
     if (!res.ok) {
-      setFeedback(data.error ?? "更新任务失败");
+      setFeedback({ type: "err", text: data.error ?? "更新任务失败" });
       return;
     }
     applyServerTaskResult(data);
+    if (Array.isArray(data.cascadedTaskIds) && data.cascadedTaskIds.length > 0) {
+      setFeedback({
+        type: "ok",
+        text: `已按依赖关系自动顺延 ${data.cascadedTaskIds.length} 项后置任务排期`,
+      });
+    }
   };
 
   const handleUpdateStatus = async (taskId: string, status: TaskStatus) => {
@@ -301,10 +465,17 @@ export function ProjectWorkspace({
     await handleUpdateTask(taskId, { status });
   };
 
-  const handleUpdateDates = async (taskId: string, startDate: Date, endDate: Date) => {
+  const handleUpdateDates = async (
+    taskId: string,
+    startDate: Date,
+    endDate: Date,
+    opts?: { cascadeDependents?: boolean }
+  ) => {
     await handleUpdateTask(taskId, {
       startDate: startDate.toISOString(),
       endDate: endDate.toISOString(),
+      cascadeDependents: Boolean(opts?.cascadeDependents),
+      respectCalendar: useWorkingCalendar,
     });
   };
 
@@ -315,7 +486,7 @@ export function ProjectWorkspace({
     });
     const data = await res.json();
     if (!res.ok) {
-      setFeedback(data.error ?? "删除任务失败");
+      setFeedback({ type: "err", text: data.error ?? "删除任务失败" });
       return;
     }
     applyServerTaskResult(data);
@@ -369,7 +540,7 @@ export function ProjectWorkspace({
       });
       const data = await res.json();
       if (!res.ok) {
-        setFeedback(data.error ?? "保存基线失败");
+        setFeedback({ type: "err", text: data.error ?? "保存基线失败" });
         return;
       }
       const nextBaselines = data.baselines as ProjectBaselineDTO[];
@@ -427,7 +598,7 @@ export function ProjectWorkspace({
       });
       const data = await res.json();
       if (!res.ok) {
-        setFeedback(data.error ?? "创建任务失败");
+        setFeedback({ type: "err", text: data.error ?? "创建任务失败" });
         return;
       }
       applyServerTaskResult(data);
@@ -470,13 +641,13 @@ export function ProjectWorkspace({
       });
       const data = await res.json();
       if (!res.ok) {
-        setFeedback(data.error ?? "快速创建任务失败");
+        setFeedback({ type: "err", text: data.error ?? "快速创建任务失败" });
         return false;
       }
       applyServerTaskResult(data);
       return true;
     } catch {
-      setFeedback("网络异常，快速创建任务失败");
+      setFeedback({ type: "err", text: "网络异常，快速创建任务失败" });
       return false;
     }
   };
@@ -678,8 +849,88 @@ export function ProjectWorkspace({
       </div>
 
       {feedback ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
-          {feedback}
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs",
+            feedback.type === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-rose-200 bg-rose-50 text-rose-700"
+          )}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{feedback.text}</span>
+            {feedback.type === "ok" && lastSplitProject ? (
+              <Link
+                href={`/projects/${lastSplitProject.id}`}
+                className="font-semibold text-emerald-900 underline underline-offset-2 hover:text-emerald-700"
+              >
+                前往新项目 {lastSplitProject.code} →
+              </Link>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="text-[11px] font-medium opacity-75 hover:opacity-100"
+            onClick={() => setFeedback(null)}
+          >
+            关闭
+          </button>
+        </div>
+      ) : null}
+
+      {project.status === "ON_HOLD" ? (
+        <div className="flex flex-col gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div>
+              <div className="font-semibold">项目当前已暂停（ON_HOLD）</div>
+              <p className="mt-0.5 text-[11px] text-amber-800/90">
+                {project.pausedAt
+                  ? `暂停时间：${project.pausedAt.slice(0, 10)}。`
+                  : ""}
+                暂停期间冻结 PV 计提与工时填报；恢复为进行中时可一键批量顺延未完成任务排期。
+              </p>
+            </div>
+          </div>
+          {canEditProject ? (
+            <Button
+              type="button"
+              size="sm"
+              className="shrink-0 bg-amber-600 text-white hover:bg-amber-700"
+              onClick={() => void handleUpdateProject({ status: "ACTIVE" })}
+            >
+              <PlayCircle className="h-3.5 w-3.5" />
+              恢复并顺延排期
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {actionableCrossRisks.length > 0 ? (
+        <div className="space-y-1.5 rounded-xl border border-rose-200/80 bg-rose-50/70 px-4 py-3 text-xs text-rose-900">
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+            <span>检测到 {actionableCrossRisks.length} 项跨项目上游里程碑风险</span>
+          </div>
+          <ul className="space-y-1 pl-6 text-[11px] text-rose-800">
+            {actionableCrossRisks.map((risk) => (
+              <li key={risk.dependencyId} className="list-disc">
+                <span className="font-medium">
+                  {risk.severity === "BLOCKED" ? "【阻塞】" : "【预警】"}
+                </span>
+                本项任务{" "}
+                <span className="font-mono font-semibold">{risk.successorWbsCode}</span>{" "}
+                {risk.successorTitle} 依赖{" "}
+                <Link
+                  href={`/projects/${risk.predecessorTask.projectId}`}
+                  className="font-mono font-semibold underline underline-offset-2 hover:text-rose-950"
+                >
+                  [{risk.predecessorTask.project.code}]
+                </Link>{" "}
+                {risk.predecessorTask.wbsCode} {risk.predecessorTask.title}：{risk.reason}
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
 
@@ -694,6 +945,7 @@ export function ProjectWorkspace({
           baselineByTaskId={baselineComparison?.byTaskId ?? null}
           effortByTaskId={effortSummary.byTaskId}
           showEffortColumn={effortSummary.totalLoggedHours > 0}
+          crossProjectRisks={crossProjectRisks}
           collapsedIds={collapsedIds}
           canEdit={canEditTask}
           onToggleCollapse={toggleCollapse}
@@ -718,6 +970,12 @@ export function ProjectWorkspace({
           cpm={cpm}
           showCriticalPath={showCriticalPath}
           onToggleCriticalPath={() => setShowCriticalPath((prev) => !prev)}
+          autoCascade={autoCascade}
+          onToggleAutoCascade={() => setAutoCascade((prev) => !prev)}
+          useWorkingCalendar={useWorkingCalendar}
+          onToggleWorkingCalendar={() => setUseWorkingCalendar((prev) => !prev)}
+          holidays={workspaceHolidays}
+          crossProjectRisks={crossProjectRisks}
           baselines={baselines}
           selectedBaselineId={selectedBaselineId}
           onSelectBaseline={setSelectedBaselineId}
@@ -957,16 +1215,137 @@ export function ProjectWorkspace({
         task={selectedTask}
         allTasks={tasks}
         dependencies={dependencies}
+        programMilestones={programMilestones}
         members={members}
         canEdit={canEditTask}
+        canEditProject={canEditProject}
         isPersonal={isPersonal}
         onEffortLogged={() => void refreshProjectAnalytics()}
+        onRequestSplit={openSplitModal}
         onClose={() => setSelectedTaskId(null)}
         onSave={handleUpdateTask}
         onDelete={handleDeleteTask}
         onAddDependency={handleAddDependency}
         onDeleteDependency={handleDeleteDependency}
       />
+
+      {/* Resume ON_HOLD Bulk-Shift Dialog */}
+      <Dialog
+        open={resumeModalOpen}
+        onClose={() => setResumeModalOpen(false)}
+        title="恢复项目并顺延未完成排期"
+        description="项目从暂停（ON_HOLD）恢复为进行中（ACTIVE），可选择将所有未完成且非父级汇总的 WBS 节点整体后移"
+      >
+        <form onSubmit={handleConfirmResume} className="space-y-4">
+          <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+            {project.pausedAt
+              ? `记录暂停日期：${project.pausedAt.slice(0, 10)}，系统已按自然日间隔预填建议顺延天数。`
+              : "未记录暂停时间戳，可手动输入需要顺延的自然天数。"}
+          </div>
+          <label className="flex items-center gap-2 text-xs font-medium text-[var(--foreground)]">
+            <input
+              type="checkbox"
+              checked={resumeShiftEnabled}
+              onChange={(e) => setResumeShiftEnabled(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            一键批量顺延未完成任务排期（自动跳过已完成任务并重算父级包络）
+          </label>
+          {resumeShiftEnabled ? (
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[var(--foreground)]">
+                顺延天数（自然日）
+              </label>
+              <Input
+                type="number"
+                min={0}
+                max={365}
+                step={1}
+                value={resumeShiftDays}
+                onChange={(e) => setResumeShiftDays(e.target.value)}
+                required
+              />
+            </div>
+          ) : null}
+          <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <Button type="button" variant="outline" onClick={() => setResumeModalOpen(false)}>
+              取消
+            </Button>
+            <Button type="submit" disabled={resuming}>
+              {resuming ? "恢复中…" : "确认恢复项目"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Split WBS Subtree to Independent Project Dialog */}
+      <Dialog
+        open={Boolean(splitTarget)}
+        onClose={() => setSplitTarget(null)}
+        title={splitTarget ? `拆分为独立项目 · ${splitTarget.wbsCode}` : "拆分为独立项目"}
+        description="将该 WBS 节点及其全部子孙节点、关联交付物迁出为新项目"
+      >
+        <form onSubmit={handleConfirmSplit} className="space-y-4">
+          <div className="rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-900">
+            历史工时（TimesheetEntry）将保留在原项目中并解绑 taskId，确保原项目历史 AC 与财务核算不被篡改。
+            跨边界的依赖关系将自动转为项目群内跨项目依赖（若同属一个项目群）。
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[var(--foreground)]">新项目名称</label>
+            <Input
+              value={splitName}
+              onChange={(e) => setSplitName(e.target.value)}
+              placeholder="例如：风控引擎独立专项"
+              required
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[var(--foreground)]">
+                项目编码（可选，留空自动生成）
+              </label>
+              <Input
+                value={splitCode}
+                onChange={(e) => setSplitCode(e.target.value)}
+                placeholder="例如：PRJ-SPLIT-01"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[var(--foreground)]">项目经理</label>
+              <Select
+                value={splitOwnerId}
+                onChange={(e) => setSplitOwnerId(e.target.value)}
+              >
+                <option value="">待指派</option>
+                {members.map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.user.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          {project.portfolioId || project.programId ? (
+            <label className="flex items-center gap-2 text-xs text-[var(--foreground)]">
+              <input
+                type="checkbox"
+                checked={splitKeepHierarchy}
+                onChange={(e) => setSplitKeepHierarchy(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              保留原项目所属组合与项目群归属（推荐，可维持跨项目依赖可见性）
+            </label>
+          ) : null}
+          <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <Button type="button" variant="outline" onClick={() => setSplitTarget(null)}>
+              取消
+            </Button>
+            <Button type="submit" disabled={splitting}>
+              {splitting ? "拆分中…" : "确认拆分"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
 
       <ProjectEditDrawer
         open={editDrawerOpen}

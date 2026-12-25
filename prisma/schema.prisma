@@ -187,6 +187,7 @@ model User {
   receivedNotifications Notification[]       @relation("NotificationRecipient")
   sentNotifications     Notification[]       @relation("NotificationActor")
   createdWebhooks       WebhookEndpoint[]    @relation("WebhookCreator")
+  timeOffs              UserTimeOff[]
 }
 
 model Session {
@@ -228,6 +229,8 @@ model Workspace {
   notifications       Notification[]
   webhookEndpoints    WebhookEndpoint[]
   webhookDeliveries   WebhookDelivery[]
+  holidays            WorkspaceHoliday[]
+  timeOffs            UserTimeOff[]
 }
 
 model WorkspaceMember {
@@ -343,13 +346,14 @@ model WbsTask {
 }
 
 model TaskDependency {
-  id            String         @id @default(cuid())
-  projectId     String
-  predecessorId String
-  successorId   String
-  type          DependencyType @default(FS)
-  lagDays       Int            @default(0)
-  createdAt     DateTime       @default(now())
+  id             String         @id @default(cuid())
+  projectId      String
+  predecessorId  String
+  successorId    String
+  type           DependencyType @default(FS)
+  lagDays        Int            @default(0)
+  isCrossProject Boolean        @default(false)
+  createdAt      DateTime       @default(now())
 
   project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   predecessor WbsTask @relation("TaskPredecessors", fields: [predecessorId], references: [id], onDelete: Cascade)
@@ -357,6 +361,8 @@ model TaskDependency {
 
   @@unique([predecessorId, successorId])
   @@index([projectId])
+  @@index([predecessorId])
+  @@index([successorId])
 }
 
 model ProjectBaseline {
@@ -888,4 +894,34 @@ model WebhookDelivery {
 
   @@index([endpointId, createdAt])
   @@index([workspaceId, createdAt])
+}
+
+model WorkspaceHoliday {
+  id          String   @id @default(cuid())
+  workspaceId String
+  date        DateTime
+  name        String
+  isWorkday   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, date])
+  @@index([workspaceId, date])
+}
+
+model UserTimeOff {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  startDate   DateTime
+  endDate     DateTime
+  reason      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, userId, startDate])
 }

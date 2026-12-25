@@ -6,6 +6,8 @@ import {
   serializeDepartment,
   serializeJobRole,
   serializeResourceProfile,
+  serializeUserTimeOff,
+  serializeWorkspaceHoliday,
 } from "@/lib/serializers";
 import { formatUtcDateKey, normalizeWeekStart } from "@/lib/timesheet";
 import { ResourcesClient } from "@/components/resources/resources-client";
@@ -32,6 +34,8 @@ export default async function ResourcesPage() {
     projects,
     wbsTasksRaw,
     timesheetEntriesRaw,
+    holidaysRaw,
+    timeOffsRaw,
   ] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { workspaceId },
@@ -113,6 +117,15 @@ export default async function ResourcesPage() {
         },
       },
     }),
+    prisma.workspaceHoliday.findMany({
+      where: { workspaceId },
+      orderBy: { date: "asc" },
+    }),
+    prisma.userTimeOff.findMany({
+      where: { workspaceId },
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: [{ startDate: "asc" }, { createdAt: "asc" }],
+    }),
   ]);
 
   const profileMap = new Map(rawProfiles.map((p) => [p.userId, p]));
@@ -158,10 +171,14 @@ export default async function ResourcesPage() {
       initialDepartments={departments.map(serializeDepartment)}
       initialJobRoles={jobRoles.map(serializeJobRole)}
       initialAllocations={allocations.map(serializeAllocation)}
+      initialHolidays={holidaysRaw.map(serializeWorkspaceHoliday)}
+      initialTimeOffs={timeOffsRaw.map(serializeUserTimeOff)}
       wbsTaskOverlays={wbsTaskOverlays}
       timesheetOverlays={timesheetOverlays}
       projects={projects}
       initialWeekAnchor={formatUtcDateKey(normalizeWeekStart(new Date()))}
+      currentUserId={auth.user.id}
+      canEditTask={auth.permissions.canEditTask}
       canManage={auth.permissions.canManagePortfolio}
       canAllocate={auth.permissions.canCreateProject}
     />

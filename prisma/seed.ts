@@ -2391,11 +2391,69 @@ async function main() {
     });
   }
 
+  // 18. Seed Stage 3 (P2) Workspace Holidays, User Time-Off & Cross-Project Milestone Dependency
+  const holidaysData = [
+    { date: new Date("2027-01-01T00:00:00.000Z"), name: "元旦假期", isWorkday: false },
+    { date: new Date("2027-01-02T00:00:00.000Z"), name: "元旦调休", isWorkday: false },
+    { date: new Date("2027-01-03T00:00:00.000Z"), name: "元旦调休", isWorkday: false },
+  ];
+  for (const h of holidaysData) {
+    await prisma.workspaceHoliday.upsert({
+      where: { workspaceId_date: { workspaceId: enterpriseWs.id, date: h.date } },
+      update: { name: h.name, isWorkday: h.isWorkday },
+      create: { workspaceId: enterpriseWs.id, date: h.date, name: h.name, isWorkday: h.isWorkday },
+    });
+  }
+
+  await prisma.userTimeOff.upsert({
+    where: { id: "seed-timeoff-dev-1" },
+    update: {
+      workspaceId: enterpriseWs.id,
+      userId: devUser.id,
+      startDate: new Date("2026-12-29T00:00:00.000Z"),
+      endDate: new Date("2026-12-30T00:00:00.000Z"),
+      reason: "年假调休",
+    },
+    create: {
+      id: "seed-timeoff-dev-1",
+      workspaceId: enterpriseWs.id,
+      userId: devUser.id,
+      startDate: new Date("2026-12-29T00:00:00.000Z"),
+      endDate: new Date("2026-12-30T00:00:00.000Z"),
+      reason: "年假调休",
+    },
+  });
+
+  await prisma.taskDependency.upsert({
+    where: {
+      predecessorId_successorId: {
+        predecessorId: "seed-p2-2-3",
+        successorId: "seed-p3-3",
+      },
+    },
+    update: {
+      projectId: prj3.id,
+      type: DependencyType.FS,
+      lagDays: 0,
+      isCrossProject: true,
+    },
+    create: {
+      projectId: prj3.id,
+      predecessorId: "seed-p2-2-3",
+      successorId: "seed-p3-3",
+      type: DependencyType.FS,
+      lagDays: 0,
+      isCrossProject: true,
+    },
+  });
+
   console.log("Phase 5 seed completed:", {
     users: [demoUser.email, pmoUser.email, pmUser.email, devUser.email],
     workspaces: [personalWs.slug, enterpriseWs.slug],
     todos: todos.length,
-    dependencies: dependencies.length,
+    dependencies: dependencies.length + 1,
+    holidays: holidaysData.length,
+    timeOffs: 1,
     baselines: 1,
     raidItems: raidItems.length,
     deliverables: deliverables.length,

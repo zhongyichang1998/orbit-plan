@@ -376,4 +376,75 @@ describe("resource-capacity", () => {
     expect(noConflict.hasConflict).toBe(false);
     expect(noConflict.weeks).toHaveLength(0);
   });
+
+  it("deducts WorkspaceHoliday and UserTimeOff and adds makeup workdays across heatmap, forecast, and conflicts", () => {
+    const resources = [
+      makeProfile({ userId: "u-1", jobRoleId: "role-dev", weeklyCapacityHours: 40 }),
+      makeProfile({
+        userId: "u-2",
+        jobRoleId: "role-dev",
+        weeklyCapacityHours: 40,
+        user: { id: "u-2", name: "林策", email: "dev2@test.local", avatarUrl: null },
+      }),
+    ];
+    const buckets = buildWeekBuckets("2026-12-21", 2);
+    const holidays = [
+      { date: "2026-12-25", name: "冬季假期", isWorkday: false },
+      { date: "2027-01-01", name: "元旦", isWorkday: false },
+      { date: "2027-01-02", name: "调休补班", isWorkday: true },
+    ];
+    const timeOffs = [
+      { userId: "u-1", startDate: "2026-12-22", endDate: "2026-12-23", reason: "年假" },
+    ];
+
+    const heatmap = computeCapacityHeatmap(resources, [], buckets, { holidays, timeOffs });
+    const u1 = heatmap.rows.find((r) => r.userId === "u-1")!;
+    const u2 = heatmap.rows.find((r) => r.userId === "u-2")!;
+
+    // Week 1 (Dec 21..27): u-1 loses Fri holiday (-8h) + Tue/Wed PTO (-16h) => 16h
+    expect(u1.cells[0].capacityHours).toBe(16);
+    expect(u1.cells[0].deductedHours).toBe(24);
+    expect(u1.cells[0].calendarNotes?.join(" ")).toContain("冬季假期 (-8h)");
+    expect(u1.cells[0].calendarNotes?.join(" ")).toContain("年假 (-16h)");
+
+    // u-2 only loses workspace holiday => 32h
+    expect(u2.cells[0].capacityHours).toBe(32);
+    expect(u2.cells[0].deductedHours).toBe(8);
+
+    // Week 2 (Dec 28..Jan 3): Fri holiday (-8h) offset by Sat makeup workday (+8h) => 40h
+    expect(u2.cells[1].capacityHours).toBe(40);
+    expect(u2.cells[1].deductedHours).toBe(0);
+    expect(u2.cells[1].calendarNotes?.join(" ")).toContain("元旦 (-8h)");
+    expect(u2.cells[1].calendarNotes?.join(" ")).toContain("调休补班 (+8h)");
+
+    // 2-week forecast supply = (16 + 40) + (32 + 40) = 128h (instead of 160h)
+    const forecast = computeRoleCapacityForecast(
+      resources,
+      [],
+      [{ id: "role-dev", name: "研发工程师" }],
+      "2026-12-21",
+      2,
+      { holidays, timeOffs }
+    );
+    expect(forecast[0].totalSupplyHours).toBe(128);
+    expect(forecast[0].surplusHours).toBe(128);
+
+    // Conflict check against reduced 16h week triggers overload for a 20h allocation
+    const conflict = detectAllocationConflicts(
+      resources[0],
+      [],
+      {
+        projectId: "prj-2",
+        projectCode: "PRJ-2",
+        projectName: "智能风控",
+        startDate: "2026-12-21T00:00:00.000Z",
+        endDate: "2026-12-25T00:00:00.000Z",
+        allocatedHoursPerWeek: 20,
+      },
+      { holidays, timeOffs }
+    );
+    expect(conflict.hasConflict).toBe(true);
+    expect(conflict.weeks[0].capacityHours).toBe(16);
+    expect(conflict.weeks[0].utilizationPct).toBe(125);
+  });
 });

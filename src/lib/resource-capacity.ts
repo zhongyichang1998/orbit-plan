@@ -15,6 +15,16 @@ import type {
   UtilizationLevel,
 } from "@/types/domain";
 import { formatUtcDateKey, normalizeWeekStart } from "@/lib/timesheet";
+import {
+  addUtcDays,
+  buildCalendarIndex,
+  formatUtcDayKey,
+  isUserOnTimeOff,
+  isWorkspaceWorkingDay,
+  type CalendarHolidayInput,
+  type CalendarIndex,
+  type CalendarTimeOffInput,
+} from "@/lib/work-calendar";
 
 export const HOURS_PER_PERSON_MONTH = 160;
 const MS_PER_DAY = 86400000;
@@ -32,6 +42,62 @@ function round1(value: number): number {
 function toUtcDay(value: Date | string): Date {
   const d = value instanceof Date ? value : new Date(value);
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
+function computeWeekCalendarCapacity(
+  baseWeeklyHours: number,
+  weekStart: Date,
+  userId: string | null,
+  calIndex: CalendarIndex
+): { capacityHours: number; deductedHours: number; calendarNotes: string[] } {
+  const base = Math.max(0, baseWeeklyHours);
+  const dailyCap = base / 5;
+  let availableWorkingDays = 0;
+  let holidayDeductDays = 0;
+  let makeupAddDays = 0;
+  const holidayNotes: string[] = [];
+  const ptoDaysByReason = new Map<string, number>();
+
+  for (let offset = 0; offset < 7; offset += 1) {
+    const day = addUtcDays(weekStart, offset);
+    const key = formatUtcDayKey(day);
+    const dow = day.getUTCDay();
+    const isStdWorkday = dow !== 0 && dow !== 6;
+    const isWork = isWorkspaceWorkingDay(day, calIndex, true);
+
+    if (isStdWorkday && !isWork) {
+      holidayDeductDays += 1;
+      const name = calIndex.holidayNameByKey.get(key) ?? "节假日";
+      holidayNotes.push(`${name} (-${round1(dailyCap)}h)`);
+      continue;
+    }
+    if (!isStdWorkday && isWork) {
+      makeupAddDays += 1;
+      const name = calIndex.holidayNameByKey.get(key) ?? "调休补班";
+      holidayNotes.push(`${name} (+${round1(dailyCap)}h)`);
+    }
+    if (isWork) {
+      const ptoReason = userId ? isUserOnTimeOff(day, userId, calIndex) : null;
+      if (ptoReason !== null) {
+        ptoDaysByReason.set(ptoReason, (ptoDaysByReason.get(ptoReason) ?? 0) + 1);
+      } else {
+        availableWorkingDays += 1;
+      }
+    }
+  }
+
+  const capacityHours = round1(availableWorkingDays * dailyCap);
+  const deductedHours = Math.max(0, round1(base - capacityHours));
+  const calendarNotes: string[] = [...holidayNotes];
+  for (const [reason, days] of ptoDaysByReason.entries()) {
+    calendarNotes.push(`${reason} (-${round1(days * dailyCap)}h)`);
+  }
+
+  // Silence unused lint counters when calendar is neutral
+  void holidayDeductDays;
+  void makeupAddDays;
+
+  return { capacityHours, deductedHours, calendarNotes };
 }
 
 export function getEffectiveHourlyRate(profile: {
@@ -134,13 +200,16 @@ export interface CapacityOverlayTimesheetInput {
 export interface CapacityOverlays {
   wbsTasks?: CapacityOverlayTaskInput[];
   timesheetEntries?: CapacityOverlayTimesheetInput[];
+  holidays?: CalendarHolidayInput[];
+  timeOffs?: CalendarTimeOffInput[];
 }
 
 /**
  * Compute weekly capacity utilization heatmap across resources and active allocations.
  * Automatically ignores generic role placeholders (userId = null) and allocations
  * belonging to ON_HOLD / COMPLETED / ARCHIVED / CANCELLED projects.
- * Optionally overlays WBS leaf task demand and non-rejected actual timesheet hours.
+ * Optionally overlays WBS leaf task demand, non-rejected actual timesheet hours,
+ * and deducts WorkspaceHoliday / UserTimeOff from weekly capacity.
  */
 export function computeCapacityHeatmap(
   resources: ResourceProfileDTO[],
@@ -152,6 +221,7 @@ export function computeCapacityHeatmap(
   let totalAllocatedHours = 0;
   let overloadedCellCount = 0;
   const overloadedUsers = new Set<string>();
+  const calIndex = buildCalendarIndex(overlays?.holidays, overlays?.timeOffs);
 
   const allocsByUser = new Map<string, ResourceAllocationDTO[]>();
   for (const alloc of allocations) {
@@ -217,7 +287,12 @@ export function computeCapacityHeatmap(
 
     const cells: CapacityCellDTO[] = weeks.map((week) => {
       const weekStartDate = toUtcDay(week.weekStart);
-      const capacityHours = Math.max(0, resource.weeklyCapacityHours);
+      const { capacityHours, deductedHours, calendarNotes } = computeWeekCalendarCapacity(
+        resource.weeklyCapacityHours,
+        weekStartDate,
+        resource.userId,
+        calIndex
+      );
       let allocatedHours = 0;
       const items: CapacityCellDTO["items"] = [];
 
@@ -296,6 +371,8 @@ export function computeCapacityHeatmap(
         actualUtilizationPct,
         taskItems,
         actualItems,
+        deductedHours,
+        calendarNotes,
       };
     });
 
@@ -340,16 +417,23 @@ export function computeCapacityHeatmap(
 /**
  * Forecast per-role supply, confirmed/proposed/placeholder demand, and net surplus
  * (in hours and person-months, 160h = 1 PM) across a forward window (default 12 weeks).
+ * Optionally deducts WorkspaceHoliday and UserTimeOff from supply hours.
  */
 export function computeRoleCapacityForecast(
   resources: ResourceProfileDTO[],
   allocations: ResourceAllocationDTO[],
   jobRoles: Pick<JobRoleDTO, "id" | "name">[],
   anchorDate: Date | string = new Date(),
-  numWeeks = 12
+  numWeeks = 12,
+  calendar?: { holidays?: CalendarHolidayInput[]; timeOffs?: CalendarTimeOffInput[] }
 ): RoleCapacityForecastDTO[] {
   const weeks = buildWeekBuckets(anchorDate, numWeeks);
   const weekStarts = weeks.map((w) => toUtcDay(w.weekStart));
+  const calIndex = buildCalendarIndex(calendar?.holidays, calendar?.timeOffs);
+  const hasCal = Boolean(
+    (calendar?.holidays && calendar.holidays.length > 0) ||
+      (calendar?.timeOffs && calendar.timeOffs.length > 0)
+  );
   const userRoleMap = new Map<string, string | null>();
   for (const r of resources) {
     userRoleMap.set(r.userId, r.jobRoleId);
@@ -360,7 +444,22 @@ export function computeRoleCapacityForecast(
     const weeklySupplyHours = round1(
       matchingProfiles.reduce((sum, r) => sum + Math.max(0, r.weeklyCapacityHours), 0)
     );
-    const totalSupplyHours = round1(weeklySupplyHours * numWeeks);
+    const totalSupplyHours = hasCal
+      ? round1(
+          matchingProfiles.reduce((roleSum, r) => {
+            let memberTotal = 0;
+            for (const ws of weekStarts) {
+              memberTotal += computeWeekCalendarCapacity(
+                r.weeklyCapacityHours,
+                ws,
+                r.userId,
+                calIndex
+              ).capacityHours;
+            }
+            return roleSum + memberTotal;
+          }, 0)
+        )
+      : round1(weeklySupplyHours * numWeeks);
 
     let confirmedHours = 0;
     let proposedHours = 0;
@@ -426,16 +525,17 @@ export interface AllocationConflictCandidate {
 
 /**
  * Detect weeks where adding/updating an allocation causes a member's active load
- * to exceed 100% of weeklyCapacityHours, listing all contributing projects per week.
+ * to exceed 100% of available weekly capacity (deducting holidays and user time off).
  */
 export function detectAllocationConflicts(
   profile: Pick<ResourceProfileDTO, "userId" | "weeklyCapacityHours">,
   existingAllocations: ResourceAllocationDTO[],
-  candidate: AllocationConflictCandidate
+  candidate: AllocationConflictCandidate,
+  calendar?: { holidays?: CalendarHolidayInput[]; timeOffs?: CalendarTimeOffInput[] }
 ): AllocationConflictDTO {
   const cStart = toUtcDay(candidate.startDate);
   const cEnd = toUtcDay(candidate.endDate);
-  const capacityHours = Math.max(0, profile.weeklyCapacityHours);
+  const calIndex = buildCalendarIndex(calendar?.holidays, calendar?.timeOffs);
 
   if (cEnd.getTime() < cStart.getTime() || candidate.allocatedHoursPerWeek <= 0) {
     return { userId: profile.userId, hasConflict: false, weeks: [] };
@@ -456,6 +556,12 @@ export function detectAllocationConflicts(
   while (cursor.getTime() <= lastMonday.getTime()) {
     const candidateOverlap = countOverlappingWorkdays(cStart, cEnd, cursor);
     if (candidateOverlap > 0) {
+      const { capacityHours } = computeWeekCalendarCapacity(
+        profile.weeklyCapacityHours,
+        cursor,
+        profile.userId,
+        calIndex
+      );
       const candidateHours = round1(candidate.allocatedHoursPerWeek * (candidateOverlap / 5));
       let existingHours = 0;
       const byProject = new Map<

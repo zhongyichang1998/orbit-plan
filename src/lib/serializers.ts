@@ -6,6 +6,7 @@ import type {
   BudgetLineDTO,
   BudgetType,
   CostEntryDTO,
+  CrossProjectTaskRefDTO,
   DeliverableDTO,
   DeliverableStatus,
   DemandRequestDTO,
@@ -39,10 +40,12 @@ import type {
   TaskType,
   TimesheetDTO,
   TimesheetStatus,
+  UserTimeOffDTO,
   WebhookDeliveryDTO,
   WebhookDeliveryStatus,
   WebhookEndpointDTO,
   WbsTaskDTO,
+  WorkspaceHolidayDTO,
 } from "@/types/domain";
 import { getEffectiveHourlyRate } from "@/lib/resource-capacity";
 import { maskWebhookSecret } from "@/lib/webhook";
@@ -159,6 +162,47 @@ export function serializeWbsTask(task: {
   };
 }
 
+interface CrossProjectTaskRow {
+  id: string;
+  projectId: string;
+  wbsCode: string;
+  title: string;
+  type: string;
+  status: string;
+  startDate: Date | null;
+  endDate: Date | null;
+  project: {
+    id: string;
+    code: string;
+    name: string;
+    status: string;
+    ragStatus: string;
+    programId: string | null;
+  };
+}
+
+function serializeCrossProjectTaskRef(t: CrossProjectTaskRow | null | undefined): CrossProjectTaskRefDTO | null {
+  if (!t) return null;
+  return {
+    id: t.id,
+    projectId: t.projectId,
+    wbsCode: t.wbsCode,
+    title: t.title,
+    type: t.type as TaskType,
+    status: t.status as TaskStatus,
+    startDate: toIsoOrNull(t.startDate),
+    endDate: toIsoOrNull(t.endDate),
+    project: {
+      id: t.project.id,
+      code: t.project.code,
+      name: t.project.name,
+      status: t.project.status as ProjectStatus,
+      ragStatus: t.project.ragStatus as RagStatus,
+      programId: t.project.programId,
+    },
+  };
+}
+
 export function serializeDependency(dep: {
   id: string;
   projectId: string;
@@ -166,6 +210,9 @@ export function serializeDependency(dep: {
   successorId: string;
   type: string;
   lagDays: number;
+  isCrossProject?: boolean;
+  predecessor?: CrossProjectTaskRow | null;
+  successor?: CrossProjectTaskRow | null;
   createdAt: Date;
 }): TaskDependencyDTO {
   return {
@@ -175,6 +222,9 @@ export function serializeDependency(dep: {
     successorId: dep.successorId,
     type: dep.type as DependencyType,
     lagDays: dep.lagDays,
+    isCrossProject: dep.isCrossProject ?? false,
+    predecessorTask: serializeCrossProjectTaskRef(dep.predecessor),
+    successorTask: serializeCrossProjectTaskRef(dep.successor),
     createdAt: dep.createdAt.toISOString(),
   };
 }
@@ -1023,6 +1073,48 @@ export function serializeWebhookDelivery(d: {
     responseSnippet: d.responseSnippet,
     errorMessage: d.errorMessage,
     createdAt: d.createdAt.toISOString(),
+  };
+}
+
+export function serializeWorkspaceHoliday(h: {
+  id: string;
+  workspaceId: string;
+  date: Date;
+  name: string;
+  isWorkday: boolean;
+  createdAt: Date;
+}): WorkspaceHolidayDTO {
+  return {
+    id: h.id,
+    workspaceId: h.workspaceId,
+    date: h.date.toISOString(),
+    name: h.name,
+    isWorkday: h.isWorkday,
+    createdAt: h.createdAt.toISOString(),
+  };
+}
+
+export function serializeUserTimeOff(t: {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  startDate: Date;
+  endDate: Date;
+  reason: string | null;
+  user?: { id: string; name: string; email: string } | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): UserTimeOffDTO {
+  return {
+    id: t.id,
+    workspaceId: t.workspaceId,
+    userId: t.userId,
+    startDate: t.startDate.toISOString(),
+    endDate: t.endDate.toISOString(),
+    reason: t.reason,
+    ...(t.user ? { user: t.user } : {}),
+    createdAt: t.createdAt.toISOString(),
+    updatedAt: t.updatedAt.toISOString(),
   };
 }
 

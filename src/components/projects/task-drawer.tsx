@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { format } from "date-fns";
-import { Clock, Link2, Plus, Trash2 } from "lucide-react";
+import { Clock, Link2, Plus, Split, Trash2 } from "lucide-react";
 import {
   DEPENDENCY_TYPE_LABELS,
   TASK_STATUS_LABELS,
+  type CrossProjectTaskRefDTO,
   type DependencyType,
   type MemberDTO,
   type Priority,
@@ -24,10 +26,13 @@ interface TaskDrawerProps {
   task: WbsTaskDTO | null;
   allTasks: WbsTaskDTO[];
   dependencies: TaskDependencyDTO[];
+  programMilestones?: CrossProjectTaskRefDTO[];
   members: MemberDTO[];
   canEdit: boolean;
+  canEditProject?: boolean;
   isPersonal?: boolean;
   onEffortLogged?: () => void;
+  onRequestSplit?: (task: WbsTaskDTO) => void;
   onClose: () => void;
   onSave: (taskId: string, payload: Record<string, unknown>) => Promise<void>;
   onDelete: (taskId: string) => Promise<void>;
@@ -64,10 +69,13 @@ export function TaskDrawer({
   task,
   allTasks,
   dependencies,
+  programMilestones = [],
   members,
   canEdit,
+  canEditProject = false,
   isPersonal = false,
   onEffortLogged,
+  onRequestSplit,
   onClose,
   onSave,
   onDelete,
@@ -501,20 +509,36 @@ export function TaskDrawer({
             </div>
 
             {canEdit ? (
-              <div className="flex items-center justify-between border-t border-[var(--border)] pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="text-rose-600 hover:bg-rose-50"
-                  onClick={async () => {
-                    await onDelete(task.id);
-                    onClose();
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  删除节点
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="text-rose-600 hover:bg-rose-50"
+                    onClick={async () => {
+                      await onDelete(task.id);
+                      onClose();
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    删除节点
+                  </Button>
+                  {canEditProject && onRequestSplit ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        onRequestSplit(task);
+                        onClose();
+                      }}
+                    >
+                      <Split className="h-3.5 w-3.5" />
+                      拆分为独立项目
+                    </Button>
+                  ) : null}
+                </div>
                 <div className="flex gap-2">
                   <Button type="button" variant="outline" size="sm" onClick={onClose}>
                     取消
@@ -540,17 +564,38 @@ export function TaskDrawer({
               <div className="space-y-1.5">
                 {predecessorLinks.map((dep) => {
                   const pred = byId.get(dep.predecessorId);
+                  const crossPred = !pred ? dep.predecessorTask : null;
                   return (
                     <div
                       key={dep.id}
                       className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-slate-50/70 px-3 py-2 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="truncate font-medium text-[var(--foreground)]">
-                          {pred ? `${pred.wbsCode} · ${pred.title}` : dep.predecessorId}
+                        <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--foreground)]">
+                          {crossPred ? (
+                            <>
+                              <Link
+                                href={`/projects/${crossPred.projectId}`}
+                                className="rounded bg-sky-100 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-sky-800 hover:underline"
+                              >
+                                {crossPred.project.code}
+                              </Link>
+                              <span className="truncate">
+                                {crossPred.wbsCode} · {crossPred.title}
+                              </span>
+                              <span className="rounded border border-slate-200 bg-white px-1 py-0.2 text-[10px] text-slate-600">
+                                {TASK_STATUS_LABELS[crossPred.status]}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="truncate">
+                              {pred ? `${pred.wbsCode} · ${pred.title}` : dep.predecessorId}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
                           {dep.type} · {dep.lagDays >= 0 ? `延后 +${dep.lagDays}天` : `提前 ${dep.lagDays}天`}
+                          {dep.isCrossProject ? " · 跨项目里程碑依赖" : ""}
                         </div>
                       </div>
                       {canEdit ? (
@@ -569,7 +614,7 @@ export function TaskDrawer({
               </div>
             )}
 
-            {canEdit && availablePredecessors.length > 0 ? (
+            {canEdit && (availablePredecessors.length > 0 || programMilestones.length > 0) ? (
               <div className="space-y-2 rounded-lg border border-dashed border-[var(--border)] p-3">
                 <div className="text-[11px] font-medium text-[var(--muted-foreground)]">
                   添加前置任务
@@ -580,11 +625,26 @@ export function TaskDrawer({
                   className="h-8 text-xs"
                 >
                   <option value="">选择前置任务…</option>
-                  {availablePredecessors.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.wbsCode} · {opt.title}
-                    </option>
-                  ))}
+                  {availablePredecessors.length > 0 ? (
+                    <optgroup label="本项目任务">
+                      {availablePredecessors.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.wbsCode} · {opt.title}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                  {programMilestones.length > 0 ? (
+                    <optgroup label="同项目群跨项目里程碑">
+                      {programMilestones
+                        .filter((ms) => !predecessorLinks.some((d) => d.predecessorId === ms.id))
+                        .map((ms) => (
+                          <option key={ms.id} value={ms.id}>
+                            [{ms.project.code}] {ms.wbsCode} · {ms.title}
+                          </option>
+                        ))}
+                    </optgroup>
+                  ) : null}
                 </Select>
                 <div className="grid grid-cols-3 gap-2">
                   <Select

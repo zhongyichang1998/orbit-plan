@@ -25,9 +25,11 @@ import { cn } from "@/lib/utils";
 import type {
   BaselineTaskVarianceDTO,
   CpmResultDTO,
+  CrossProjectRiskDTO,
   ProjectBaselineDTO,
   TaskDependencyDTO,
   WbsTaskDTO,
+  WorkspaceHolidayDTO,
 } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -51,6 +53,12 @@ interface GanttChartViewProps {
   cpm: CpmResultDTO;
   showCriticalPath: boolean;
   onToggleCriticalPath: () => void;
+  autoCascade: boolean;
+  onToggleAutoCascade: () => void;
+  useWorkingCalendar: boolean;
+  onToggleWorkingCalendar: () => void;
+  holidays?: WorkspaceHolidayDTO[];
+  crossProjectRisks?: CrossProjectRiskDTO[];
   baselines: ProjectBaselineDTO[];
   selectedBaselineId: string | null;
   onSelectBaseline: (baselineId: string | null) => void;
@@ -63,7 +71,12 @@ interface GanttChartViewProps {
   canManageBaseline: boolean;
   onToggleCollapse: (taskId: string) => void;
   onSelectTask: (task: WbsTaskDTO) => void;
-  onUpdateDates: (taskId: string, startDate: Date, endDate: Date) => Promise<void>;
+  onUpdateDates: (
+    taskId: string,
+    startDate: Date,
+    endDate: Date,
+    opts?: { cascadeDependents?: boolean }
+  ) => Promise<void>;
 }
 
 export function GanttChartView({
@@ -72,6 +85,12 @@ export function GanttChartView({
   cpm,
   showCriticalPath,
   onToggleCriticalPath,
+  autoCascade,
+  onToggleAutoCascade,
+  useWorkingCalendar,
+  onToggleWorkingCalendar,
+  holidays = [],
+  crossProjectRisks = [],
   baselines,
   selectedBaselineId,
   onSelectBaseline,
@@ -94,6 +113,24 @@ export function GanttChartView({
   const criticalTaskSet = React.useMemo(() => new Set(cpm.criticalTaskIds), [cpm]);
   const criticalDepSet = React.useMemo(() => new Set(cpm.criticalDependencyIds), [cpm]);
   const violatedDepSet = React.useMemo(() => new Set(cpm.violatedDependencyIds), [cpm]);
+
+  const holidayByDateKey = React.useMemo(() => {
+    const map = new Map<string, WorkspaceHolidayDTO>();
+    for (const h of holidays) {
+      map.set(h.date.slice(0, 10), h);
+    }
+    return map;
+  }, [holidays]);
+
+  const riskByTaskId = React.useMemo(() => {
+    const map = new Map<string, CrossProjectRiskDTO[]>();
+    for (const r of crossProjectRisks) {
+      const list = map.get(r.successorTaskId) ?? [];
+      list.push(r);
+      map.set(r.successorTaskId, list);
+    }
+    return map;
+  }, [crossProjectRisks]);
 
   const parentSet = React.useMemo(() => {
     const set = new Set<string>();
@@ -207,7 +244,9 @@ export function GanttChartView({
           candidate.getTime() >= snapshot.origStart.getTime() ? candidate : snapshot.origStart;
       }
 
-      await onUpdateDates(snapshot.taskId, nextStart, nextEnd);
+      await onUpdateDates(snapshot.taskId, nextStart, nextEnd, {
+        cascadeDependents: autoCascade,
+      });
     };
 
     window.addEventListener("pointermove", handleMove);
@@ -216,7 +255,7 @@ export function GanttChartView({
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
     };
-  }, [dragState, pxPerDay, byId, onSelectTask, onUpdateDates]);
+  }, [dragState, pxPerDay, byId, onSelectTask, onUpdateDates, autoCascade]);
 
   const computeEffectiveDates = React.useCallback(
     (task: WbsTaskDTO): { start: Date; end: Date } | null => {
@@ -311,6 +350,34 @@ export function GanttChartView({
             ) : null}
           </button>
 
+          <button
+            type="button"
+            onClick={onToggleAutoCascade}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors",
+              autoCascade
+                ? "border-[var(--primary)]/40 bg-[var(--secondary)] text-[var(--secondary-foreground)]"
+                : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+            )}
+            title="开启后拖拽前置任务将自动按依赖关系顺延后置任务"
+          >
+            拖拽顺延后置
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleWorkingCalendar}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors",
+              useWorkingCalendar
+                ? "border-amber-300 bg-amber-50 text-amber-800"
+                : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+            )}
+            title="开启后 CPM 与顺延排期将扣减周末、企业节假日与个人休假"
+          >
+            工作日历扣减
+          </button>
+
           <Select
             aria-label="选择对比基线"
             value={selectedBaselineId ?? ""}
@@ -379,6 +446,8 @@ export function GanttChartView({
               const isPhase = task.type === "PHASE";
               const isMilestone = task.type === "MILESTONE";
               const isCritical = showCriticalPath && criticalTaskSet.has(task.id);
+              const taskRisks = riskByTaskId.get(task.id) ?? [];
+              const blockedRisk = taskRisks.find((r) => r.severity === "BLOCKED");
 
               return (
                 <div
@@ -434,6 +503,14 @@ export function GanttChartView({
                   >
                     {task.title}
                   </button>
+                  {blockedRisk ? (
+                    <span
+                      className="shrink-0 rounded bg-rose-100 px-1 py-0.2 text-[9px] font-medium text-rose-700"
+                      title={`${blockedRisk.predecessorTask.project.code}：${blockedRisk.reason}`}
+                    >
+                      阻塞
+                    </span>
+                  ) : null}
                 </div>
               );
             })}
@@ -457,18 +534,26 @@ export function GanttChartView({
                 ))}
               </div>
               <div className="relative h-7">
-                {ticks.map((tick) => (
-                  <div
-                    key={tick.dateKey}
-                    style={{ left: tick.leftPx, width: tick.widthPx }}
-                    className={cn(
-                      "absolute top-0 flex h-7 items-center justify-center border-r border-[var(--border)]/50 text-[10px] text-[var(--muted-foreground)]",
-                      tick.isWeekend && "bg-slate-200/40"
-                    )}
-                  >
-                    {tick.label}
-                  </div>
-                ))}
+                {ticks.map((tick) => {
+                  const holiday = zoom === "day" ? holidayByDateKey.get(tick.dateKey) : undefined;
+                  return (
+                    <div
+                      key={tick.dateKey}
+                      style={{ left: tick.leftPx, width: tick.widthPx }}
+                      title={holiday ? `${holiday.name}${holiday.isWorkday ? "（补班）" : "（休假）"}` : undefined}
+                      className={cn(
+                        "absolute top-0 flex h-7 items-center justify-center border-r border-[var(--border)]/50 text-[10px] text-[var(--muted-foreground)]",
+                        holiday
+                          ? holiday.isWorkday
+                            ? "bg-emerald-100/60 font-semibold text-emerald-800"
+                            : "bg-amber-100/70 font-semibold text-amber-800"
+                          : tick.isWeekend && "bg-slate-200/40"
+                      )}
+                    >
+                      {tick.label}
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Anchored "今" pill in header bottom edge so it NEVER overlaps row 1 text */}
@@ -488,16 +573,23 @@ export function GanttChartView({
               style={{ height: visibleTasks.length * ROW_HEIGHT }}
             >
               {/* Background columns */}
-              {ticks.map((tick) => (
-                <div
-                  key={`bg-${tick.dateKey}`}
-                  style={{ left: tick.leftPx, width: tick.widthPx }}
-                  className={cn(
-                    "pointer-events-none absolute inset-y-0 border-r border-[var(--border)]/40",
-                    tick.isWeekend && "bg-slate-100/60"
-                  )}
-                />
-              ))}
+              {ticks.map((tick) => {
+                const holiday = zoom === "day" ? holidayByDateKey.get(tick.dateKey) : undefined;
+                return (
+                  <div
+                    key={`bg-${tick.dateKey}`}
+                    style={{ left: tick.leftPx, width: tick.widthPx }}
+                    className={cn(
+                      "pointer-events-none absolute inset-y-0 border-r border-[var(--border)]/40",
+                      holiday
+                        ? holiday.isWorkday
+                          ? "bg-emerald-50/40"
+                          : "bg-amber-100/45"
+                        : tick.isWeekend && "bg-slate-100/60"
+                    )}
+                  />
+                );
+              })}
 
               {/* Vertical Today Line */}
               {todayOffset >= 0 && todayOffset <= totalWidth ? (

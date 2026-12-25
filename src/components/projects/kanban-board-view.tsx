@@ -218,10 +218,63 @@ export function KanbanBoardView({
   onSelectTask,
   onUpdateStatus,
 }: KanbanBoardViewProps) {
+  const [ownerFilter, setOwnerFilter] = React.useState<string>("ALL");
+  const [phaseFilter, setPhaseFilter] = React.useState<string>("ALL");
+  const [onlyCritical, setOnlyCritical] = React.useState(false);
+  const [onlyMilestone, setOnlyMilestone] = React.useState(false);
+
+  const byId = React.useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  const phases = React.useMemo(() => tasks.filter((t) => t.type === "PHASE"), [tasks]);
+  const assignees = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const t of tasks) {
+      if (t.type !== "PHASE" && t.assigneeId && t.assignee) {
+        map.set(t.assigneeId, t.assignee.name.split("·")[0]?.trim() || t.assignee.name);
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [tasks]);
+
   const boardTasks = React.useMemo(
     () => tasks.filter((t) => t.type !== "PHASE"),
     [tasks]
   );
+
+  const criticalCount = React.useMemo(
+    () => boardTasks.filter((t) => criticalTaskIds.has(t.id)).length,
+    [boardTasks, criticalTaskIds]
+  );
+  const milestoneCount = React.useMemo(
+    () => boardTasks.filter((t) => t.type === "MILESTONE").length,
+    [boardTasks]
+  );
+
+  const filteredTasks = React.useMemo(() => {
+    const matchesPhase = (task: WbsTaskDTO, phaseId: string) => {
+      let cur = task.parentId;
+      const guard = new Set<string>();
+      while (cur && !guard.has(cur)) {
+        if (cur === phaseId) return true;
+        guard.add(cur);
+        cur = byId.get(cur)?.parentId ?? null;
+      }
+      return false;
+    };
+
+    return boardTasks.filter((t) => {
+      if (ownerFilter === "UNASSIGNED" && t.assigneeId !== null) return false;
+      if (ownerFilter !== "ALL" && ownerFilter !== "UNASSIGNED" && t.assigneeId !== ownerFilter) {
+        return false;
+      }
+      if (phaseFilter !== "ALL" && !matchesPhase(t, phaseFilter)) return false;
+      if (onlyCritical && !criticalTaskIds.has(t.id)) return false;
+      if (onlyMilestone && t.type !== "MILESTONE") return false;
+      return true;
+    });
+  }, [boardTasks, ownerFilter, phaseFilter, onlyCritical, onlyMilestone, byId, criticalTaskIds]);
+
+  const hasFilters =
+    ownerFilter !== "ALL" || phaseFilter !== "ALL" || onlyCritical || onlyMilestone;
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -240,23 +293,105 @@ export function KanbanBoardView({
   };
 
   return (
-    <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {COLUMNS.map((col) => (
-          <KanbanColumn
-            key={col.status}
-            status={col.status}
-            title={col.title}
-            accent={col.accent}
-            tasks={boardTasks.filter((t) => t.status === col.status)}
-            criticalTaskIds={criticalTaskIds}
-            showCriticalPath={showCriticalPath}
-            canEdit={canEdit}
-            onSelect={onSelectTask}
-            onUpdateStatus={onUpdateStatus}
-          />
-        ))}
+    <div className="space-y-3">
+      {/* Quick Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="按负责人筛选"
+            value={ownerFilter}
+            onChange={(e) => setOwnerFilter(e.target.value)}
+            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs text-[var(--foreground)]"
+          >
+            <option value="ALL">负责人：全部</option>
+            <option value="UNASSIGNED">待认领 / 未指派</option>
+            {assignees.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="按所属阶段筛选"
+            value={phaseFilter}
+            onChange={(e) => setPhaseFilter(e.target.value)}
+            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs text-[var(--foreground)]"
+          >
+            <option value="ALL">阶段：全部</option>
+            {phases.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.wbsCode} · {p.title}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setOnlyCritical((v) => !v)}
+            className={cn(
+              "inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors",
+              onlyCritical
+                ? "border-rose-300 bg-rose-50 text-rose-700"
+                : "border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--muted)]"
+            )}
+          >
+            仅看关键路径
+            <span className="rounded bg-white/80 px-1 text-[10px] tabular-nums">{criticalCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOnlyMilestone((v) => !v)}
+            className={cn(
+              "inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors",
+              onlyMilestone
+                ? "border-amber-300 bg-amber-50 text-amber-800"
+                : "border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--muted)]"
+            )}
+          >
+            仅看里程碑
+            <span className="rounded bg-white/80 px-1 text-[10px] tabular-nums">{milestoneCount}</span>
+          </button>
+
+          {hasFilters ? (
+            <button
+              type="button"
+              onClick={() => {
+                setOwnerFilter("ALL");
+                setPhaseFilter("ALL");
+                setOnlyCritical(false);
+                setOnlyMilestone(false);
+              }}
+              className="h-8 px-2 text-xs font-medium text-[var(--primary)] hover:underline"
+            >
+              重置
+            </button>
+          ) : null}
+        </div>
+        <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
+          显示 {filteredTasks.length} / {boardTasks.length} 项
+        </span>
       </div>
-    </DndContext>
+
+      <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {COLUMNS.map((col) => (
+            <KanbanColumn
+              key={col.status}
+              status={col.status}
+              title={col.title}
+              accent={col.accent}
+              tasks={filteredTasks.filter((t) => t.status === col.status)}
+              criticalTaskIds={criticalTaskIds}
+              showCriticalPath={showCriticalPath}
+              canEdit={canEdit}
+              onSelect={onSelectTask}
+              onUpdateStatus={onUpdateStatus}
+            />
+          ))}
+        </div>
+      </DndContext>
+    </div>
   );
 }

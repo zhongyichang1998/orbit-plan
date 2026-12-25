@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Briefcase,
   Building2,
+  CalendarDays,
   CalendarRange,
   ChevronLeft,
   ChevronRight,
@@ -34,7 +35,9 @@ import {
   type ResourceAllocationDTO,
   type ResourceHeatmapRowDTO,
   type ResourceProfileDTO,
+  type UserTimeOffDTO,
   type UtilizationLevel,
+  type WorkspaceHolidayDTO,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -47,7 +50,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AnimatedTabs } from "@/components/ui/animated-tabs";
 
-type ResourceTab = "heatmap" | "profiles" | "org";
+type ResourceTab = "heatmap" | "profiles" | "org" | "calendar";
 type HeatmapLayer = "combined" | "allocation" | "task" | "actual";
 
 interface ProjectOption {
@@ -62,10 +65,14 @@ interface ResourcesClientProps {
   initialDepartments: DepartmentDTO[];
   initialJobRoles: JobRoleDTO[];
   initialAllocations: ResourceAllocationDTO[];
+  initialHolidays?: WorkspaceHolidayDTO[];
+  initialTimeOffs?: UserTimeOffDTO[];
   wbsTaskOverlays?: CapacityOverlayTaskInput[];
   timesheetOverlays?: CapacityOverlayTimesheetInput[];
   projects: ProjectOption[];
   initialWeekAnchor: string;
+  currentUserId?: string;
+  canEditTask?: boolean;
   canManage: boolean;
   canAllocate: boolean;
 }
@@ -90,10 +97,14 @@ export function ResourcesClient({
   initialDepartments,
   initialJobRoles,
   initialAllocations,
+  initialHolidays = [],
+  initialTimeOffs = [],
   wbsTaskOverlays = [],
   timesheetOverlays = [],
   projects,
   initialWeekAnchor,
+  currentUserId = "",
+  canEditTask = true,
   canManage,
   canAllocate,
 }: ResourcesClientProps) {
@@ -104,6 +115,20 @@ export function ResourcesClient({
   const [jobRoles, setJobRoles] = React.useState<JobRoleDTO[]>(initialJobRoles);
   const [allocations, setAllocations] =
     React.useState<ResourceAllocationDTO[]>(initialAllocations);
+  const [holidays, setHolidays] = React.useState<WorkspaceHolidayDTO[]>(initialHolidays);
+  const [timeOffs, setTimeOffs] = React.useState<UserTimeOffDTO[]>(initialTimeOffs);
+
+  // Calendar form state
+  const [hDate, setHDate] = React.useState(initialWeekAnchor);
+  const [hName, setHName] = React.useState("");
+  const [hIsWorkday, setHIsWorkday] = React.useState(false);
+  const [savingHoliday, setSavingHoliday] = React.useState(false);
+
+  const [ptoUserId, setPtoUserId] = React.useState(currentUserId || initialProfiles[0]?.userId || "");
+  const [ptoStart, setPtoStart] = React.useState(initialWeekAnchor);
+  const [ptoEnd, setPtoEnd] = React.useState(initialWeekAnchor);
+  const [ptoReason, setPtoReason] = React.useState("");
+  const [savingPto, setSavingPto] = React.useState(false);
 
   const [weekAnchor, setWeekAnchor] = React.useState(initialWeekAnchor);
   const [deptFilter, setDeptFilter] = React.useState<string>("ALL");
@@ -176,8 +201,10 @@ export function ResourcesClient({
       computeCapacityHeatmap(filteredProfiles, allocations, weeks, {
         wbsTasks: wbsTaskOverlays,
         timesheetEntries: timesheetOverlays,
+        holidays,
+        timeOffs,
       }),
-    [filteredProfiles, allocations, weeks, wbsTaskOverlays, timesheetOverlays]
+    [filteredProfiles, allocations, weeks, wbsTaskOverlays, timesheetOverlays, holidays, timeOffs]
   );
 
   // Keep selected cell drawer synced when allocations update
@@ -203,15 +230,101 @@ export function ResourcesClient({
     const project = projects.find((p) => p.id === allocProjectId);
     const hrs = Number(allocHours);
     if (!profile || !project || !Number.isFinite(hrs) || hrs <= 0) return null;
-    return detectAllocationConflicts(profile, allocations, {
-      projectId: project.id,
-      projectCode: project.code,
-      projectName: project.name,
-      startDate: allocStart,
-      endDate: allocEnd,
-      allocatedHoursPerWeek: hrs,
-    });
-  }, [allocModalOpen, allocMode, allocUserId, allocProjectId, allocStart, allocEnd, allocHours, profiles, projects, allocations]);
+    return detectAllocationConflicts(
+      profile,
+      allocations,
+      {
+        projectId: project.id,
+        projectCode: project.code,
+        projectName: project.name,
+        startDate: allocStart,
+        endDate: allocEnd,
+        allocatedHoursPerWeek: hrs,
+      },
+      { holidays, timeOffs }
+    );
+  }, [allocModalOpen, allocMode, allocUserId, allocProjectId, allocStart, allocEnd, allocHours, profiles, projects, allocations, holidays, timeOffs]);
+
+  const handleAddHoliday = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hDate || !hName.trim()) return;
+    setSavingHoliday(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/v1/workspaces/holidays", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date: hDate, name: hName.trim(), isWorkday: hIsWorkday }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showNotice("err", data.error ?? "保存节假日失败");
+        return;
+      }
+      const saved = data.holiday as WorkspaceHolidayDTO;
+      setHolidays((prev) =>
+        [...prev.filter((h) => h.id !== saved.id && h.date.slice(0, 10) !== saved.date.slice(0, 10)), saved].sort(
+          (a, b) => a.date.localeCompare(b.date)
+        )
+      );
+      setHName("");
+      showNotice("ok", `已保存企业工作日历记录：${saved.date.slice(0, 10)} ${saved.name}`);
+    } finally {
+      setSavingHoliday(false);
+    }
+  };
+
+  const handleDeleteHoliday = async (holidayId: string) => {
+    const res = await fetch(`/api/v1/workspaces/holidays/${holidayId}`, { method: "DELETE" });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      showNotice("err", data.error ?? "删除节假日失败");
+      return;
+    }
+    setHolidays((prev) => prev.filter((h) => h.id !== holidayId));
+    showNotice("ok", "已移除该工作日历记录，热力图产能已重算");
+  };
+
+  const handleAddTimeOff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ptoStart || !ptoEnd) return;
+    setSavingPto(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/v1/resources/time-off", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: canManage ? ptoUserId : currentUserId || ptoUserId,
+          startDate: ptoStart,
+          endDate: ptoEnd,
+          reason: ptoReason.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showNotice("err", data.error ?? "登记休假失败");
+        return;
+      }
+      const saved = data.timeOff as UserTimeOffDTO;
+      setTimeOffs((prev) => [...prev, saved].sort((a, b) => a.startDate.localeCompare(b.startDate)));
+      setPtoReason("");
+      showNotice("ok", `已登记休假：${saved.user?.name ?? ""} ${saved.startDate.slice(0, 10)} ~ ${saved.endDate.slice(0, 10)}`);
+    } finally {
+      setSavingPto(false);
+    }
+  };
+
+  const handleDeleteTimeOff = async (timeOffId: string) => {
+    const res = await fetch(`/api/v1/resources/time-off/${timeOffId}`, { method: "DELETE" });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      showNotice("err", data.error ?? "删除休假记录失败");
+      return;
+    }
+    setTimeOffs((prev) => prev.filter((t) => t.id !== timeOffId));
+    showNotice("ok", "已移除该休假记录，热力图产能已重算");
+  };
 
   const formatConflictNotice = (conflicts: { hasConflict?: boolean; weeks?: Array<{ weekStart: string; utilizationPct: number }> } | null | undefined) => {
     if (!conflicts?.hasConflict || !conflicts.weeks?.length) return "";
@@ -574,6 +687,12 @@ export function ResourcesClient({
           { value: "heatmap", label: "产能负载热力图", icon: Gauge },
           { value: "profiles", label: "资源档案库", icon: Users, badge: profiles.length },
           { value: "org", label: "部门与岗位费率", icon: Building2 },
+          {
+            value: "calendar",
+            label: "工作日历与休假",
+            icon: CalendarDays,
+            badge: holidays.length + timeOffs.length,
+          },
         ]}
       />
 
@@ -938,6 +1057,11 @@ export function ResourcesClient({
                               <button
                                 type="button"
                                 onClick={() => setSelectedCell({ row, cell })}
+                                title={
+                                  cell.calendarNotes && cell.calendarNotes.length > 0
+                                    ? cell.calendarNotes.join("；")
+                                    : undefined
+                                }
                                 className={cn(
                                   "flex w-full flex-col items-center justify-center rounded-lg border px-2 py-2 text-center transition-colors",
                                   UTIL_CELL_STYLES[cell.level]
@@ -978,6 +1102,11 @@ export function ResourcesClient({
                                     ) : null}
                                   </>
                                 )}
+                                {(cell.deductedHours ?? 0) > 0 ? (
+                                  <span className="mt-0.5 rounded bg-amber-100/90 px-1 py-0 text-[9px] font-medium tabular-nums text-amber-800">
+                                    -{cell.deductedHours}h
+                                  </span>
+                                ) : null}
                               </button>
                             </td>
                           );
@@ -1246,6 +1375,236 @@ export function ResourcesClient({
         </div>
       ) : null}
 
+      {/* Tab 4: Working Calendar & Time Off */}
+      {activeTab === "calendar" ? (
+        <div key="calendar" className="orbit-panel-in grid gap-6 lg:grid-cols-2">
+          {/* Workspace Holidays & Makeup Workdays */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <CalendarDays className="h-4 w-4 text-amber-600" />
+                企业节假日与调休（WorkspaceHoliday）
+              </CardTitle>
+              <CardDescription>
+                自动扣减全体成员周可用产能与 CPM 工作日历；勾选「调休补班」则计为周末工作日
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {canManage ? (
+                <form
+                  onSubmit={handleAddHoliday}
+                  className="space-y-2.5 rounded-xl border border-[var(--border)] bg-slate-50/70 p-3.5"
+                >
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-[var(--foreground)]">日期</label>
+                      <Input
+                        type="date"
+                        value={hDate}
+                        onChange={(e) => setHDate(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-[var(--foreground)]">名称</label>
+                      <Input
+                        placeholder="例如：元旦放假 / 调休上班"
+                        value={hName}
+                        onChange={(e) => setHName(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-xs text-[var(--foreground)]">
+                      <input
+                        type="checkbox"
+                        checked={hIsWorkday}
+                        onChange={(e) => setHIsWorkday(e.target.checked)}
+                        className="rounded border-slate-300"
+                      />
+                      调休补班（周末计为工作日 +8h）
+                    </label>
+                    <Button type="submit" size="sm" disabled={savingHoliday}>
+                      <Plus className="h-3.5 w-3.5" />
+                      {savingHoliday ? "保存中…" : "保存记录"}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <div className="rounded-lg border border-dashed border-[var(--border)] px-3 py-2 text-xs text-[var(--muted-foreground)]">
+                  仅 PMO / 管理员可维护企业级节假日与调休配置。
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {holidays.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[var(--muted-foreground)]">
+                    暂未配置企业节假日或调休记录
+                  </div>
+                ) : (
+                  [...holidays]
+                    .sort((a, b) => a.date.localeCompare(b.date))
+                    .map((holiday) => (
+                      <div
+                        key={holiday.id}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-mono font-semibold text-[var(--foreground)]">
+                              {holiday.date.slice(0, 10)}
+                            </span>
+                            <span className="font-medium text-[var(--foreground)]">
+                              {holiday.name}
+                            </span>
+                            <span
+                              className={cn(
+                                "rounded-full border px-1.5 py-0 text-[10px] font-medium",
+                                holiday.isWorkday
+                                  ? "border-sky-200 bg-sky-50 text-sky-700"
+                                  : "border-amber-200 bg-amber-50 text-amber-800"
+                              )}
+                            >
+                              {holiday.isWorkday ? "调休补班" : "法定休假"}
+                            </span>
+                          </div>
+                        </div>
+                        {canManage ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                            aria-label="删除节假日"
+                            onClick={() => void handleDeleteHoliday(holiday.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        ) : null}
+                      </div>
+                    ))
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Personal Time Off (PTO) */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <CalendarRange className="h-4 w-4 text-[var(--primary)]" />
+                个人休假登记（UserTimeOff）
+              </CardTitle>
+              <CardDescription>
+                仅扣减对应成员在休假区间内的工作日可用产能，并同步触发负载冲突预警
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {canEditTask || canManage ? (
+                <form
+                  onSubmit={handleAddTimeOff}
+                  className="space-y-2.5 rounded-xl border border-[var(--border)] bg-slate-50/70 p-3.5"
+                >
+                  {canManage ? (
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-[var(--foreground)]">成员</label>
+                      <Select
+                        value={ptoUserId}
+                        onChange={(e) => setPtoUserId(e.target.value)}
+                        required
+                      >
+                        {profiles.map((p) => (
+                          <option key={p.userId} value={p.userId}>
+                            {p.user.name}（{p.department?.name ?? "未分配"}）
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  ) : null}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-[var(--foreground)]">开始日期</label>
+                      <Input
+                        type="date"
+                        value={ptoStart}
+                        onChange={(e) => setPtoStart(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-[var(--foreground)]">结束日期</label>
+                      <Input
+                        type="date"
+                        value={ptoEnd}
+                        onChange={(e) => setPtoEnd(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      className="min-w-[160px] flex-1"
+                      placeholder="请假原因（可选，如年假、病假）"
+                      value={ptoReason}
+                      onChange={(e) => setPtoReason(e.target.value)}
+                    />
+                    <Button type="submit" size="sm" disabled={savingPto}>
+                      <Plus className="h-3.5 w-3.5" />
+                      {savingPto ? "登记中…" : "登记休假"}
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
+
+              <div className="space-y-2">
+                {timeOffs.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[var(--muted-foreground)]">
+                    暂无个人休假记录
+                  </div>
+                ) : (
+                  [...timeOffs]
+                    .sort((a, b) => a.startDate.localeCompare(b.startDate))
+                    .map((pto) => {
+                      const canRemove = canManage || pto.userId === currentUserId;
+                      return (
+                        <div
+                          key={pto.id}
+                          className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0 space-y-0.5 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium text-[var(--foreground)]">
+                                {pto.user?.name ?? "成员"}
+                              </span>
+                              <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
+                                {pto.startDate.slice(0, 10)} ~ {pto.endDate.slice(0, 10)}
+                              </span>
+                            </div>
+                            {pto.reason ? (
+                              <p className="text-[11px] text-[var(--muted-foreground)]">{pto.reason}</p>
+                            ) : null}
+                          </div>
+                          {canRemove ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                              aria-label="删除休假记录"
+                              onClick={() => void handleDeleteTimeOff(pto.id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          ) : null}
+                        </div>
+                      );
+                    })
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+
       {/* Cell Detail Drawer */}
       <Drawer
         open={Boolean(activeDrawerData)}
@@ -1270,6 +1629,24 @@ export function ResourcesClient({
                   该成员本周负载已超出标准产能（{activeDrawerData.cell.allocatedHours}h &gt;{" "}
                   {activeDrawerData.cell.capacityHours}h），建议下调跨项目工时投入或调整排期。
                 </span>
+              </div>
+            ) : null}
+
+            {activeDrawerData.cell.calendarNotes && activeDrawerData.cell.calendarNotes.length > 0 ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+                <div className="font-semibold">
+                  工作日历与休假调整
+                  {(activeDrawerData.cell.deductedHours ?? 0) > 0
+                    ? `（净扣减 ${activeDrawerData.cell.deductedHours}h）`
+                    : ""}
+                </div>
+                <ul className="mt-1 space-y-0.5 pl-4 text-[11px] text-amber-800">
+                  {activeDrawerData.cell.calendarNotes.map((note, idx) => (
+                    <li key={`${note}-${idx}`} className="list-disc">
+                      {note}
+                    </li>
+                  ))}
+                </ul>
               </div>
             ) : null}
 
