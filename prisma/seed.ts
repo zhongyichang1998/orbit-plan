@@ -1,8 +1,13 @@
 import {
+  DeliverableStatus,
+  DependencyType,
+  ImpactLevel,
   PrismaClient,
   Priority,
   ProjectStatus,
   RagStatus,
+  RaidStatus,
+  RaidType,
   TaskStatus,
   TaskType,
   WorkspaceRole,
@@ -880,10 +885,337 @@ async function main() {
     progressMap[pid] = await prisma.$transaction((tx) => recalculateProjectRollups(tx, pid));
   }
 
-  console.log("Phase 1 seed completed:", {
+  // 8. Seed Phase 2 Task Dependencies
+  const dependencies: Array<{
+    projectId: string;
+    predecessorId: string;
+    successorId: string;
+    type: DependencyType;
+    lagDays: number;
+  }> = [
+    // PRJ-2026-001
+    { projectId: prj1.id, predecessorId: "seed-p1-1-1", successorId: "seed-p1-1-2", type: DependencyType.FS, lagDays: 0 },
+    { projectId: prj1.id, predecessorId: "seed-p1-1-2", successorId: "seed-p1-2-1-1", type: DependencyType.FS, lagDays: 0 },
+    { projectId: prj1.id, predecessorId: "seed-p1-2-1-1", successorId: "seed-p1-2-1-2", type: DependencyType.SS, lagDays: 5 },
+    { projectId: prj1.id, predecessorId: "seed-p1-2-1-2", successorId: "seed-p1-2-3", type: DependencyType.FS, lagDays: 0 },
+    { projectId: prj1.id, predecessorId: "seed-p1-2-2", successorId: "seed-p1-2-3", type: DependencyType.FS, lagDays: 0 },
+    { projectId: prj1.id, predecessorId: "seed-p1-2-3", successorId: "seed-p1-3-1", type: DependencyType.FS, lagDays: 0 },
+    { projectId: prj1.id, predecessorId: "seed-p1-3-1", successorId: "seed-p1-3-2", type: DependencyType.FS, lagDays: 0 },
+    // PRJ-2026-002
+    { projectId: prj2.id, predecessorId: "seed-p2-1-1", successorId: "seed-p2-1-2", type: DependencyType.FS, lagDays: 0 },
+    { projectId: prj2.id, predecessorId: "seed-p2-1-2", successorId: "seed-p2-2-1", type: DependencyType.FS, lagDays: 0 },
+    { projectId: prj2.id, predecessorId: "seed-p2-2-1", successorId: "seed-p2-2-2", type: DependencyType.FS, lagDays: 0 },
+    { projectId: prj2.id, predecessorId: "seed-p2-2-2", successorId: "seed-p2-2-3", type: DependencyType.FS, lagDays: 0 },
+    { projectId: prj2.id, predecessorId: "seed-p2-2-3", successorId: "seed-p2-3", type: DependencyType.FS, lagDays: 0 },
+  ];
+
+  for (const dep of dependencies) {
+    await prisma.taskDependency.upsert({
+      where: {
+        predecessorId_successorId: {
+          predecessorId: dep.predecessorId,
+          successorId: dep.successorId,
+        },
+      },
+      update: { type: dep.type, lagDays: dep.lagDays },
+      create: dep,
+    });
+  }
+
+  // 9. Seed Phase 2 Active Baseline on PRJ-2026-001 (showing +3d variance on 2.1.2 and 2.2)
+  const baseline = await prisma.projectBaseline.upsert({
+    where: { id: "seed-baseline-p1-v1" },
+    update: {
+      projectId: prj1.id,
+      name: "V1.0 立项基线",
+      description: "项目启动评审通过后锁定的初始排期与工期基线。",
+      isActive: true,
+      createdById: pmoUser.id,
+    },
+    create: {
+      id: "seed-baseline-p1-v1",
+      projectId: prj1.id,
+      name: "V1.0 立项基线",
+      description: "项目启动评审通过后锁定的初始排期与工期基线。",
+      isActive: true,
+      createdById: pmoUser.id,
+    },
+  });
+
+  const p1Tasks = await prisma.wbsTask.findMany({ where: { projectId: prj1.id } });
+  for (const t of p1Tasks) {
+    const delayedByThreeDays = t.id === "seed-p1-2-1-2" || t.id === "seed-p1-2-2";
+    const baseEnd =
+      t.endDate && delayedByThreeDays ? addDays(t.endDate, -3) : t.endDate;
+    await prisma.baselineTaskSnapshot.upsert({
+      where: { baselineId_taskId: { baselineId: baseline.id, taskId: t.id } },
+      update: {
+        wbsCode: t.wbsCode,
+        title: t.title,
+        startDate: t.startDate,
+        endDate: baseEnd,
+        progress: delayedByThreeDays ? Math.max(0, t.progress - 10) : t.progress,
+        estimatedHours: t.estimatedHours,
+      },
+      create: {
+        baselineId: baseline.id,
+        taskId: t.id,
+        wbsCode: t.wbsCode,
+        title: t.title,
+        startDate: t.startDate,
+        endDate: baseEnd,
+        progress: delayedByThreeDays ? Math.max(0, t.progress - 10) : t.progress,
+        estimatedHours: t.estimatedHours,
+      },
+    });
+  }
+
+  // 10. Seed Phase 2 RAID Items
+  const raidItems = [
+    {
+      projectId: prj1.id,
+      code: "RSK-001",
+      type: RaidType.RISK,
+      title: "历史账务双写切换期间可能出现短暂对账延迟",
+      description: "峰值并发下异步对账队列积压风险。",
+      status: RaidStatus.IN_PROGRESS,
+      severity: ImpactLevel.HIGH,
+      probability: ImpactLevel.MEDIUM,
+      mitigationPlan: "上线前执行 3x 流量压测并增加动态消费者扩容告警。",
+      ownerId: demoUser.id,
+      dueDate: d(12),
+    },
+    {
+      projectId: prj1.id,
+      code: "ISS-001",
+      type: RaidType.ISSUE,
+      title: "压测环境 K8s 节点配额尚未批复",
+      description: "基础架构团队审批排队，可能影响阶段 3 启动时间。",
+      status: RaidStatus.OPEN,
+      severity: ImpactLevel.CRITICAL,
+      probability: null,
+      mitigationPlan: "已升级至 PMO 总监协调本周五前完成临时资源池划拨。",
+      ownerId: pmUser.id,
+      dueDate: d(5),
+    },
+    {
+      projectId: prj1.id,
+      code: "CHG-001",
+      type: RaidType.CHANGE,
+      title: "API 网关新增灰度流量按租户权重路由需求",
+      description: "业务方提出分批切流诉求，需评估 +3 人天工作量。",
+      status: RaidStatus.MITIGATED,
+      severity: ImpactLevel.MEDIUM,
+      probability: null,
+      mitigationPlan: "已纳入 Sprint 2.2 范围，结束时间顺延 3 天并保留基线差异追踪。",
+      ownerId: devUser.id,
+      dueDate: d(16),
+    },
+    {
+      projectId: prj1.id,
+      code: "DEC-001",
+      type: RaidType.DECISION,
+      title: "确认生产数据库采用双主热备 + 逻辑复制方案",
+      description: "经架构委员会投票通过，保证 RTO < 5 分钟。",
+      status: RaidStatus.CLOSED,
+      severity: ImpactLevel.HIGH,
+      probability: null,
+      mitigationPlan: null,
+      ownerId: pmoUser.id,
+      dueDate: d(-2),
+    },
+    {
+      projectId: prj2.id,
+      code: "RSK-001",
+      type: RaidType.RISK,
+      title: "各子公司 ERP 指标口径差异导致数据清洗延期",
+      description: "华东与华南区财务科目映射表尚未完全统一。",
+      status: RaidStatus.OPEN,
+      severity: ImpactLevel.HIGH,
+      probability: ImpactLevel.HIGH,
+      mitigationPlan: "每周三召开数据标准对齐会，优先锁定 TOP 20 经营核心指标。",
+      ownerId: pmoUser.id,
+      dueDate: d(8),
+    },
+  ];
+
+  for (const item of raidItems) {
+    await prisma.raidItem.upsert({
+      where: { projectId_code: { projectId: item.projectId, code: item.code } },
+      update: {
+        type: item.type,
+        title: item.title,
+        description: item.description,
+        status: item.status,
+        severity: item.severity,
+        probability: item.probability,
+        mitigationPlan: item.mitigationPlan,
+        ownerId: item.ownerId,
+        dueDate: item.dueDate,
+      },
+      create: item,
+    });
+  }
+
+  // 11. Seed Phase 2 Deliverables
+  const deliverables = [
+    {
+      id: "seed-deliv-p1-1",
+      projectId: prj1.id,
+      taskId: "seed-p1-1-1",
+      name: "微服务领域边界划分与架构设计说明书",
+      category: "架构文档",
+      version: "v1.2",
+      status: DeliverableStatus.APPROVED,
+      ownerId: demoUser.id,
+      dueDate: d(-4),
+      submittedAt: d(-5),
+      artifactUrl: "https://github.com/zhongyichang1998/orbit-plan/blob/main/docs/architecture.md",
+      notes: "架构评审委员会全票通过。",
+    },
+    {
+      id: "seed-deliv-p1-2",
+      projectId: prj1.id,
+      taskId: "seed-p1-2-1-1",
+      name: "订单幂等与分布式事务压测验证报告",
+      category: "测试报告",
+      version: "v1.0",
+      status: DeliverableStatus.SUBMITTED,
+      ownerId: devUser.id,
+      dueDate: d(6),
+      submittedAt: d(0),
+      artifactUrl: null,
+      notes: "等待项目经理确认签核。",
+    },
+    {
+      id: "seed-deliv-p1-3",
+      projectId: prj1.id,
+      taskId: "seed-p1-2-1-2",
+      name: "账务双写对账差异自动修复脚本",
+      category: "代码交付",
+      version: "v0.8",
+      status: DeliverableStatus.IN_PROGRESS,
+      ownerId: demoUser.id,
+      dueDate: d(15),
+      submittedAt: null,
+      artifactUrl: null,
+      notes: "联调中，已完成 55%。",
+    },
+    {
+      id: "seed-deliv-p1-4",
+      projectId: prj1.id,
+      taskId: "seed-p1-3-1",
+      name: "生产切流应急回滚预案手册",
+      category: "运维手册",
+      version: "v0.1",
+      status: DeliverableStatus.NOT_STARTED,
+      ownerId: pmUser.id,
+      dueDate: d(32),
+      submittedAt: null,
+      artifactUrl: null,
+      notes: null,
+    },
+    {
+      id: "seed-deliv-p2-1",
+      projectId: prj2.id,
+      taskId: "seed-p2-1-1",
+      name: "集团核心经营指标统一字典（V2）",
+      category: "数据规范",
+      version: "v2.0",
+      status: DeliverableStatus.APPROVED,
+      ownerId: pmoUser.id,
+      dueDate: d(-1),
+      submittedAt: d(-2),
+      artifactUrl: null,
+      notes: "财务与运营联合签字确认。",
+    },
+  ];
+
+  for (const deliv of deliverables) {
+    await prisma.deliverable.upsert({
+      where: { id: deliv.id },
+      update: {
+        taskId: deliv.taskId,
+        name: deliv.name,
+        category: deliv.category,
+        version: deliv.version,
+        status: deliv.status,
+        ownerId: deliv.ownerId,
+        dueDate: deliv.dueDate,
+        submittedAt: deliv.submittedAt,
+        artifactUrl: deliv.artifactUrl,
+        notes: deliv.notes,
+      },
+      create: deliv,
+    });
+  }
+
+  // 12. Seed Phase 2 Weekly Status Reports
+  const reports = [
+    {
+      id: "seed-report-p1-w1",
+      projectId: prj1.id,
+      periodLabel: "2026年第52周（12/21–12/27）",
+      reportDate: d(0),
+      overallRag: RagStatus.GREEN,
+      scheduleRag: RagStatus.AMBER,
+      scopeRag: RagStatus.GREEN,
+      riskRag: RagStatus.AMBER,
+      progressSnapshot: progressMap[prj1.id] ?? 63,
+      summary: "阶段 1 已圆满完成并签核，核心微服务改造推进顺利，但账务双写与网关配置较基线出现 +3 天偏差，需关注压测环境配额审批。",
+      accomplishments: "• 完成领域边界划分与服务拆分方案（100%）\n• 架构评审委员会正式签核通过\n• 订单幂等与分布式事务重构已合入主干",
+      nextWeekPlan: "• 推进账务双写校验与异步对账至 85%\n• 完成 API 网关与服务网格灰度路由联调评审\n• 跟进 K8s 压测环境配额批复",
+      blockers: "• [严重] ISS-001 压测环境 K8s 节点配额尚未批复，预计最晚本周五需 PMO 协调落实",
+      authorId: pmUser.id,
+    },
+    {
+      id: "seed-report-p2-w1",
+      projectId: prj2.id,
+      periodLabel: "2026年第52周（12/21–12/27）",
+      reportDate: d(0),
+      overallRag: RagStatus.AMBER,
+      scheduleRag: RagStatus.AMBER,
+      scopeRag: RagStatus.GREEN,
+      riskRag: RagStatus.RED,
+      progressSnapshot: progressMap[prj2.id] ?? 30,
+      summary: "指标字典已定稿，但子公司 ERP 口径差异导致主数据血缘采集出现阻塞风险，整体亮黄灯预警。",
+      accomplishments: "• 发布集团核心经营指标统一字典 V2.0\n• 启动 CDC 实时同步管道环境搭建",
+      nextWeekPlan: "• 完成华东/华南区财务科目映射表核对\n• 推进主数据质量校验规则开发至 70%",
+      blockers: "• [高] RSK-001 各子公司 ERP 指标口径差异需管理层确认统一规则",
+      authorId: demoUser.id,
+    },
+  ];
+
+  for (const report of reports) {
+    await prisma.statusReport.upsert({
+      where: { id: report.id },
+      update: {
+        periodLabel: report.periodLabel,
+        reportDate: report.reportDate,
+        overallRag: report.overallRag,
+        scheduleRag: report.scheduleRag,
+        scopeRag: report.scopeRag,
+        riskRag: report.riskRag,
+        progressSnapshot: report.progressSnapshot,
+        summary: report.summary,
+        accomplishments: report.accomplishments,
+        nextWeekPlan: report.nextWeekPlan,
+        blockers: report.blockers,
+        authorId: report.authorId,
+      },
+      create: report,
+    });
+  }
+
+  console.log("Phase 2 seed completed:", {
     users: [demoUser.email, pmoUser.email, pmUser.email, devUser.email],
     workspaces: [personalWs.slug, enterpriseWs.slug],
     todos: todos.length,
+    dependencies: dependencies.length,
+    baselines: 1,
+    raidItems: raidItems.length,
+    deliverables: deliverables.length,
+    statusReports: reports.length,
     projectProgress: progressMap,
   });
 }

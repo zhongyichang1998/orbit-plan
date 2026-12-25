@@ -72,13 +72,13 @@
         "code": "Phase 2",
         "title": "Enterprise PM Governance",
         "description": "Task dependencies (FS/SS/FF/SF), CPM critical path, baseline variance, RAID registers, deliverables, and weekly reports.",
-        "status": "next"
+        "status": "completed"
       },
       {
         "code": "Phase 3",
         "title": "Resources & Timesheets",
         "description": "Departments, role rates, weekly timesheet approvals, and resource utilization heatmaps.",
-        "status": "planned"
+        "status": "next"
       },
       {
         "code": "Phase 4",

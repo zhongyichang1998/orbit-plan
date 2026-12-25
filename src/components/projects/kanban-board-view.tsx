@@ -32,12 +32,13 @@ const COLUMNS: Array<{ status: TaskStatus; title: string; accent: string }> = [
 
 interface KanbanCardProps {
   task: WbsTaskDTO;
+  isCritical: boolean;
   canEdit: boolean;
   onSelect: (task: WbsTaskDTO) => void;
   onUpdateStatus: (taskId: string, status: TaskStatus) => Promise<void>;
 }
 
-function KanbanCard({ task, canEdit, onSelect, onUpdateStatus }: KanbanCardProps) {
+function KanbanCard({ task, isCritical, canEdit, onSelect, onUpdateStatus }: KanbanCardProps) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: task.id,
     disabled: !canEdit,
@@ -56,14 +57,22 @@ function KanbanCard({ task, canEdit, onSelect, onUpdateStatus }: KanbanCardProps
       {...attributes}
       onClick={() => onSelect(task)}
       className={cn(
-        "cursor-pointer rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5 shadow-sm transition-shadow hover:border-slate-300 hover:shadow",
+        "cursor-pointer rounded-xl border bg-[var(--card)] p-3.5 shadow-sm transition-shadow hover:border-slate-300 hover:shadow",
+        isCritical ? "border-rose-200 ring-1 ring-rose-100" : "border-[var(--border)]",
         isDragging && "z-30 opacity-80 shadow-lg ring-2 ring-[var(--primary)]/30"
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-          WBS {task.wbsCode}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
+            WBS {task.wbsCode}
+          </span>
+          {isCritical ? (
+            <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
+              关键路径
+            </span>
+          ) : null}
+        </div>
         <span
           className={cn(
             "rounded-full border px-1.5 py-0.5 text-[10px] font-medium",
@@ -76,7 +85,12 @@ function KanbanCard({ task, canEdit, onSelect, onUpdateStatus }: KanbanCardProps
 
       <div className="mt-2 flex items-start gap-1.5">
         {task.type === "MILESTONE" ? (
-          <Diamond className="mt-0.5 h-3.5 w-3.5 shrink-0 fill-amber-100 text-amber-600" />
+          <Diamond
+            className={cn(
+              "mt-0.5 h-3.5 w-3.5 shrink-0",
+              isCritical ? "fill-rose-100 text-rose-600" : "fill-amber-100 text-amber-600"
+            )}
+          />
         ) : null}
         <p className="text-sm font-medium leading-snug text-[var(--foreground)]">
           {task.title}
@@ -125,6 +139,8 @@ interface KanbanColumnProps {
   title: string;
   accent: string;
   tasks: WbsTaskDTO[];
+  criticalTaskIds: Set<string>;
+  showCriticalPath: boolean;
   canEdit: boolean;
   onSelect: (task: WbsTaskDTO) => void;
   onUpdateStatus: (taskId: string, status: TaskStatus) => Promise<void>;
@@ -135,6 +151,8 @@ function KanbanColumn({
   title,
   accent,
   tasks,
+  criticalTaskIds,
+  showCriticalPath,
   canEdit,
   onSelect,
   onUpdateStatus,
@@ -171,6 +189,7 @@ function KanbanColumn({
             <KanbanCard
               key={task.id}
               task={task}
+              isCritical={showCriticalPath && criticalTaskIds.has(task.id)}
               canEdit={canEdit}
               onSelect={onSelect}
               onUpdateStatus={onUpdateStatus}
@@ -184,6 +203,8 @@ function KanbanColumn({
 
 interface KanbanBoardViewProps {
   tasks: WbsTaskDTO[];
+  criticalTaskIds: Set<string>;
+  showCriticalPath: boolean;
   canEdit: boolean;
   onSelectTask: (task: WbsTaskDTO) => void;
   onUpdateStatus: (taskId: string, status: TaskStatus) => Promise<void>;
@@ -191,11 +212,12 @@ interface KanbanBoardViewProps {
 
 export function KanbanBoardView({
   tasks,
+  criticalTaskIds,
+  showCriticalPath,
   canEdit,
   onSelectTask,
   onUpdateStatus,
 }: KanbanBoardViewProps) {
-  // Show executable tasks and milestones on Kanban (exclude pure summary PHASE rows)
   const boardTasks = React.useMemo(
     () => tasks.filter((t) => t.type !== "PHASE"),
     [tasks]
@@ -227,6 +249,8 @@ export function KanbanBoardView({
             title={col.title}
             accent={col.accent}
             tasks={boardTasks.filter((t) => t.status === col.status)}
+            criticalTaskIds={criticalTaskIds}
+            showCriticalPath={showCriticalPath}
             canEdit={canEdit}
             onSelect={onSelectTask}
             onUpdateStatus={onUpdateStatus}

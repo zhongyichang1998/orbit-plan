@@ -8,12 +8,16 @@ import {
   ChevronRight,
   Diamond,
   FolderOpen,
+  Link2,
   Plus,
 } from "lucide-react";
 import {
   PRIORITY_LABELS,
   PRIORITY_STYLES,
   TASK_STATUS_LABELS,
+  TASK_STATUS_STYLES,
+  type BaselineTaskVarianceDTO,
+  type TaskDependencyDTO,
   type TaskStatus,
   type WbsTaskDTO,
 } from "@/types/domain";
@@ -23,6 +27,10 @@ import { Progress } from "@/components/ui/progress";
 
 interface WbsTreeViewProps {
   tasks: WbsTaskDTO[];
+  dependencies: TaskDependencyDTO[];
+  criticalTaskIds: Set<string>;
+  showCriticalPath: boolean;
+  baselineByTaskId: Record<string, BaselineTaskVarianceDTO> | null;
   collapsedIds: Set<string>;
   canEdit: boolean;
   onToggleCollapse: (taskId: string) => void;
@@ -33,6 +41,10 @@ interface WbsTreeViewProps {
 
 export function WbsTreeView({
   tasks,
+  dependencies,
+  criticalTaskIds,
+  showCriticalPath,
+  baselineByTaskId,
   collapsedIds,
   canEdit,
   onToggleCollapse,
@@ -53,6 +65,14 @@ export function WbsTreeView({
     for (const t of tasks) map.set(t.id, t);
     return map;
   }, [tasks]);
+
+  const predCountMap = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const d of dependencies) {
+      map.set(d.successorId, (map.get(d.successorId) ?? 0) + 1);
+    }
+    return map;
+  }, [dependencies]);
 
   const visibleTasks = React.useMemo(() => {
     return tasks.filter((task) => {
@@ -75,16 +95,19 @@ export function WbsTreeView({
 
   return (
     <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
-      <table className="w-full min-w-[920px] text-left text-sm">
+      <table className="w-full min-w-[980px] text-left text-sm">
         <thead className="border-b border-[var(--border)] bg-slate-50/80 text-xs text-[var(--muted-foreground)]">
           <tr>
             <th className="w-20 px-4 py-3 font-medium">WBS</th>
             <th className="px-3 py-3 font-medium">任务名称与层级</th>
-            <th className="w-28 px-3 py-3 font-medium">负责人</th>
+            <th className="w-24 px-3 py-3 font-medium">负责人</th>
             <th className="w-20 px-3 py-3 font-medium">优先级</th>
             <th className="w-32 px-3 py-3 font-medium">状态</th>
-            <th className="w-36 px-3 py-3 font-medium">进度</th>
+            <th className="w-32 px-3 py-3 font-medium">进度</th>
             <th className="w-40 px-3 py-3 font-medium">计划周期</th>
+            {baselineByTaskId ? (
+              <th className="w-20 px-3 py-3 font-medium">基线偏差</th>
+            ) : null}
             <th className="w-20 px-3 py-3 text-right font-medium">操作</th>
           </tr>
         </thead>
@@ -95,6 +118,9 @@ export function WbsTreeView({
             const isCollapsed = collapsedIds.has(task.id);
             const isPhase = task.type === "PHASE";
             const isMilestone = task.type === "MILESTONE";
+            const isCritical = showCriticalPath && criticalTaskIds.has(task.id);
+            const predCount = predCountMap.get(task.id) ?? 0;
+            const variance = baselineByTaskId?.[task.id];
 
             return (
               <tr
@@ -132,7 +158,14 @@ export function WbsTreeView({
                     {isPhase ? (
                       <FolderOpen className="h-4 w-4 shrink-0 text-indigo-600" />
                     ) : isMilestone ? (
-                      <Diamond className="h-3.5 w-3.5 shrink-0 fill-amber-100 text-amber-600" />
+                      <Diamond
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0",
+                          isCritical
+                            ? "fill-rose-100 text-rose-600"
+                            : "fill-amber-100 text-amber-600"
+                        )}
+                      />
                     ) : (
                       <CheckSquare className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                     )}
@@ -147,6 +180,22 @@ export function WbsTreeView({
                     >
                       {task.title}
                     </button>
+
+                    {isCritical && !isPhase ? (
+                      <span className="shrink-0 rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                        关键
+                      </span>
+                    ) : null}
+
+                    {predCount > 0 ? (
+                      <span
+                        className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500"
+                        title={`关联 ${predCount} 项前置依赖`}
+                      >
+                        <Link2 className="h-2.5 w-2.5" />
+                        {predCount}
+                      </span>
+                    ) : null}
                   </div>
                 </td>
                 <td className="px-3 py-2.5 text-xs text-[var(--muted-foreground)]">
@@ -167,7 +216,10 @@ export function WbsTreeView({
                     <Select
                       value={task.status}
                       onChange={(e) => onUpdateStatus(task.id, e.target.value as TaskStatus)}
-                      className="h-7 w-24 text-xs"
+                      className={cn(
+                        "h-7 w-[92px] rounded-full px-2.5 py-0 text-[11px] font-medium",
+                        TASK_STATUS_STYLES[task.status]
+                      )}
                     >
                       <option value="TODO">待处理</option>
                       <option value="IN_PROGRESS">进行中</option>
@@ -175,14 +227,19 @@ export function WbsTreeView({
                       <option value="DONE">已完成</option>
                     </Select>
                   ) : (
-                    <span className="text-xs text-[var(--muted-foreground)]">
+                    <span
+                      className={cn(
+                        "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                        TASK_STATUS_STYLES[task.status]
+                      )}
+                    >
                       {TASK_STATUS_LABELS[task.status]}
                     </span>
                   )}
                 </td>
                 <td className="px-3 py-2.5">
                   <div className="flex items-center gap-2">
-                    <Progress value={task.progress} className="w-20" />
+                    <Progress value={task.progress} className="w-16" />
                     <span className="w-8 text-xs font-medium tabular-nums text-[var(--foreground)]">
                       {task.progress}%
                     </span>
@@ -194,6 +251,23 @@ export function WbsTreeView({
                     ? " (节点)"
                     : ` – ${task.endDate ? format(new Date(task.endDate), "MM/dd") : "—"}`}
                 </td>
+                {baselineByTaskId ? (
+                  <td className="px-3 py-2.5 text-xs">
+                    {!variance || variance.varianceStatus === "UNBASELINED" ? (
+                      <span className="text-slate-300">—</span>
+                    ) : variance.varianceStatus === "DELAYED" ? (
+                      <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-rose-700">
+                        +{variance.endVarianceDays}天
+                      </span>
+                    ) : variance.varianceStatus === "AHEAD" ? (
+                      <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-700">
+                        {variance.endVarianceDays}天
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-slate-500">按期</span>
+                    )}
+                  </td>
+                ) : null}
                 <td className="px-3 py-2.5 text-right">
                   {canEdit ? (
                     <button
