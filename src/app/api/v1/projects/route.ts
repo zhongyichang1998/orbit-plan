@@ -19,6 +19,8 @@ const createProjectSchema = z.object({
   ownerId: z.string().nullable().optional(),
   startDate: z.string().nullable().optional(),
   endDate: z.string().nullable().optional(),
+  portfolioId: z.string().nullable().optional(),
+  programId: z.string().nullable().optional(),
   template: z.enum(["BLANK", "AGILE", "WATERFALL"]).optional().default("BLANK"),
 });
 
@@ -49,6 +51,8 @@ export async function GET(req: NextRequest) {
     where,
     include: {
       owner: { select: { id: true, name: true, email: true } },
+      portfolio: { select: { id: true, code: true, name: true } },
+      program: { select: { id: true, code: true, name: true } },
       tasks: { select: { type: true, status: true } },
     },
     orderBy: [{ updatedAt: "desc" }],
@@ -102,6 +106,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "所选项目负责人不是当前空间成员" }, { status: 400 });
     }
 
+    let resolvedPortfolioId = parsed.data.portfolioId || null;
+    const resolvedProgramId = parsed.data.programId || null;
+
+    if (resolvedProgramId) {
+      const program = await prisma.program.findFirst({
+        where: { id: resolvedProgramId, workspaceId: auth.activeWorkspace.id },
+        select: { id: true, portfolioId: true },
+      });
+      if (!program) {
+        return NextResponse.json({ error: "所选项目群不存在或不属于当前空间" }, { status: 400 });
+      }
+      if (!resolvedPortfolioId && program.portfolioId) {
+        resolvedPortfolioId = program.portfolioId;
+      }
+    }
+
+    if (resolvedPortfolioId) {
+      const portfolio = await prisma.portfolio.findFirst({
+        where: { id: resolvedPortfolioId, workspaceId: auth.activeWorkspace.id },
+        select: { id: true },
+      });
+      if (!portfolio) {
+        return NextResponse.json({ error: "所选项目组合不存在或不属于当前空间" }, { status: 400 });
+      }
+    }
+
     const startDate = parseOptionalDate(parsed.data.startDate) ?? new Date();
     const endDate = parseOptionalDate(parsed.data.endDate) ?? null;
 
@@ -109,6 +139,8 @@ export async function POST(req: NextRequest) {
       const created = await tx.project.create({
         data: {
           workspaceId: auth.activeWorkspace.id,
+          portfolioId: resolvedPortfolioId,
+          programId: resolvedProgramId,
           code,
           name: parsed.data.name,
           description: parsed.data.description ?? null,
@@ -175,6 +207,8 @@ export async function POST(req: NextRequest) {
         where: { id: created.id },
         include: {
           owner: { select: { id: true, name: true, email: true } },
+          portfolio: { select: { id: true, code: true, name: true } },
+          program: { select: { id: true, code: true, name: true } },
           tasks: { select: { type: true, status: true } },
         },
       });

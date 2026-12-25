@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   Orbit,
+  PieChart,
   Plus,
   Settings,
   Sun,
@@ -71,6 +72,7 @@ export function AppShell({ auth, children }: AppShellProps) {
     : [
         { label: "企业工作台", href: "/dashboard", icon: LayoutDashboard },
         { label: "项目管理", href: "/projects", icon: FolderKanban },
+        { label: "项目组合 (PPM)", href: "/portfolios", icon: PieChart },
         { label: "我的任务", href: "/my-tasks", icon: CheckSquare },
         { label: "资源与负载", href: "/resources", icon: Gauge },
         { label: "工时填报", href: "/timesheets", icon: Clock },
@@ -279,7 +281,7 @@ export function AppShell({ auth, children }: AppShellProps) {
             </div>
             <div className="space-y-1 px-2">
               {[
-                { name: "项目组合与 EVM", phase: "P4" },
+                { name: "审计日志与导出", phase: "P5" },
               ].map((planned) => (
                 <div
                   key={planned.name}

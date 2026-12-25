@@ -101,6 +101,35 @@ enum TimesheetStatus {
   REJECTED
 }
 
+enum PortfolioStatus {
+  ACTIVE
+  ON_HOLD
+  ARCHIVED
+}
+
+enum DemandStatus {
+  DRAFT
+  SUBMITTED
+  REVIEWING
+  APPROVED
+  REJECTED
+  CONVERTED
+}
+
+enum BudgetType {
+  CAPEX
+  OPEX
+}
+
+enum BudgetCategory {
+  LABOR
+  HARDWARE
+  SOFTWARE
+  VENDOR
+  TRAVEL
+  OTHER
+}
+
 model User {
   id                  String               @id @default(cuid())
   email               String               @unique
@@ -123,6 +152,12 @@ model User {
   resourceAllocations ResourceAllocation[]
   timesheets          Timesheet[]          @relation("TimesheetOwner")
   reviewedTimesheets  Timesheet[]          @relation("TimesheetReviewer")
+  ownedPortfolios     Portfolio[]          @relation("PortfolioOwner")
+  managedPrograms     Program[]            @relation("ProgramManager")
+  requestedDemands    DemandRequest[]      @relation("DemandRequester")
+  reviewedDemands     DemandRequest[]      @relation("DemandReviewer")
+  recordedCostEntries CostEntry[]          @relation("CostRecorder")
+  createdEvmSnapshots EvmSnapshot[]        @relation("EvmSnapshotCreator")
 }
 
 model Session {
@@ -155,6 +190,9 @@ model Workspace {
   resourceProfiles    ResourceProfile[]
   resourceAllocations ResourceAllocation[]
   timesheets          Timesheet[]
+  portfolios          Portfolio[]
+  programs            Program[]
+  demands             DemandRequest[]
 }
 
 model WorkspaceMember {
@@ -175,6 +213,8 @@ model WorkspaceMember {
 model Project {
   id                  String               @id @default(cuid())
   workspaceId         String
+  portfolioId         String?
+  programId           String?
   code                String
   name                String
   description         String?
@@ -189,6 +229,8 @@ model Project {
   updatedAt           DateTime             @updatedAt
 
   workspace           Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  portfolio           Portfolio?           @relation(fields: [portfolioId], references: [id], onDelete: SetNull)
+  program             Program?             @relation(fields: [programId], references: [id], onDelete: SetNull)
   owner               User?                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   tasks               WbsTask[]
   personalTodos       PersonalTodo[]
@@ -199,9 +241,15 @@ model Project {
   statusReports       StatusReport[]
   resourceAllocations ResourceAllocation[]
   timesheetEntries    TimesheetEntry[]
+  budgetLines         BudgetLine[]
+  costEntries         CostEntry[]
+  evmSnapshots        EvmSnapshot[]
+  sourceDemand        DemandRequest?       @relation("ConvertedDemandProject")
 
   @@unique([workspaceId, code])
   @@index([workspaceId, status])
+  @@index([portfolioId])
+  @@index([programId])
 }
 
 model WbsTask {
@@ -498,4 +546,153 @@ model TimesheetEntry {
 
   @@index([timesheetId])
   @@index([projectId, taskId])
+}
+
+model Portfolio {
+  id             String          @id @default(cuid())
+  workspaceId    String
+  code           String
+  name           String
+  description    String?
+  strategicTheme String?
+  status         PortfolioStatus @default(ACTIVE)
+  ragStatus      RagStatus       @default(GREEN)
+  ownerId        String?
+  fiscalYear     Int             @default(2026)
+  budgetCap      Float           @default(0)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  owner     User?           @relation("PortfolioOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  programs  Program[]
+  projects  Project[]
+  demands   DemandRequest[]
+
+  @@unique([workspaceId, code])
+  @@index([workspaceId, status])
+}
+
+model Program {
+  id          String          @id @default(cuid())
+  workspaceId String
+  portfolioId String?
+  code        String
+  name        String
+  description String?
+  status      PortfolioStatus @default(ACTIVE)
+  ragStatus   RagStatus       @default(GREEN)
+  managerId   String?
+  budgetCap   Float           @default(0)
+  startDate   DateTime?
+  endDate     DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  portfolio Portfolio?      @relation(fields: [portfolioId], references: [id], onDelete: SetNull)
+  manager   User?           @relation("ProgramManager", fields: [managerId], references: [id], onDelete: SetNull)
+  projects  Project[]
+  demands   DemandRequest[]
+
+  @@unique([workspaceId, code])
+  @@index([workspaceId, portfolioId])
+}
+
+model DemandRequest {
+  id                 String       @id @default(cuid())
+  workspaceId        String
+  code               String
+  title              String
+  description        String?
+  businessCase       String?
+  status             DemandStatus @default(DRAFT)
+  priority           Priority     @default(MEDIUM)
+  requesterId        String?
+  reviewerId         String?
+  portfolioId        String?
+  programId          String?
+  estimatedBudget    Float        @default(0)
+  expectedBenefit    Float        @default(0)
+  strategicScore     Int          @default(3)
+  valueScore         Int          @default(3)
+  urgencyScore       Int          @default(3)
+  riskScore          Int          @default(3)
+  weightedScore      Float        @default(60)
+  reviewNotes        String?
+  convertedProjectId String?      @unique
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  workspace        Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  requester        User?      @relation("DemandRequester", fields: [requesterId], references: [id], onDelete: SetNull)
+  reviewer         User?      @relation("DemandReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  portfolio        Portfolio? @relation(fields: [portfolioId], references: [id], onDelete: SetNull)
+  program          Program?   @relation(fields: [programId], references: [id], onDelete: SetNull)
+  convertedProject Project?   @relation("ConvertedDemandProject", fields: [convertedProjectId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, code])
+  @@index([workspaceId, status])
+}
+
+model BudgetLine {
+  id            String         @id @default(cuid())
+  projectId     String
+  name          String
+  type          BudgetType     @default(OPEX)
+  category      BudgetCategory @default(LABOR)
+  plannedAmount Float          @default(0)
+  notes         String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  costEntries CostEntry[]
+
+  @@index([projectId, type])
+}
+
+model CostEntry {
+  id           String         @id @default(cuid())
+  projectId    String
+  budgetLineId String?
+  title        String
+  type         BudgetType     @default(OPEX)
+  category     BudgetCategory @default(OTHER)
+  amount       Float
+  incurredDate DateTime
+  vendor       String?
+  notes        String?
+  recordedById String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  budgetLine BudgetLine? @relation(fields: [budgetLineId], references: [id], onDelete: SetNull)
+  recordedBy User?       @relation("CostRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([projectId, incurredDate])
+}
+
+model EvmSnapshot {
+  id           String   @id @default(cuid())
+  projectId    String
+  snapshotDate DateTime @default(now())
+  label        String
+  bac          Float
+  pv           Float
+  ev           Float
+  ac           Float
+  cpi          Float
+  spi          Float
+  eac          Float
+  vac          Float
+  notes        String?
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation("EvmSnapshotCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([projectId, snapshotDate])
 }

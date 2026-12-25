@@ -15,9 +15,11 @@ import {
   Plus,
   ShieldAlert,
   Trash2,
+  Wallet,
 } from "lucide-react";
 import { computeBaselineComparison } from "@/lib/baseline";
 import { computeCriticalPath } from "@/lib/cpm";
+import type { ProjectFinanceBundle } from "@/lib/project-finance";
 import {
   PROJECT_STATUS_LABELS,
   RAG_DOT_STYLES,
@@ -52,8 +54,16 @@ import { TaskDrawer } from "@/components/projects/task-drawer";
 import { RaidRegisterView } from "@/components/projects/raid-register-view";
 import { DeliverablesView } from "@/components/projects/deliverables-view";
 import { StatusReportsView } from "@/components/projects/status-reports-view";
+import { ProjectFinanceView } from "@/components/projects/project-finance-view";
 
-type WorkspaceTab = "wbs" | "kanban" | "gantt" | "raid" | "deliverables" | "reports";
+type WorkspaceTab =
+  | "wbs"
+  | "kanban"
+  | "gantt"
+  | "raid"
+  | "deliverables"
+  | "reports"
+  | "finance";
 
 interface ProjectWorkspaceProps {
   initialProject: ProjectDTO;
@@ -64,6 +74,7 @@ interface ProjectWorkspaceProps {
   initialDeliverables: DeliverableDTO[];
   initialReports: StatusReportDTO[];
   effortSummary: TaskEffortSummaryDTO;
+  financeBundle: ProjectFinanceBundle;
   members: MemberDTO[];
   currentUserId: string;
   canEditTask: boolean;
@@ -80,6 +91,7 @@ export function ProjectWorkspace({
   initialDeliverables,
   initialReports,
   effortSummary,
+  financeBundle,
   members,
   currentUserId,
   canEditTask,
@@ -393,6 +405,15 @@ export function ProjectWorkspace({
               <span className="rounded-md bg-[var(--muted)] px-2 py-0.5 font-mono text-xs text-[var(--muted-foreground)]">
                 {project.code}
               </span>
+              {project.portfolio || project.program ? (
+                <Link
+                  href="/portfolios"
+                  className="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                >
+                  {project.portfolio?.name ?? "未归属组合"}
+                  {project.program ? ` / ${project.program.name}` : ""}
+                </Link>
+              ) : null}
               <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)] sm:text-2xl">
                 {project.name}
               </h1>
@@ -508,7 +529,7 @@ export function ProjectWorkspace({
             </span>
           </div>
 
-          {/* 6-Tab Synchronized Switcher */}
+          {/* 7-Tab Synchronized Switcher */}
           <div className="inline-flex flex-wrap rounded-lg border border-[var(--border)] bg-[var(--background)] p-1">
             {(
               [
@@ -518,6 +539,7 @@ export function ProjectWorkspace({
                 { id: "raid", label: "RAID 台账", icon: ShieldAlert, badge: openRaidCount },
                 { id: "deliverables", label: "交付物", icon: FileCheck2, badge: deliverables.length },
                 { id: "reports", label: "周报", icon: FileText, badge: reports.length },
+                { id: "finance", label: "财务与 EVM", icon: Wallet, badge: 0 },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -631,6 +653,15 @@ export function ProjectWorkspace({
           canEdit={canEditTask}
           canApprove={canEditProject}
           onDeliverablesChange={setDeliverables}
+        />
+      ) : activeTab === "finance" ? (
+        <ProjectFinanceView
+          projectId={project.id}
+          initialBudgetLines={financeBundle.budgetLines}
+          initialCostEntries={financeBundle.costEntries}
+          initialSnapshots={financeBundle.evmSnapshots}
+          initialEvm={financeBundle.evm}
+          canEdit={canEditProject}
         />
       ) : (
         <StatusReportsView
