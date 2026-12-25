@@ -1,0 +1,100 @@
+{
+  "brand": {
+    "name": "星轨 · OrbitPlan",
+    "shortName": "OrbitPlan",
+    "tagline": "个人日常与企业级项目管理 / 项目组合管理（PPM）一体化平台"
+  },
+  "hero": {
+    "badge": "Phase 0 · 工程底座已就绪",
+    "title": "从个人今日待办，到企业战略项目组合",
+    "description": "兼顾个人空间的清爽轻量与企业级 PPM（对标易趋）的严谨治理。一套账号在个人空间与多个企业空间间无缝切换，全程在 GitHub 上规范化演进。",
+    "primaryAction": "仓库与里程碑",
+    "secondaryAction": "健康检查 API"
+  },
+  "status": {
+    "title": "系统与数据库状态",
+    "subtitle": "实时探测 PostgreSQL 16 连接与种子数据",
+    "appVersion": "应用版本",
+    "database": "数据库状态",
+    "connected": "已连接",
+    "disconnected": "未连接",
+    "workspaces": "工作空间数",
+    "users": "注册账号数",
+    "memberships": "成员关系数",
+    "endpointHint": "健康检查接口"
+  },
+  "architecture": {
+    "title": "双空间融合架构",
+    "subtitle": "同一套身份与权限底座，服务截然不同的协作密度",
+    "personal": {
+      "badge": "个人空间 · PERSONAL",
+      "title": "清爽高效的个人日常工作台",
+      "description": "零审批负担，聚焦个人每日待办、周计划与轻量化目标管理。",
+      "items": [
+        "今日待办（My Day）与快速收件箱",
+        "优先级、截止日期与标签筛选",
+        "周日程时间轴与个人轻项目"
+      ]
+    },
+    "enterprise": {
+      "badge": "企业空间 · ENTERPRISE PPM",
+      "title": "对标易趋的企业级项目管理与组合治理",
+      "description": "支持多组织与 6 级 RBAC 角色隔离，按阶段沉淀完整 PPM 能力。",
+      "items": [
+        "WBS 树形分解、看板与自研甘特图三视图联动",
+        "任务依赖、关键路径（CPM）、基线对比与 RAID 台账",
+        "资源池、工时审批、CAPEX/OPEX 预算与挣值分析（EVM）"
+      ]
+    }
+  },
+  "roadmap": {
+    "title": "分阶段建设路线图",
+    "subtitle": "与 GitHub Milestones 同步推进，每个阶段可运行、可验收",
+    "statuses": {
+      "completed": "已完成",
+      "next": "下一阶段",
+      "planned": "规划中"
+    },
+    "phases": [
+      {
+        "code": "Phase 0",
+        "title": "工程底座与架构初始化",
+        "description": "私有仓库与里程碑、Next.js 15 + TypeScript + Tailwind v4 + Prisma 6 + next-intl + Vitest、PostgreSQL 16、CI 流水线与文档。",
+        "status": "completed"
+      },
+      {
+        "code": "Phase 1",
+        "title": "MVP 双空间底座 + 个人工作台 + 核心项目管理",
+        "description": "账号认证、双空间切换、RBAC 权限、个人待办与日历、项目与多级 WBS 树、看板与甘特图初版。",
+        "status": "next"
+      },
+      {
+        "code": "Phase 2",
+        "title": "企业项目管理深化",
+        "description": "任务依赖关系（FS/SS/FF/SF）、关键路径自动计算、计划基线对比、RAID 台账、交付物清单与周报。",
+        "status": "planned"
+      },
+      {
+        "code": "Phase 3",
+        "title": "资源池与工时管理（Timesheet）",
+        "description": "部门与岗位角色费率、按周填报与审批流、人员产能负载热力图与资源冲突预警。",
+        "status": "planned"
+      },
+      {
+        "code": "Phase 4",
+        "title": "项目组合管理（PPM）与财务成本",
+        "description": "需求池与立项打分评审、Portfolio → Program → Project 三级聚合、预算成本核算、EVM 与高管驾驶舱。",
+        "status": "planned"
+      },
+      {
+        "code": "Phase 5",
+        "title": "生产化加固与正式上线扩展",
+        "description": "全链路审计日志、Excel/CSV 导入导出、邮件/Webhook 通知、性能优化与自定义域名上线。",
+        "status": "planned"
+      }
+    ]
+  },
+  "footer": {
+    "note": "星轨 · OrbitPlan（Phase 0 工程底座）· 技术栈：Next.js 15 / Prisma 6 / PostgreSQL 16 / Tailwind CSS v4"
+  }
+}

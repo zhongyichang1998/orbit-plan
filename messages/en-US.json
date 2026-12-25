@@ -1,0 +1,100 @@
+{
+  "brand": {
+    "name": "OrbitPlan",
+    "shortName": "OrbitPlan",
+    "tagline": "Unified Personal & Enterprise Project / Portfolio Management (PPM) Platform"
+  },
+  "hero": {
+    "badge": "Phase 0 · Foundation Ready",
+    "title": "From Personal Daily Tasks to Enterprise Portfolios",
+    "description": "Balancing lightweight personal productivity with rigorous enterprise PPM governance. Switch seamlessly between personal and enterprise workspaces with a single account.",
+    "primaryAction": "Repository & Milestones",
+    "secondaryAction": "Health Check API"
+  },
+  "status": {
+    "title": "System & Database Status",
+    "subtitle": "Live PostgreSQL 16 connectivity and seed verification",
+    "appVersion": "App Version",
+    "database": "Database",
+    "connected": "Connected",
+    "disconnected": "Disconnected",
+    "workspaces": "Workspaces",
+    "users": "Users",
+    "memberships": "Memberships",
+    "endpointHint": "Health Endpoint"
+  },
+  "architecture": {
+    "title": "Dual-Workspace Architecture",
+    "subtitle": "One identity and RBAC foundation powering two distinct collaboration modes",
+    "personal": {
+      "badge": "PERSONAL WORKSPACE",
+      "title": "Clean Daily Productivity Hub",
+      "description": "Zero approval overhead focused on daily tasks, weekly planning, and lightweight goals.",
+      "items": [
+        "My Day view and quick capture inbox",
+        "Priority, due-date, and tag filtering",
+        "Weekly timeline and personal mini-projects"
+      ]
+    },
+    "enterprise": {
+      "badge": "ENTERPRISE PPM WORKSPACE",
+      "title": "Enterprise PM & Portfolio Governance",
+      "description": "Multi-tenant workspaces with 6-tier RBAC built for iterative PPM expansion.",
+      "items": [
+        "Synchronized WBS tree, Kanban board, and custom SVG Gantt",
+        "Dependencies, Critical Path (CPM), baselines, and RAID logs",
+        "Resource pools, timesheets, CAPEX/OPEX budgets, and EVM"
+      ]
+    }
+  },
+  "roadmap": {
+    "title": "Phased Delivery Roadmap",
+    "subtitle": "Tracked via GitHub Milestones with verifiable deliverables at every phase",
+    "statuses": {
+      "completed": "Completed",
+      "next": "Next Up",
+      "planned": "Planned"
+    },
+    "phases": [
+      {
+        "code": "Phase 0",
+        "title": "Foundation & Architecture Setup",
+        "description": "Private repo, milestones, Next.js 15 + TypeScript + Tailwind v4 + Prisma 6 + next-intl + Vitest, PostgreSQL 16, CI pipeline, and docs.",
+        "status": "completed"
+      },
+      {
+        "code": "Phase 1",
+        "title": "MVP Dual Workspaces, Personal Hub & Core PM",
+        "description": "Auth, workspace switching, RBAC, personal tasks and calendar, projects, WBS tree, Kanban, and Gantt v1.",
+        "status": "next"
+      },
+      {
+        "code": "Phase 2",
+        "title": "Enterprise PM Governance",
+        "description": "Task dependencies (FS/SS/FF/SF), CPM critical path, baseline variance, RAID registers, deliverables, and weekly reports.",
+        "status": "planned"
+      },
+      {
+        "code": "Phase 3",
+        "title": "Resources & Timesheets",
+        "description": "Departments, role rates, weekly timesheet approvals, and resource utilization heatmaps.",
+        "status": "planned"
+      },
+      {
+        "code": "Phase 4",
+        "title": "PPM & Financial Cost Control",
+        "description": "Demand intake and scoring, Portfolio → Program → Project rollups, budgets, EVM, and executive dashboard.",
+        "status": "planned"
+      },
+      {
+        "code": "Phase 5",
+        "title": "Production Hardening & Launch",
+        "description": "Audit logs, Excel/CSV import/export, notifications/webhooks, tuning, and custom domain launch.",
+        "status": "planned"
+      }
+    ]
+  },
+  "footer": {
+    "note": "OrbitPlan (Phase 0 Foundation) · Next.js 15 / Prisma 6 / PostgreSQL 16 / Tailwind CSS v4"
+  }
+}
