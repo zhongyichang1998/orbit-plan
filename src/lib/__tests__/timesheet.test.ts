@@ -155,4 +155,44 @@ describe("timesheet helpers", () => {
     expect(summary.byTaskId["t-2"].totalLoggedHours).toBe(4);
     expect(summary.byTaskId["t-2"].burnRatePct).toBe(40);
   });
+
+  it("rolls up logged effort across multi-level PHASE ancestors without double counting project totals", () => {
+    const summary = computeTaskEffortSummary(
+      [
+        { id: "p-1", type: "PHASE", estimatedHours: 80, parentId: null },
+        { id: "p-1-1", type: "PHASE", estimatedHours: 40, parentId: "p-1" },
+        { id: "t-a", type: "TASK", estimatedHours: 20, parentId: "p-1-1" },
+        { id: "t-b", type: "TASK", estimatedHours: 20, parentId: "p-1-1" },
+        { id: "t-c", type: "TASK", estimatedHours: 40, parentId: "p-1" },
+      ],
+      [
+        { taskId: "t-a", hours: 10, status: "APPROVED" },
+        { taskId: "t-b", hours: 6, status: "SUBMITTED" },
+        { taskId: "t-b", hours: 9, status: "REJECTED" }, // excluded
+        { taskId: "t-c", hours: 12, status: "APPROVED" },
+      ]
+    );
+
+    // Project totals counted once per entry (no double counting across ancestors)
+    expect(summary.totalEstimatedHours).toBe(80);
+    expect(summary.approvedHours).toBe(22); // 10 + 12
+    expect(summary.pendingHours).toBe(6);
+    expect(summary.totalLoggedHours).toBe(28);
+
+    // Sub-phase p-1-1 aggregates t-a + t-b
+    expect(summary.byTaskId["p-1-1"]).toMatchObject({
+      approvedHours: 10,
+      pendingHours: 6,
+      totalLoggedHours: 16,
+      burnRatePct: 40,
+    });
+
+    // Root phase p-1 aggregates t-a + t-b + t-c
+    expect(summary.byTaskId["p-1"]).toMatchObject({
+      approvedHours: 22,
+      pendingHours: 6,
+      totalLoggedHours: 28,
+      burnRatePct: 35,
+    });
+  });
 });

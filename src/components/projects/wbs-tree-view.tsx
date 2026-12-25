@@ -100,23 +100,23 @@ export function WbsTreeView({
 
   return (
     <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
-      <table className="w-full min-w-[980px] text-left text-sm">
+      <table className="w-full min-w-[1080px] text-left text-sm">
         <thead className="border-b border-[var(--border)] bg-slate-50/80 text-xs text-[var(--muted-foreground)]">
           <tr>
-            <th className="w-20 px-4 py-3 font-medium">WBS</th>
-            <th className="px-3 py-3 font-medium">任务名称与层级</th>
-            <th className="w-24 px-3 py-3 font-medium">负责人</th>
-            <th className="w-20 px-3 py-3 font-medium">优先级</th>
-            <th className="w-32 px-3 py-3 font-medium">状态</th>
-            <th className="w-32 px-3 py-3 font-medium">进度</th>
-            <th className="w-40 px-3 py-3 font-medium">计划周期</th>
+            <th className="w-16 whitespace-nowrap px-4 py-3 font-medium">WBS</th>
+            <th className="min-w-[240px] whitespace-nowrap px-3 py-3 font-medium">任务名称与层级</th>
+            <th className="w-20 whitespace-nowrap px-3 py-3 font-medium">负责人</th>
+            <th className="w-20 whitespace-nowrap px-3 py-3 font-medium">优先级</th>
+            <th className="w-28 whitespace-nowrap px-3 py-3 font-medium">状态</th>
+            <th className="w-32 whitespace-nowrap px-3 py-3 font-medium">进度</th>
+            <th className="w-32 whitespace-nowrap px-3 py-3 font-medium">计划周期</th>
             {showEffortColumn ? (
-              <th className="w-24 px-3 py-3 font-medium">工时(实/计)</th>
+              <th className="w-24 whitespace-nowrap px-3 py-3 font-medium">工时(实/计)</th>
             ) : null}
             {baselineByTaskId ? (
-              <th className="w-20 px-3 py-3 font-medium">基线偏差</th>
+              <th className="w-24 whitespace-nowrap px-3 py-3 font-medium">基线偏差</th>
             ) : null}
-            <th className="w-20 px-3 py-3 text-right font-medium">操作</th>
+            <th className="w-20 whitespace-nowrap px-3 py-3 text-right font-medium">操作</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[var(--border)]">
@@ -206,7 +206,7 @@ export function WbsTreeView({
                     ) : null}
                   </div>
                 </td>
-                <td className="px-3 py-2.5 text-xs text-[var(--muted-foreground)]">
+                <td className="whitespace-nowrap px-3 py-2.5 text-xs text-[var(--muted-foreground)]">
                   {task.assignee?.name.split("·")[0]?.trim() ?? "未指派"}
                 </td>
                 <td className="px-3 py-2.5">
@@ -253,14 +253,14 @@ export function WbsTreeView({
                     </span>
                   </div>
                 </td>
-                <td className="px-3 py-2.5 text-xs tabular-nums text-[var(--muted-foreground)]">
+                <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-[var(--muted-foreground)]">
                   {task.startDate ? format(new Date(task.startDate), "MM/dd") : "—"}
                   {isMilestone
                     ? " (节点)"
                     : ` – ${task.endDate ? format(new Date(task.endDate), "MM/dd") : "—"}`}
                 </td>
                 {showEffortColumn ? (
-                  <td className="px-3 py-2.5 text-xs tabular-nums">
+                  <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums">
                     {(() => {
                       const metric = effortByTaskId?.[task.id];
                       if (!metric || (metric.totalLoggedHours === 0 && metric.estimatedHours === 0)) {
@@ -283,15 +283,15 @@ export function WbsTreeView({
                   </td>
                 ) : null}
                 {baselineByTaskId ? (
-                  <td className="px-3 py-2.5 text-xs">
+                  <td className="whitespace-nowrap px-3 py-2.5 text-xs">
                     {!variance || variance.varianceStatus === "UNBASELINED" ? (
                       <span className="text-slate-300">—</span>
                     ) : variance.varianceStatus === "DELAYED" ? (
-                      <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-rose-700">
+                      <span className="inline-flex whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-rose-700">
                         +{variance.endVarianceDays}天
                       </span>
                     ) : variance.varianceStatus === "AHEAD" ? (
-                      <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-700">
+                      <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-700">
                         {variance.endVarianceDays}天
                       </span>
                     ) : (
@@ -299,15 +299,15 @@ export function WbsTreeView({
                     )}
                   </td>
                 ) : null}
-                <td className="px-3 py-2.5 text-right">
+                <td className="whitespace-nowrap px-3 py-2.5 text-right">
                   {canEdit ? (
                     <button
                       type="button"
                       onClick={() => onQuickAddChild(task.id)}
                       title="新增子任务"
-                      className="inline-flex items-center gap-0.5 rounded-md px-2 py-1 text-[11px] font-medium text-[var(--primary)] opacity-80 transition-opacity hover:bg-[var(--secondary)] hover:opacity-100"
+                      className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium text-[var(--primary)] opacity-80 transition-opacity hover:bg-[var(--secondary)] hover:opacity-100"
                     >
-                      <Plus className="h-3 w-3" />
+                      <Plus className="h-3 w-3 shrink-0" />
                       子项
                     </button>
                   ) : null}
