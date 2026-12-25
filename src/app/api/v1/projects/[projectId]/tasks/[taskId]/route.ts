@@ -87,16 +87,34 @@ export async function PATCH(
     const endDate = parseOptionalDate(parsed.data.endDate);
     const nextType = parsed.data.type ?? existing.type;
 
+    const childCount = await prisma.wbsTask.count({ where: { parentId: taskId } });
+    let nextStatus = parsed.data.status ?? existing.status;
     let nextProgress = parsed.data.progress;
-    if (nextProgress === undefined && parsed.data.status !== undefined) {
-      if (parsed.data.status === "DONE") nextProgress = 100;
-      else if (parsed.data.status === "TODO") nextProgress = 0;
-      else if (parsed.data.status === "IN_PROGRESS" && existing.progress === 0) nextProgress = 25;
-      else if (parsed.data.status === "IN_REVIEW" && existing.progress < 80) nextProgress = 80;
+
+    if (childCount === 0) {
+      if (parsed.data.status !== undefined && parsed.data.progress === undefined) {
+        if (parsed.data.status === "DONE") nextProgress = 100;
+        else if (parsed.data.status === "TODO") nextProgress = 0;
+        else if (parsed.data.status === "IN_PROGRESS" && (existing.progress === 0 || existing.progress === 100)) {
+          nextProgress = 50;
+        } else if (parsed.data.status === "IN_REVIEW" && (existing.progress < 80 || existing.progress === 100)) {
+          nextProgress = 85;
+        }
+      } else if (parsed.data.progress !== undefined && parsed.data.status === undefined) {
+        if (parsed.data.progress === 100) nextStatus = "DONE";
+        else if (parsed.data.progress === 0) nextStatus = "TODO";
+        else if (existing.status === "TODO" || existing.status === "DONE") {
+          nextStatus = "IN_PROGRESS";
+        }
+      } else if (parsed.data.status !== undefined && parsed.data.progress !== undefined) {
+        if (parsed.data.progress === 100) nextStatus = "DONE";
+        else if (parsed.data.progress === 0) nextStatus = "TODO";
+        else if (parsed.data.status === "DONE") nextProgress = 100;
+        else if (parsed.data.status === "TODO") nextProgress = 0;
+      }
     }
 
     // Deliverable gates Milestone completion
-    const nextStatus = parsed.data.status ?? existing.status;
     if (
       nextType === "MILESTONE" &&
       (nextStatus === "DONE" || nextProgress === 100)
@@ -124,6 +142,9 @@ export async function PATCH(
       resolvedEnd = resolvedStart;
     }
 
+    const shouldPersistStatus =
+      parsed.data.status !== undefined || nextStatus !== existing.status;
+
     const result = await prisma.$transaction(async (tx) => {
       await tx.wbsTask.update({
         where: { id: taskId },
@@ -132,7 +153,7 @@ export async function PATCH(
           ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
           ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
           ...(parsed.data.type !== undefined ? { type: parsed.data.type } : {}),
-          ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
+          ...(shouldPersistStatus ? { status: nextStatus } : {}),
           ...(parsed.data.priority !== undefined ? { priority: parsed.data.priority } : {}),
           ...(parsed.data.assigneeId !== undefined ? { assigneeId: parsed.data.assigneeId } : {}),
           ...(startDate !== undefined ? { startDate: resolvedStart } : {}),

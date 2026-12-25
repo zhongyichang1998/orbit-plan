@@ -1,4 +1,5 @@
 import {
+  AllocationStatus,
   BudgetCategory,
   BudgetType,
   DeliverableStatus,
@@ -1404,6 +1405,18 @@ async function main() {
       roleLabel: "数据工程",
       notes: "主数据血缘采集与 CDC 管道（导致超负荷 120%）",
     },
+    {
+      id: "seed-alloc-placeholder-p2",
+      projectId: prj2.id,
+      userId: null,
+      jobRoleId: roleDev.id,
+      status: AllocationStatus.PROPOSED,
+      startDate: addUtcDays(thisMon, 7),
+      endDate: addUtcDays(thisMon, 34),
+      allocatedHoursPerWeek: 24,
+      roleLabel: "前端/可视化占位",
+      notes: "二期驾驶舱看板增补资源申请（待 PMO 锁定具体人选）",
+    },
   ];
 
   for (const a of allocations) {
@@ -1412,6 +1425,8 @@ async function main() {
       update: {
         projectId: a.projectId,
         userId: a.userId,
+        jobRoleId: "jobRoleId" in a ? a.jobRoleId : null,
+        status: "status" in a ? a.status : AllocationStatus.CONFIRMED,
         startDate: a.startDate,
         endDate: a.endDate,
         allocatedHoursPerWeek: a.allocatedHoursPerWeek,
@@ -1782,6 +1797,10 @@ async function main() {
       valueScore: 5,
       urgencyScore: 4,
       riskScore: 3,
+      roleEstimates: [
+        { jobRoleId: roleArch.id, personMonths: 0.5 },
+        { jobRoleId: roleDev.id, personMonths: 2.5 },
+      ],
       reviewNotes: "正在评估大模型私有化推理 GPU 预算与数据脱敏方案。",
     },
     {
@@ -1801,6 +1820,10 @@ async function main() {
       valueScore: 5,
       urgencyScore: 4,
       riskScore: 2,
+      roleEstimates: [
+        { jobRoleId: rolePm.id, personMonths: 0.5 },
+        { jobRoleId: roleDev.id, personMonths: 2.0 },
+      ],
       reviewNotes: "立项委员会全票通过，可随时一键转化为正式项目。",
     },
     {
@@ -1820,6 +1843,9 @@ async function main() {
       valueScore: 3,
       urgencyScore: 3,
       riskScore: 2,
+      roleEstimates: [
+        { jobRoleId: roleDev.id, personMonths: 1.5 },
+      ],
       reviewNotes: null,
     },
     {

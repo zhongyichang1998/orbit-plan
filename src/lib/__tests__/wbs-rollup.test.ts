@@ -149,6 +149,35 @@ describe("computeWbsRollups", () => {
     });
   });
 
+  it("auto-converges parent status from child task statuses and progress", () => {
+    const tasks: RollupInputTask[] = [
+      { id: "p-done", parentId: null, wbsCode: "1", sortOrder: 1, type: "PHASE", status: "IN_PROGRESS", progress: 0, estimatedHours: 0, startDate: null, endDate: null },
+      { id: "p-done-1", parentId: "p-done", wbsCode: "1.1", sortOrder: 1, type: "TASK", status: "DONE", progress: 100, estimatedHours: 8, startDate: null, endDate: null },
+      { id: "p-done-2", parentId: "p-done", wbsCode: "1.2", sortOrder: 2, type: "TASK", status: "DONE", progress: 100, estimatedHours: 8, startDate: null, endDate: null },
+
+      { id: "p-todo", parentId: null, wbsCode: "2", sortOrder: 2, type: "PHASE", status: "IN_PROGRESS", progress: 50, estimatedHours: 0, startDate: null, endDate: null },
+      { id: "p-todo-1", parentId: "p-todo", wbsCode: "2.1", sortOrder: 1, type: "TASK", status: "TODO", progress: 0, estimatedHours: 8, startDate: null, endDate: null },
+
+      { id: "p-rev", parentId: null, wbsCode: "3", sortOrder: 3, type: "PHASE", status: "TODO", progress: 0, estimatedHours: 0, startDate: null, endDate: null },
+      { id: "p-rev-1", parentId: "p-rev", wbsCode: "3.1", sortOrder: 1, type: "TASK", status: "DONE", progress: 100, estimatedHours: 8, startDate: null, endDate: null },
+      { id: "p-rev-2", parentId: "p-rev", wbsCode: "3.2", sortOrder: 2, type: "TASK", status: "IN_REVIEW", progress: 85, estimatedHours: 8, startDate: null, endDate: null },
+
+      { id: "p-ip", parentId: null, wbsCode: "4", sortOrder: 4, type: "PHASE", status: "TODO", progress: 0, estimatedHours: 0, startDate: null, endDate: null },
+      { id: "p-ip-1", parentId: "p-ip", wbsCode: "4.1", sortOrder: 1, type: "TASK", status: "DONE", progress: 100, estimatedHours: 8, startDate: null, endDate: null },
+      { id: "p-ip-2", parentId: "p-ip", wbsCode: "4.2", sortOrder: 2, type: "TASK", status: "TODO", progress: 0, estimatedHours: 8, startDate: null, endDate: null },
+    ];
+
+    const result = computeWbsRollups(tasks);
+    const byId = new Map(result.updates.map((u) => [u.id, u]));
+
+    expect(byId.get("p-done")?.status).toBe("DONE");
+    expect(byId.get("p-done")?.progress).toBe(100);
+    expect(byId.get("p-todo")?.status).toBe("TODO");
+    expect(byId.get("p-todo")?.progress).toBe(0);
+    expect(byId.get("p-rev")?.status).toBe("IN_REVIEW");
+    expect(byId.get("p-ip")?.status).toBe("IN_PROGRESS");
+  });
+
   it("detects direct and indirect parent cycles", () => {
     const hierarchy = [
       { id: "a", parentId: null },

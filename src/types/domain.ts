@@ -261,6 +261,10 @@ export interface StatusReportDTO {
   accomplishments: string | null;
   nextWeekPlan: string | null;
   blockers: string | null;
+  evmHealthSnapshot?: EvmHealth | null;
+  cpiSnapshot?: number | null;
+  spiSnapshot?: number | null;
+  ragOverrideReason?: string | null;
   authorId: string | null;
   author: ProjectOwnerDTO | null;
   createdAt: string;
@@ -476,6 +480,50 @@ export type TimesheetStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
 
 export type TimesheetAction = "SUBMIT" | "RECALL" | "APPROVE" | "REJECT" | "REOPEN";
 
+export type AllocationStatus = "PROPOSED" | "CONFIRMED";
+
+export const ALLOCATION_STATUS_LABELS: Record<AllocationStatus, string> = {
+  PROPOSED: "申请中",
+  CONFIRMED: "已确认",
+};
+
+export const ALLOCATION_STATUS_STYLES: Record<AllocationStatus, string> = {
+  PROPOSED: "bg-amber-50 text-amber-700 border-amber-200",
+  CONFIRMED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+};
+
+export interface DemandRoleEstimateDTO {
+  jobRoleId: string;
+  personMonths: number;
+}
+
+export interface RoleCapacityForecastDTO {
+  jobRoleId: string;
+  jobRoleName: string;
+  headcount: number;
+  weeklySupplyHours: number;
+  horizonWeeks: number;
+  totalSupplyHours: number;
+  confirmedHours: number;
+  proposedHours: number;
+  placeholderHours: number;
+  surplusHours: number;
+  surplusPersonMonths: number;
+}
+
+export interface AllocationConflictDTO {
+  userId: string;
+  hasConflict: boolean;
+  weeks: Array<{
+    weekStart: string;
+    capacityHours: number;
+    existingHours: number;
+    projectedHours: number;
+    utilizationPct: number;
+    conflictingProjects: Array<{ projectId: string; projectCode: string; projectName: string; hours: number }>;
+  }>;
+}
+
 export type UtilizationLevel = "EMPTY" | "UNDER" | "OPTIMAL" | "OVERLOADED";
 
 export interface DepartmentDTO {
@@ -527,14 +575,17 @@ export interface ResourceAllocationDTO {
   id: string;
   workspaceId: string;
   projectId: string;
-  userId: string;
+  userId: string | null;
+  jobRoleId?: string | null;
+  status?: AllocationStatus;
   startDate: string;
   endDate: string;
   allocatedHoursPerWeek: number;
   roleLabel: string | null;
   notes: string | null;
   project?: { id: string; code: string; name: string; status: ProjectStatus };
-  user?: { id: string; name: string; email: string };
+  user?: { id: string; name: string; email: string } | null;
+  jobRole?: { id: string; name: string; hourlyRate: number; currency: string } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -601,6 +652,7 @@ export interface CapacityAllocationBreakdownDTO {
   projectName: string;
   hours: number;
   roleLabel: string | null;
+  status?: AllocationStatus;
 }
 
 export interface CapacityTaskBreakdownDTO {
@@ -789,6 +841,7 @@ export interface DemandRequestDTO {
   reviewerRiskScore?: number | null;
   reviewerWeightedScore?: number | null;
   reviewNotes: string | null;
+  roleEstimates?: DemandRoleEstimateDTO[];
   convertedProjectId: string | null;
   convertedProject?: { id: string; code: string; name: string } | null;
   createdAt: string;
@@ -840,6 +893,8 @@ export interface EvmSnapshotDTO {
   spi: number;
   eac: number;
   vac: number;
+  weekKey?: string | null;
+  isAuto?: boolean;
   notes: string | null;
   createdById: string | null;
   createdBy?: ProjectOwnerDTO | null;
@@ -1121,6 +1176,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   RAID: "RAID 台账",
   REPORT: "健康度周报",
   TIMESHEET: "工时单",
+  RESOURCE: "资源分配",
   DEMAND: "需求立项",
   FINANCE: "财务预算/成本",
   MEMBER: "空间成员",
@@ -1147,6 +1203,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   TIMESHEET_APPROVED: "批准工时",
   TIMESHEET_REJECTED: "驳回工时",
   TIMESHEET_REOPENED: "冲红重开工时",
+  RESOURCE_ALLOCATION_CREATED: "新增资源分配",
+  RESOURCE_ALLOCATION_UPDATED: "调整资源分配",
+  RESOURCE_ALLOCATION_CONFIRMED: "确认锁定资源",
+  RESOURCE_ALLOCATION_DELETED: "移除资源分配",
   DEMAND_UPDATED: "更新/校准需求",
   DEMAND_SUBMITTED: "提交需求",
   DEMAND_REVIEWING: "开始评审",

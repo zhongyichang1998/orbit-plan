@@ -27,6 +27,7 @@ export default async function MyTasksPage() {
     <MyTasksClient
       initialTasks={tasks.map(serializeWbsTask)}
       canEdit={auth.permissions.canEditTask}
+      isPersonal={auth.activeWorkspace.type === "PERSONAL"}
     />
   );
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
+import { loadProjectFinanceBundle } from "@/lib/project-finance";
 import { parseOptionalDate, serializeStatusReport } from "@/lib/serializers";
 import {
   emitGovernanceEvent,
@@ -22,6 +23,7 @@ const createReportSchema = z.object({
   accomplishments: z.string().trim().max(4000).nullable().optional(),
   nextWeekPlan: z.string().trim().max(4000).nullable().optional(),
   blockers: z.string().trim().max(4000).nullable().optional(),
+  ragOverrideReason: z.string().trim().max(1000).nullable().optional(),
   syncProjectRag: z.boolean().optional().default(true),
 });
 
@@ -62,8 +64,9 @@ export async function POST(
   }
 
   const { projectId } = await context.params;
+  const workspaceId = auth.activeWorkspace.id;
   const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
+    where: { id: projectId, workspaceId },
     select: { id: true, code: true, name: true, progress: true, ragStatus: true },
   });
   if (!project) {
@@ -76,6 +79,19 @@ export async function POST(
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "参数校验失败" },
+        { status: 400 }
+      );
+    }
+
+    const financeBundle = await loadProjectFinanceBundle(workspaceId, projectId);
+    const evm = financeBundle?.evm ?? null;
+    const overrideReason = parsed.data.ragOverrideReason?.trim() || null;
+
+    if (evm && evm.health === "CRITICAL" && parsed.data.overallRag === "GREEN" && !overrideReason) {
+      return NextResponse.json(
+        {
+          error: `客观 EVM 绩效为严重偏差（CPI ${evm.cpi.toFixed(2)} / SPI ${evm.spi.toFixed(2)}），将整体健康灯设为 GREEN 必须填写偏差解释（Override Reason）`,
+        },
         { status: 400 }
       );
     }
@@ -97,6 +113,10 @@ export async function POST(
           accomplishments: parsed.data.accomplishments ?? null,
           nextWeekPlan: parsed.data.nextWeekPlan ?? null,
           blockers: parsed.data.blockers ?? null,
+          evmHealthSnapshot: evm?.health ?? null,
+          cpiSnapshot: evm?.cpi ?? null,
+          spiSnapshot: evm?.spi ?? null,
+          ragOverrideReason: overrideReason,
           authorId: auth.user.id,
         },
         include: { author: { select: { id: true, name: true, email: true } } },
@@ -112,21 +132,25 @@ export async function POST(
       return report;
     });
 
-    const pmoIds = await getWorkspaceManagerUserIds(auth.activeWorkspace.id, "PMO");
+    const pmoIds = await getWorkspaceManagerUserIds(workspaceId, "PMO");
     await emitGovernanceEvent({
       audit: {
-        workspaceId: auth.activeWorkspace.id,
+        workspaceId,
         actorId: auth.user.id,
         action: "REPORT_PUBLISHED",
         entityType: "REPORT",
         entityId: created.id,
         entityLabel: `${project.code} · ${created.periodLabel}`,
-        summary: `发布项目「${project.name}」${created.periodLabel} 周报（健康度：${created.overallRag}）`,
+        summary: `发布项目「${project.name}」${created.periodLabel} 周报（健康度：${created.overallRag}${overrideReason ? "，含偏差覆盖说明" : ""}）`,
         metadata: {
           projectId,
           projectCode: project.code,
           overallRag: created.overallRag,
           progressSnapshot: created.progressSnapshot,
+          evmHealthSnapshot: created.evmHealthSnapshot,
+          cpiSnapshot: created.cpiSnapshot,
+          spiSnapshot: created.spiSnapshot,
+          ragOverrideReason: created.ragOverrideReason,
         },
         ...getRequestAuditMeta(req),
       },
@@ -147,6 +171,10 @@ export async function POST(
           periodLabel: created.periodLabel,
           overallRag: created.overallRag,
           progressSnapshot: created.progressSnapshot,
+          evmHealthSnapshot: created.evmHealthSnapshot,
+          cpiSnapshot: created.cpiSnapshot,
+          spiSnapshot: created.spiSnapshot,
+          ragOverrideReason: created.ragOverrideReason,
           summary: created.summary,
         },
       },

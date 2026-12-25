@@ -102,6 +102,11 @@ enum TimesheetStatus {
   REJECTED
 }
 
+enum AllocationStatus {
+  PROPOSED
+  CONFIRMED
+}
+
 enum PortfolioStatus {
   ACTIVE
   ON_HOLD
@@ -446,9 +451,13 @@ model StatusReport {
   progressSnapshot Int       @default(0)
   summary          String
   accomplishments  String?
-  nextWeekPlan     String?
-  blockers         String?
-  authorId         String?
+  nextWeekPlan      String?
+  blockers          String?
+  evmHealthSnapshot String?
+  cpiSnapshot       Float?
+  spiSnapshot       Float?
+  ragOverrideReason String?
+  authorId          String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -508,8 +517,9 @@ model JobRole {
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
-  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace        Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   resourceProfiles ResourceProfile[]
+  allocations      ResourceAllocation[]
 
   @@unique([workspaceId, name])
   @@index([workspaceId])
@@ -539,23 +549,28 @@ model ResourceProfile {
 }
 
 model ResourceAllocation {
-  id                    String   @id @default(cuid())
+  id                    String           @id @default(cuid())
   workspaceId           String
   projectId             String
-  userId                String
+  userId                String?
+  jobRoleId             String?
+  status                AllocationStatus @default(CONFIRMED)
   startDate             DateTime
   endDate               DateTime
-  allocatedHoursPerWeek Float    @default(20)
+  allocatedHoursPerWeek Float            @default(20)
   roleLabel             String?
   notes                 String?
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobRole   JobRole?  @relation(fields: [jobRoleId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, userId])
+  @@index([workspaceId, jobRoleId])
+  @@index([workspaceId, status])
   @@index([projectId])
 }
 
@@ -706,6 +721,7 @@ model DemandRequest {
   reviewerRiskScore      Int?
   reviewerWeightedScore  Float?
   reviewNotes            String?
+  roleEstimates          Json?
   convertedProjectId String?      @unique
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
@@ -775,6 +791,8 @@ model EvmSnapshot {
   spi          Float
   eac          Float
   vac          Float
+  weekKey      String?
+  isAuto       Boolean  @default(false)
   notes        String?
   createdById  String?
   createdAt    DateTime @default(now())
@@ -783,6 +801,7 @@ model EvmSnapshot {
   createdBy User?   @relation("EvmSnapshotCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([projectId, snapshotDate])
+  @@index([projectId, weekKey])
 }
 
 model AuditLog {

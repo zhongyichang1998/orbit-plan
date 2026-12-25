@@ -103,8 +103,8 @@ export function ProjectWorkspace({
   initialRaidItems,
   initialDeliverables,
   initialReports,
-  effortSummary,
-  financeBundle,
+  effortSummary: initialEffortSummary,
+  financeBundle: initialFinanceBundle,
   members,
   initialProjectMembers = [],
   portfolios = [],
@@ -125,6 +125,9 @@ export function ProjectWorkspace({
   const [raidItems, setRaidItems] = React.useState<RaidItemDTO[]>(initialRaidItems);
   const [deliverables, setDeliverables] = React.useState<DeliverableDTO[]>(initialDeliverables);
   const [reports, setReports] = React.useState<StatusReportDTO[]>(initialReports);
+  const [effortSummary, setEffortSummary] = React.useState<TaskEffortSummaryDTO>(initialEffortSummary);
+  const [financeBundle, setFinanceBundle] = React.useState<ProjectFinanceBundle>(initialFinanceBundle);
+  const analyticsDirtyRef = React.useRef(false);
   const [projectMembers, setProjectMembers] = React.useState<ProjectMemberDTO[]>(initialProjectMembers);
   const [editDrawerOpen, setEditDrawerOpen] = React.useState(false);
 
@@ -201,6 +204,29 @@ export function ProjectWorkspace({
     });
   };
 
+  const refreshProjectAnalytics = React.useCallback(async () => {
+    try {
+      const res = await fetch(`/api/v1/projects/${project.id}/finance`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.financeBundle) {
+        setFinanceBundle(data.financeBundle as ProjectFinanceBundle);
+      }
+      if (data.effortSummary) {
+        setEffortSummary(data.effortSummary as TaskEffortSummaryDTO);
+      }
+      analyticsDirtyRef.current = false;
+    } catch {
+      // Keep last known snapshot silently on transient network glitches
+    }
+  }, [project.id]);
+
+  React.useEffect(() => {
+    if ((activeTab === "finance" || activeTab === "reports") && analyticsDirtyRef.current) {
+      void refreshProjectAnalytics();
+    }
+  }, [activeTab, refreshProjectAnalytics]);
+
   const applyServerTaskResult = (data: {
     tasks?: WbsTaskDTO[];
     projectProgress?: number;
@@ -211,6 +237,7 @@ export function ProjectWorkspace({
     if (typeof data.projectProgress === "number") {
       setProject((prev) => ({ ...prev, progress: data.projectProgress! }));
     }
+    analyticsDirtyRef.current = true;
   };
 
   const handleUpdateProject = async (payload: Record<string, unknown>) => {
@@ -226,6 +253,7 @@ export function ProjectWorkspace({
       return;
     }
     setProject(data.project as ProjectDTO);
+    analyticsDirtyRef.current = true;
   };
 
   const handleDeleteProject = async () => {
@@ -347,6 +375,7 @@ export function ProjectWorkspace({
       const nextBaselines = data.baselines as ProjectBaselineDTO[];
       setBaselines(nextBaselines);
       setSelectedBaselineId((data.baseline as ProjectBaselineDTO).id);
+      analyticsDirtyRef.current = true;
       setBaselineModalOpen(false);
       setBaselineName("");
       setBaselineDesc("");
@@ -405,6 +434,50 @@ export function ProjectWorkspace({
       setCreateOpen(false);
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleInlineCreateTask = async (
+    parentId: string | null,
+    title: string,
+    estimatedHours: number
+  ): Promise<boolean> => {
+    const trimmed = title.trim();
+    if (!trimmed) return false;
+    setFeedback(null);
+    const parent = parentId ? tasks.find((t) => t.id === parentId) : null;
+    const defaultStart =
+      parent?.startDate ?? project.startDate ?? `${format(new Date(), "yyyy-MM-dd")}T00:00:00.000Z`;
+    const defaultEnd =
+      parent?.endDate ??
+      project.endDate ??
+      `${format(new Date(Date.now() + 86400000 * 4), "yyyy-MM-dd")}T00:00:00.000Z`;
+
+    try {
+      const res = await fetch(`/api/v1/projects/${project.id}/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          parentId,
+          title: trimmed,
+          type: "TASK",
+          priority: "MEDIUM",
+          assigneeId: null,
+          startDate: defaultStart,
+          endDate: defaultEnd,
+          estimatedHours: Number.isFinite(estimatedHours) && estimatedHours >= 0 ? estimatedHours : 8,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback(data.error ?? "快速创建任务失败");
+        return false;
+      }
+      applyServerTaskResult(data);
+      return true;
+    } catch {
+      setFeedback("网络异常，快速创建任务失败");
+      return false;
     }
   };
 
@@ -626,6 +699,7 @@ export function ProjectWorkspace({
           onToggleCollapse={toggleCollapse}
           onSelectTask={(t) => setSelectedTaskId(t.id)}
           onQuickAddChild={(parentId) => openCreateModal(parentId)}
+          onInlineCreateTask={handleInlineCreateTask}
           onUpdateStatus={handleUpdateStatus}
         />
       ) : activeTab === "kanban" ? (
@@ -702,6 +776,8 @@ export function ProjectWorkspace({
           tasks={tasks}
           raidItems={raidItems}
           reports={reports}
+          evm={financeBundle.evm}
+          baselineComparison={baselineComparison}
           canCreate={canEditProject}
           onReportsChange={(nextReports, syncedRag) => {
             setReports(nextReports);
@@ -883,6 +959,8 @@ export function ProjectWorkspace({
         dependencies={dependencies}
         members={members}
         canEdit={canEditTask}
+        isPersonal={isPersonal}
+        onEffortLogged={() => void refreshProjectAnalytics()}
         onClose={() => setSelectedTaskId(null)}
         onSave={handleUpdateTask}
         onDelete={handleDeleteTask}
@@ -902,6 +980,7 @@ export function ProjectWorkspace({
         isPersonal={isPersonal}
         onUpdated={(updated) => {
           setProject(updated);
+          analyticsDirtyRef.current = true;
           router.refresh();
         }}
         onMembersChange={setProjectMembers}

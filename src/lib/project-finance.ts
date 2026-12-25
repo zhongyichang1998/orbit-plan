@@ -1,7 +1,9 @@
+import { getISOWeek, getISOWeekYear } from "date-fns";
 import { prisma } from "@/lib/db";
 import { computeProjectEvm, computeProjectLaborCosts } from "@/lib/evm";
 import { computePortfolioRollups, evaluateKillCriteria } from "@/lib/ppm";
 import { getEffectiveHourlyRate } from "@/lib/resource-capacity";
+import { formatUtcDateKey, normalizeWeekStart } from "@/lib/timesheet";
 import {
   serializeBudgetLine,
   serializeCostEntry,
@@ -197,9 +199,75 @@ export async function computeBudgetCapWarnings(
   return warnings;
 }
 
+export async function ensureWeeklyEvmSnapshot(
+  workspaceId: string,
+  projectId: string,
+  preloadedBundle?: ProjectFinanceBundle
+): Promise<EvmSnapshotDTO | null> {
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, workspaceId },
+    select: { id: true, status: true },
+  });
+  if (!project || project.status !== "ACTIVE") return null;
+
+  const bundle =
+    preloadedBundle ?? (await loadProjectFinanceBundle(workspaceId, projectId));
+  if (!bundle || bundle.evm.bac <= 0) return null;
+
+  const now = new Date();
+  const monday = normalizeWeekStart(now);
+  const weekKey = formatUtcDateKey(monday);
+  const nextMonday = new Date(monday.getTime() + 7 * 86400000);
+
+  const existing = await prisma.evmSnapshot.findFirst({
+    where: {
+      projectId,
+      OR: [
+        { weekKey },
+        {
+          snapshotDate: {
+            gte: monday,
+            lt: nextMonday,
+          },
+        },
+      ],
+    },
+    select: { id: true },
+  });
+  if (existing) return null;
+
+  const isoYear = getISOWeekYear(monday);
+  const isoWeek = getISOWeek(monday);
+  const label = `${isoYear}-W${String(isoWeek).padStart(2, "0")} 自动周快照`;
+
+  const created = await prisma.evmSnapshot.create({
+    data: {
+      projectId,
+      snapshotDate: now,
+      label,
+      weekKey,
+      isAuto: true,
+      bac: bundle.evm.bac,
+      pv: bundle.evm.pv,
+      ev: bundle.evm.ev,
+      ac: bundle.evm.ac,
+      cpi: bundle.evm.cpi,
+      spi: bundle.evm.spi,
+      eac: bundle.evm.eac,
+      vac: bundle.evm.vac,
+      notes: "系统按周自动固化的 EVM 绩效快照（无需手工操作）",
+      createdById: null,
+    },
+    include: { createdBy: { select: { id: true, name: true, email: true } } },
+  });
+
+  return serializeEvmSnapshot(created);
+}
+
 export async function loadProjectFinanceBundle(
   workspaceId: string,
-  projectId: string
+  projectId: string,
+  opts?: { ensureWeeklySnapshot?: boolean }
 ): Promise<ProjectFinanceBundle | null> {
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId },
@@ -324,12 +392,25 @@ export async function loadProjectFinanceBundle(
     pausedAt: project.pausedAt,
   });
 
-  return {
+  const bundle: ProjectFinanceBundle = {
     budgetLines: budgetLinesRaw.map(serializeBudgetLine),
     costEntries: costEntriesRaw.map(serializeCostEntry),
     evmSnapshots: evmSnapshotsRaw.map(serializeEvmSnapshot),
     evm,
   };
+
+  if (opts?.ensureWeeklySnapshot) {
+    try {
+      const created = await ensureWeeklyEvmSnapshot(workspaceId, projectId, bundle);
+      if (created) {
+        bundle.evmSnapshots = [...bundle.evmSnapshots, created];
+      }
+    } catch (err) {
+      console.error("Auto weekly EVM snapshot error:", err);
+    }
+  }
+
+  return bundle;
 }
 
 export interface WorkspacePpmOverview {

@@ -41,8 +41,10 @@ import {
   TEMPLATE_LABELS,
   type DemandAction,
   type DemandRequestDTO,
+  type DemandRoleEstimateDTO,
   type DemandStatus,
   type ExecutiveSummaryDTO,
+  type JobRoleDTO,
   type MemberDTO,
   type PortfolioDTO,
   type PortfolioStatus,
@@ -51,6 +53,7 @@ import {
   type ProjectFinancialSummaryDTO,
   type ProjectTemplate,
   type RagStatus,
+  type RoleCapacityForecastDTO,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -71,6 +74,8 @@ interface PortfoliosClientProps {
   initialPrograms: ProgramDTO[];
   initialDemands: DemandRequestDTO[];
   projectFinancials: ProjectFinancialSummaryDTO[];
+  jobRoles?: JobRoleDTO[];
+  roleCapacityForecast?: RoleCapacityForecastDTO[];
   members: MemberDTO[];
   currentUserId: string;
   canCreateDemand: boolean;
@@ -316,6 +321,8 @@ export function PortfoliosClient({
   initialPrograms,
   initialDemands,
   projectFinancials,
+  jobRoles = [],
+  roleCapacityForecast = [],
   members,
   currentUserId,
   canCreateDemand,
@@ -330,6 +337,15 @@ export function PortfoliosClient({
   const [collapsedPortfolios, setCollapsedPortfolios] = React.useState<Set<string>>(new Set());
   const [collapsedPrograms, setCollapsedPrograms] = React.useState<Set<string>>(new Set());
   const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const forecastByRoleId = React.useMemo(
+    () => new Map(roleCapacityForecast.map((f) => [f.jobRoleId, f])),
+    [roleCapacityForecast]
+  );
+  const roleById = React.useMemo(
+    () => new Map(jobRoles.map((r) => [r.id, r])),
+    [jobRoles]
+  );
 
   const defaultPmId = React.useMemo(() => {
     const pm = members.find((m) => m.role === "PROJECT_MANAGER");
@@ -347,6 +363,7 @@ export function PortfoliosClient({
   const [dProgramId, setDProgramId] = React.useState("");
   const [dBudget, setDBudget] = React.useState("300000");
   const [dBenefit, setDBenefit] = React.useState("650000");
+  const [dRoleEstimates, setDRoleEstimates] = React.useState<DemandRoleEstimateDTO[]>([]);
   const [dStrategic, setDStrategic] = React.useState(4);
   const [dValue, setDValue] = React.useState(4);
   const [dUrgency, setDUrgency] = React.useState(3);
@@ -483,6 +500,7 @@ export function PortfoliosClient({
     setDProgramId("");
     setDBudget("300000");
     setDBenefit("650000");
+    setDRoleEstimates([]);
     setDStrategic(4);
     setDValue(4);
     setDUrgency(3);
@@ -500,6 +518,7 @@ export function PortfoliosClient({
     setDProgramId(dm.programId ?? "");
     setDBudget(String(dm.estimatedBudget));
     setDBenefit(String(dm.expectedBenefit));
+    setDRoleEstimates(Array.isArray(dm.roleEstimates) ? dm.roleEstimates.map((r) => ({ ...r })) : []);
     setDStrategic(dm.strategicScore);
     setDValue(dm.valueScore);
     setDUrgency(dm.urgencyScore);
@@ -520,6 +539,9 @@ export function PortfoliosClient({
     setSavingDemand(true);
     setFeedback(null);
     try {
+      const cleanedEstimates = dRoleEstimates.filter(
+        (r) => r.jobRoleId && Number.isFinite(r.personMonths) && r.personMonths > 0
+      );
       const payload = {
         mode: "EDIT" as const,
         title: dTitle,
@@ -530,6 +552,7 @@ export function PortfoliosClient({
         programId: dProgramId || null,
         estimatedBudget: Number(dBudget),
         expectedBenefit: Number(dBenefit),
+        roleEstimates: cleanedEstimates,
         strategicScore: dStrategic,
         valueScore: dValue,
         urgencyScore: dUrgency,
@@ -1367,6 +1390,35 @@ export function PortfoliosClient({
                               {dm.portfolio?.name ?? "未指定组合"}
                               {dm.program ? ` / ${dm.program.name}` : ""} · 发起：{dm.requester?.name ?? "—"}
                             </div>
+                            {dm.roleEstimates && dm.roleEstimates.length > 0 ? (
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {dm.roleEstimates.map((est) => {
+                                  const role = roleById.get(est.jobRoleId);
+                                  const fc = forecastByRoleId.get(est.jobRoleId);
+                                  const isShort = fc ? est.personMonths > fc.surplusPersonMonths : false;
+                                  return (
+                                    <span
+                                      key={est.jobRoleId}
+                                      title={
+                                        fc
+                                          ? `未来12周可用余量 ${fc.surplusPersonMonths} 人月（供给 ${fc.totalSupplyHours}h）`
+                                          : undefined
+                                      }
+                                      className={cn(
+                                        "rounded border px-1.5 py-0.2 text-[10px] tabular-nums",
+                                        isShort
+                                          ? "border-rose-200 bg-rose-50 font-medium text-rose-700"
+                                          : "border-slate-200 bg-slate-50 text-slate-600"
+                                      )}
+                                    >
+                                      {role?.name ?? "岗位"} {est.personMonths}人月
+                                      {fc ? ` / 余${fc.surplusPersonMonths}` : ""}
+                                      {isShort ? " 缺口" : ""}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            ) : null}
                             {dm.reviewNotes ? (
                               <div className="mt-1 rounded bg-slate-50 px-2 py-1 text-[11px] text-slate-600">
                                 评审意见：{dm.reviewNotes}
@@ -1749,6 +1801,105 @@ export function PortfoliosClient({
               ))}
             </div>
           </div>
+          {jobRoles.length > 0 ? (
+            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-slate-50/50 p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--foreground)]">关键岗位预估人月（可选，160h = 1 人月）</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => {
+                    const unused = jobRoles.find(
+                      (r) => !dRoleEstimates.some((est) => est.jobRoleId === r.id)
+                    );
+                    setDRoleEstimates((prev) => [
+                      ...prev,
+                      { jobRoleId: (unused ?? jobRoles[0]).id, personMonths: 1 },
+                    ]);
+                  }}
+                >
+                  <Plus className="h-3 w-3" />
+                  添加岗位
+                </Button>
+              </div>
+              {dRoleEstimates.length === 0 ? (
+                <p className="text-[11px] text-[var(--muted-foreground)]">
+                  暂未填写岗位投入预估；补充后评审视图将自动并排对比未来 12 周容量余量
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {dRoleEstimates.map((est, idx) => {
+                    const fc = forecastByRoleId.get(est.jobRoleId);
+                    const isShort = fc ? est.personMonths > fc.surplusPersonMonths : false;
+                    return (
+                      <div key={idx} className="flex flex-wrap items-center gap-2 text-xs">
+                        <Select
+                          value={est.jobRoleId}
+                          onChange={(e) =>
+                            setDRoleEstimates((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, jobRoleId: e.target.value } : row
+                              )
+                            )
+                          }
+                          className="h-8 min-w-[140px] flex-1 text-xs"
+                        >
+                          {jobRoles.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </Select>
+                        <Input
+                          type="number"
+                          min={0.1}
+                          step={0.1}
+                          value={est.personMonths}
+                          onChange={(e) =>
+                            setDRoleEstimates((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? { ...row, personMonths: Number(e.target.value) }
+                                  : row
+                              )
+                            )
+                          }
+                          className="h-8 w-24 text-xs tabular-nums"
+                        />
+                        <span className="text-[11px] text-[var(--muted-foreground)]">人月</span>
+                        {fc ? (
+                          <span
+                            className={cn(
+                              "rounded px-1.5 py-0.5 text-[10px] tabular-nums",
+                              isShort
+                                ? "bg-rose-50 font-medium text-rose-700"
+                                : "bg-emerald-50 text-emerald-700"
+                            )}
+                          >
+                            12周余 {fc.surplusPersonMonths}
+                            {isShort ? " (缺口)" : ""}
+                          </span>
+                        ) : null}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50"
+                          onClick={() =>
+                            setDRoleEstimates((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <label className="text-xs font-medium">商业论证 / 需求说明</label>
             <Textarea value={dBusinessCase} onChange={(e) => setDBusinessCase(e.target.value)} placeholder="简述背景、收益测算与关键里程碑目标" />
@@ -1795,6 +1946,57 @@ export function PortfoliosClient({
                 （加权分 {computeDemandWeightedScore(calibratingDemand)}）
               </div>
             </div>
+            {calibratingDemand.roleEstimates && calibratingDemand.roleEstimates.length > 0 ? (
+              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <div className="mb-2 text-xs font-semibold text-[var(--foreground)]">
+                  关键岗位预估需求 vs 未来 12 周容量余量（160h = 1 人月）
+                </div>
+                <div className="space-y-1.5">
+                  {calibratingDemand.roleEstimates.map((est) => {
+                    const role = roleById.get(est.jobRoleId);
+                    const fc = forecastByRoleId.get(est.jobRoleId);
+                    const diff = fc ? Math.round((fc.surplusPersonMonths - est.personMonths) * 10) / 10 : null;
+                    const isShort = diff !== null && diff < 0;
+                    return (
+                      <div
+                        key={est.jobRoleId}
+                        className={cn(
+                          "flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs tabular-nums",
+                          isShort
+                            ? "border-rose-200 bg-rose-50/70 text-rose-800"
+                            : "border-emerald-200/70 bg-emerald-50/40 text-slate-700"
+                        )}
+                      >
+                        <span className="font-medium">
+                          {role?.name ?? "岗位"}
+                          {fc ? `（${fc.headcount} 人）` : ""}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span>需求 {est.personMonths} 人月</span>
+                          {fc ? (
+                            <>
+                              <span className="text-[var(--muted-foreground)]">
+                                12周余量 {fc.surplusPersonMonths} 人月（已锁 {fc.confirmedHours}h · 申请 {fc.proposedHours}h · 占位 {fc.placeholderHours}h）
+                              </span>
+                              <span
+                                className={cn(
+                                  "rounded px-1.5 py-0.2 font-semibold",
+                                  isShort
+                                    ? "bg-rose-100 text-rose-700"
+                                    : "bg-emerald-100 text-emerald-800"
+                                )}
+                              >
+                                {isShort ? `缺口 ${Math.abs(diff!)} 人月` : `盈余 +${diff} 人月`}
+                              </span>
+                            </>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
             <div className="rounded-lg border border-[var(--primary)]/25 bg-[var(--secondary)]/30 p-3">
               <div className="mb-2 flex items-center justify-between text-xs">
                 <span className="font-semibold text-[var(--foreground)]">PMO 评审校准评分</span>

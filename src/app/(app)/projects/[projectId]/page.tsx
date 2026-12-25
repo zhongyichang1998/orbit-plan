@@ -121,7 +121,7 @@ export default async function ProjectDetailPage({
         },
       },
     }),
-    loadProjectFinanceBundle(workspaceId, projectId),
+    loadProjectFinanceBundle(workspaceId, projectId, { ensureWeeklySnapshot: true }),
   ]);
 
   const sortedTasks = [...project.tasks]

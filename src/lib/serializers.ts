@@ -1,4 +1,5 @@
 import type {
+  AllocationStatus,
   AuditLogDTO,
   BaselineSnapshotDTO,
   BudgetCategory,
@@ -8,9 +9,11 @@ import type {
   DeliverableDTO,
   DeliverableStatus,
   DemandRequestDTO,
+  DemandRoleEstimateDTO,
   DemandStatus,
   DepartmentDTO,
   DependencyType,
+  EvmHealth,
   EvmSnapshotDTO,
   ImpactLevel,
   JobRoleDTO,
@@ -324,6 +327,10 @@ export function serializeStatusReport(report: {
   accomplishments: string | null;
   nextWeekPlan: string | null;
   blockers: string | null;
+  evmHealthSnapshot?: string | null;
+  cpiSnapshot?: number | null;
+  spiSnapshot?: number | null;
+  ragOverrideReason?: string | null;
   authorId: string | null;
   author?: { id: string; name: string; email: string } | null;
   createdAt: Date;
@@ -343,6 +350,10 @@ export function serializeStatusReport(report: {
     accomplishments: report.accomplishments,
     nextWeekPlan: report.nextWeekPlan,
     blockers: report.blockers,
+    evmHealthSnapshot: (report.evmHealthSnapshot as EvmHealth | null) ?? null,
+    cpiSnapshot: report.cpiSnapshot ?? null,
+    spiSnapshot: report.spiSnapshot ?? null,
+    ragOverrideReason: report.ragOverrideReason ?? null,
     authorId: report.authorId,
     author: report.author ?? null,
     createdAt: report.createdAt.toISOString(),
@@ -475,14 +486,17 @@ export function serializeAllocation(a: {
   id: string;
   workspaceId: string;
   projectId: string;
-  userId: string;
+  userId: string | null;
+  jobRoleId?: string | null;
+  status?: string;
   startDate: Date;
   endDate: Date;
   allocatedHoursPerWeek: number;
   roleLabel: string | null;
   notes: string | null;
   project?: { id: string; code: string; name: string; status: string };
-  user?: { id: string; name: string; email: string };
+  user?: { id: string; name: string; email: string } | null;
+  jobRole?: { id: string; name: string; hourlyRate: number; currency: string } | null;
   createdAt: Date;
   updatedAt: Date;
 }): ResourceAllocationDTO {
@@ -491,6 +505,8 @@ export function serializeAllocation(a: {
     workspaceId: a.workspaceId,
     projectId: a.projectId,
     userId: a.userId,
+    jobRoleId: a.jobRoleId ?? null,
+    status: (a.status as AllocationStatus) ?? "CONFIRMED",
     startDate: a.startDate.toISOString(),
     endDate: a.endDate.toISOString(),
     allocatedHoursPerWeek: a.allocatedHoursPerWeek,
@@ -504,7 +520,8 @@ export function serializeAllocation(a: {
           status: a.project.status as ProjectStatus,
         }
       : undefined,
-    user: a.user,
+    user: a.user ?? null,
+    jobRole: a.jobRole ?? null,
     createdAt: a.createdAt.toISOString(),
     updatedAt: a.updatedAt.toISOString(),
   };
@@ -709,11 +726,29 @@ export function serializeDemandRequest(d: {
   reviewerRiskScore?: number | null;
   reviewerWeightedScore?: number | null;
   reviewNotes: string | null;
+  roleEstimates?: unknown;
   convertedProjectId: string | null;
   convertedProject?: { id: string; code: string; name: string } | null;
   createdAt: Date;
   updatedAt: Date;
 }): DemandRequestDTO {
+  const parsedRoleEstimates: DemandRoleEstimateDTO[] = Array.isArray(d.roleEstimates)
+    ? d.roleEstimates
+        .filter(
+          (item): item is { jobRoleId: string; personMonths: number } =>
+            Boolean(item) &&
+            typeof item === "object" &&
+            typeof (item as { jobRoleId?: unknown }).jobRoleId === "string" &&
+            typeof (item as { personMonths?: unknown }).personMonths === "number" &&
+            Number.isFinite((item as { personMonths: number }).personMonths) &&
+            (item as { personMonths: number }).personMonths > 0
+        )
+        .map((item) => ({
+          jobRoleId: item.jobRoleId,
+          personMonths: Math.round(item.personMonths * 100) / 100,
+        }))
+    : [];
+
   return {
     id: d.id,
     workspaceId: d.workspaceId,
@@ -744,6 +779,7 @@ export function serializeDemandRequest(d: {
     reviewerRiskScore: d.reviewerRiskScore ?? null,
     reviewerWeightedScore: d.reviewerWeightedScore ?? null,
     reviewNotes: d.reviewNotes,
+    roleEstimates: parsedRoleEstimates,
     convertedProjectId: d.convertedProjectId,
     convertedProject: d.convertedProject ?? null,
     createdAt: d.createdAt.toISOString(),
@@ -828,6 +864,8 @@ export function serializeEvmSnapshot(s: {
   spi: number;
   eac: number;
   vac: number;
+  weekKey?: string | null;
+  isAuto?: boolean;
   notes: string | null;
   createdById: string | null;
   createdBy?: { id: string; name: string; email: string } | null;
@@ -846,6 +884,8 @@ export function serializeEvmSnapshot(s: {
     spi: s.spi,
     eac: s.eac,
     vac: s.vac,
+    weekKey: s.weekKey ?? null,
+    isAuto: s.isAuto ?? false,
     notes: s.notes,
     createdById: s.createdById,
     createdBy: s.createdBy ?? null,

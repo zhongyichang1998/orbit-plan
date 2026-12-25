@@ -3,6 +3,8 @@ import {
   buildWeekBuckets,
   classifyUtilization,
   computeCapacityHeatmap,
+  computeRoleCapacityForecast,
+  detectAllocationConflicts,
   getEffectiveHourlyRate,
 } from "@/lib/resource-capacity";
 import type { ResourceAllocationDTO, ResourceProfileDTO } from "@/types/domain";
@@ -244,5 +246,134 @@ describe("resource-capacity", () => {
     expect(result.summary.avgUtilizationPct).toBe(75);
     expect(result.summary.overloadedCellCount).toBe(1);
     expect(result.summary.overloadedResourceCount).toBe(1);
+  });
+
+  it("excludes generic role placeholders from user heatmap rows while counting them in role capacity forecast", () => {
+    const resources = [
+      makeProfile({ userId: "u-1", jobRoleId: "role-dev", weeklyCapacityHours: 40 }),
+      makeProfile({
+        userId: "u-2",
+        jobRoleId: "role-dev",
+        weeklyCapacityHours: 40,
+        user: { id: "u-2", name: "林策", email: "dev2@test.local", avatarUrl: null },
+      }),
+    ];
+    const buckets = buildWeekBuckets("2026-12-21", 2);
+    const allocations: ResourceAllocationDTO[] = [
+      makeAllocation({
+        id: "a-confirmed",
+        userId: "u-1",
+        jobRoleId: "role-dev",
+        status: "CONFIRMED",
+        allocatedHoursPerWeek: 20,
+        startDate: "2026-12-21T00:00:00.000Z",
+        endDate: "2027-01-17T00:00:00.000Z", // 4 weeks -> 80h
+      }),
+      makeAllocation({
+        id: "a-proposed",
+        userId: "u-2",
+        jobRoleId: "role-dev",
+        status: "PROPOSED",
+        allocatedHoursPerWeek: 10,
+        startDate: "2026-12-21T00:00:00.000Z",
+        endDate: "2027-01-17T00:00:00.000Z", // 4 weeks -> 40h
+      }),
+      makeAllocation({
+        id: "a-placeholder",
+        userId: null,
+        jobRoleId: "role-dev",
+        status: "PROPOSED",
+        allocatedHoursPerWeek: 40,
+        startDate: "2026-12-21T00:00:00.000Z",
+        endDate: "2027-01-17T00:00:00.000Z", // 4 weeks -> 160h
+      }),
+      // Inactive project ignored
+      makeAllocation({
+        id: "a-cancelled",
+        userId: null,
+        jobRoleId: "role-dev",
+        status: "PROPOSED",
+        allocatedHoursPerWeek: 40,
+        project: { id: "prj-c", code: "CANC", name: "已终止", status: "CANCELLED" },
+        startDate: "2026-12-21T00:00:00.000Z",
+        endDate: "2027-01-17T00:00:00.000Z",
+      }),
+    ];
+
+    // Heatmap excludes placeholder (only u-1 confirmed 20h + u-2 proposed 10h)
+    const heatmap = computeCapacityHeatmap(resources, allocations, buckets);
+    expect(heatmap.rows.find((r) => r.userId === "u-1")?.cells[0].allocatedHours).toBe(20);
+    expect(heatmap.rows.find((r) => r.userId === "u-1")?.cells[0].items[0].status).toBe("CONFIRMED");
+    expect(heatmap.rows.find((r) => r.userId === "u-2")?.cells[0].allocatedHours).toBe(10);
+    expect(heatmap.rows.find((r) => r.userId === "u-2")?.cells[0].items[0].status).toBe("PROPOSED");
+
+    // 12-week forecast: 2 * 40 * 12 = 960h supply; 960 - 80 - 40 - 160 = 680h surplus -> 4.3 PM
+    const forecast = computeRoleCapacityForecast(
+      resources,
+      allocations,
+      [{ id: "role-dev", name: "研发工程师" }],
+      "2026-12-21",
+      12
+    );
+    expect(forecast).toHaveLength(1);
+    expect(forecast[0].headcount).toBe(2);
+    expect(forecast[0].totalSupplyHours).toBe(960);
+    expect(forecast[0].confirmedHours).toBe(80);
+    expect(forecast[0].proposedHours).toBe(40);
+    expect(forecast[0].placeholderHours).toBe(160);
+    expect(forecast[0].surplusHours).toBe(680);
+    expect(forecast[0].surplusPersonMonths).toBe(4.3);
+  });
+
+  it("detects >100% overload conflicts with contributing projects and honors excludeAllocationId", () => {
+    const profile = makeProfile({ userId: "u-1", weeklyCapacityHours: 40 });
+    const existing: ResourceAllocationDTO[] = [
+      makeAllocation({
+        id: "a-1",
+        projectId: "prj-1",
+        userId: "u-1",
+        allocatedHoursPerWeek: 24,
+        startDate: "2026-12-21T00:00:00.000Z",
+        endDate: "2027-01-01T00:00:00.000Z",
+        project: { id: "prj-1", code: "PRJ-1", name: "核心平台", status: "ACTIVE" },
+      }),
+      makeAllocation({
+        id: "a-hold",
+        projectId: "prj-hold",
+        userId: "u-1",
+        allocatedHoursPerWeek: 40,
+        startDate: "2026-12-21T00:00:00.000Z",
+        endDate: "2027-01-01T00:00:00.000Z",
+        project: { id: "prj-hold", code: "HOLD", name: "暂停项目", status: "ON_HOLD" },
+      }),
+    ];
+
+    const conflict = detectAllocationConflicts(profile, existing, {
+      projectId: "prj-2",
+      projectCode: "PRJ-2",
+      projectName: "智能风控",
+      startDate: "2026-12-21T00:00:00.000Z",
+      endDate: "2026-12-25T00:00:00.000Z",
+      allocatedHoursPerWeek: 20,
+    });
+    expect(conflict.hasConflict).toBe(true);
+    expect(conflict.weeks).toHaveLength(1);
+    expect(conflict.weeks[0].existingHours).toBe(24);
+    expect(conflict.weeks[0].projectedHours).toBe(44);
+    expect(conflict.weeks[0].utilizationPct).toBe(110);
+    expect(conflict.weeks[0].conflictingProjects.map((p) => p.projectCode)).toEqual(["PRJ-1", "PRJ-2"]);
+
+    // Excluding a-1 avoids conflict
+    const noConflict = detectAllocationConflicts(profile, existing, {
+      projectId: "prj-1",
+      projectCode: "PRJ-1",
+      projectName: "核心平台",
+      startDate: "2026-12-21T00:00:00.000Z",
+      endDate: "2026-12-25T00:00:00.000Z",
+      allocatedHoursPerWeek: 36,
+      excludeAllocationId: "a-1",
+    });
+    expect(noConflict.hasConflict).toBe(false);
+    expect(noConflict.weeks).toHaveLength(0);
   });
 });

@@ -65,6 +65,7 @@ export default async function ResourcesPage() {
       include: {
         project: { select: { id: true, code: true, name: true, status: true } },
         user: { select: { id: true, name: true, email: true } },
+        jobRole: { select: { id: true, name: true, hourlyRate: true, currency: true } },
       },
       orderBy: [{ startDate: "asc" }, { createdAt: "asc" }],
     }),

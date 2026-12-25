@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { buildWbsCode, calculateWeightedProgress } from "@/lib/wbs";
-import type { TaskType } from "@/types/domain";
+import type { TaskStatus, TaskType } from "@/types/domain";
 
 export interface RollupInputTask {
   id: string;
@@ -8,6 +8,7 @@ export interface RollupInputTask {
   wbsCode: string;
   sortOrder: number;
   type: TaskType;
+  status?: TaskStatus;
   progress: number;
   estimatedHours: number | null;
   startDate: Date | null;
@@ -19,6 +20,7 @@ export interface ComputedTaskRollup {
   id: string;
   wbsCode: string;
   sortOrder: number;
+  status: TaskStatus;
   progress: number;
   estimatedHours: number | null;
   startDate: Date | null;
@@ -55,9 +57,21 @@ function clampProgress(value: number): number {
   return Math.min(100, Math.max(0, Math.round(value)));
 }
 
+function deriveParentStatus(children: ComputedTaskRollup[], progress: number): TaskStatus {
+  if (children.every((c) => c.status === "DONE")) return "DONE";
+  if (children.every((c) => c.status === "TODO") && progress === 0) return "TODO";
+  if (
+    children.some((c) => c.status === "IN_REVIEW") &&
+    children.every((c) => c.status === "IN_REVIEW" || c.status === "DONE")
+  ) {
+    return "IN_REVIEW";
+  }
+  return "IN_PROGRESS";
+}
+
 /**
  * Compute deterministic WBS codes, sibling sort orders, recursively summed estimatedHours,
- * subtree-weighted progress, parent date envelopes, and project-level envelope & progress.
+ * subtree-weighted progress, parent status convergence, parent date envelopes, and project-level envelope & progress.
  */
 export function computeWbsRollups(tasks: RollupInputTask[]): RollupResult {
   if (tasks.length === 0) {
@@ -108,6 +122,7 @@ export function computeWbsRollups(tasks: RollupInputTask[]): RollupResult {
     const children = childrenMap.get(node.id) ?? [];
     const childRollups = children.map((child, idx) => visit(child, wbsCode, idx + 1));
 
+    let status: TaskStatus = node.status ?? (clampProgress(node.progress) === 100 ? "DONE" : clampProgress(node.progress) === 0 ? "TODO" : "IN_PROGRESS");
     let progress = clampProgress(node.progress);
     let estimatedHours =
       typeof node.estimatedHours === "number" && Number.isFinite(node.estimatedHours)
@@ -128,6 +143,11 @@ export function computeWbsRollups(tasks: RollupInputTask[]): RollupResult {
         }))
       );
 
+      status = deriveParentStatus(childRollups, progress);
+      if (status === "DONE") {
+        progress = 100;
+      }
+
       const starts = childRollups
         .map((c) => c.startDate)
         .filter((d): d is Date => d instanceof Date);
@@ -146,6 +166,7 @@ export function computeWbsRollups(tasks: RollupInputTask[]): RollupResult {
     const changed =
       node.wbsCode !== wbsCode ||
       node.sortOrder !== sortOrder ||
+      (node.status !== undefined && node.status !== status) ||
       node.progress !== progress ||
       !sameHours(node.estimatedHours, estimatedHours) ||
       !sameDate(node.startDate, startDate) ||
@@ -155,6 +176,7 @@ export function computeWbsRollups(tasks: RollupInputTask[]): RollupResult {
       id: node.id,
       wbsCode,
       sortOrder,
+      status,
       progress,
       estimatedHours,
       startDate,
@@ -192,8 +214,8 @@ export function computeWbsRollups(tasks: RollupInputTask[]): RollupResult {
 }
 
 /**
- * Recompute and persist WBS rollups (including recursive estimatedHours), Project.progress,
- * and (when autoScheduleDates is enabled) Project.startDate / endDate inside a transaction.
+ * Recompute and persist WBS rollups (including recursive estimatedHours and parent status convergence),
+ * Project.progress, and (when autoScheduleDates is enabled) Project.startDate / endDate inside a transaction.
  */
 export async function recalculateProjectRollups(
   tx: Prisma.TransactionClient,
@@ -212,6 +234,7 @@ export async function recalculateProjectRollups(
         wbsCode: true,
         sortOrder: true,
         type: true,
+        status: true,
         progress: true,
         estimatedHours: true,
         startDate: true,
@@ -230,6 +253,7 @@ export async function recalculateProjectRollups(
       data: {
         wbsCode: update.wbsCode,
         sortOrder: update.sortOrder,
+        status: update.status,
         progress: update.progress,
         estimatedHours: update.estimatedHours,
         startDate: update.startDate,

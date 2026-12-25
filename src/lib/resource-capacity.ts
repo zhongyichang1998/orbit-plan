@@ -1,18 +1,22 @@
 import type {
+  AllocationConflictDTO,
   CapacityActualBreakdownDTO,
   CapacityCellDTO,
   CapacityHeatmapResultDTO,
   CapacityTaskBreakdownDTO,
   CapacityWeekBucketDTO,
+  JobRoleDTO,
   ProjectStatus,
   ResourceAllocationDTO,
   ResourceHeatmapRowDTO,
   ResourceProfileDTO,
+  RoleCapacityForecastDTO,
   TimesheetStatus,
   UtilizationLevel,
 } from "@/types/domain";
 import { formatUtcDateKey, normalizeWeekStart } from "@/lib/timesheet";
 
+export const HOURS_PER_PERSON_MONTH = 160;
 const MS_PER_DAY = 86400000;
 const INACTIVE_PROJECT_STATUSES = new Set<ProjectStatus>([
   "ON_HOLD",
@@ -134,7 +138,8 @@ export interface CapacityOverlays {
 
 /**
  * Compute weekly capacity utilization heatmap across resources and active allocations.
- * Automatically ignores allocations belonging to ON_HOLD / COMPLETED / ARCHIVED / CANCELLED projects.
+ * Automatically ignores generic role placeholders (userId = null) and allocations
+ * belonging to ON_HOLD / COMPLETED / ARCHIVED / CANCELLED projects.
  * Optionally overlays WBS leaf task demand and non-rejected actual timesheet hours.
  */
 export function computeCapacityHeatmap(
@@ -150,6 +155,7 @@ export function computeCapacityHeatmap(
 
   const allocsByUser = new Map<string, ResourceAllocationDTO[]>();
   for (const alloc of allocations) {
+    if (!alloc.userId) continue;
     if (alloc.project?.status && INACTIVE_PROJECT_STATUSES.has(alloc.project.status)) {
       continue;
     }
@@ -233,6 +239,7 @@ export function computeCapacityHeatmap(
           projectName: alloc.project?.name ?? "项目",
           hours,
           roleLabel: alloc.roleLabel,
+          status: alloc.status ?? "CONFIRMED",
         });
       }
 
@@ -327,5 +334,189 @@ export function computeCapacityHeatmap(
       overloadedCellCount,
       overloadedResourceCount: overloadedUsers.size,
     },
+  };
+}
+
+/**
+ * Forecast per-role supply, confirmed/proposed/placeholder demand, and net surplus
+ * (in hours and person-months, 160h = 1 PM) across a forward window (default 12 weeks).
+ */
+export function computeRoleCapacityForecast(
+  resources: ResourceProfileDTO[],
+  allocations: ResourceAllocationDTO[],
+  jobRoles: Pick<JobRoleDTO, "id" | "name">[],
+  anchorDate: Date | string = new Date(),
+  numWeeks = 12
+): RoleCapacityForecastDTO[] {
+  const weeks = buildWeekBuckets(anchorDate, numWeeks);
+  const weekStarts = weeks.map((w) => toUtcDay(w.weekStart));
+  const userRoleMap = new Map<string, string | null>();
+  for (const r of resources) {
+    userRoleMap.set(r.userId, r.jobRoleId);
+  }
+
+  return jobRoles.map((role) => {
+    const matchingProfiles = resources.filter((r) => r.active && r.jobRoleId === role.id);
+    const weeklySupplyHours = round1(
+      matchingProfiles.reduce((sum, r) => sum + Math.max(0, r.weeklyCapacityHours), 0)
+    );
+    const totalSupplyHours = round1(weeklySupplyHours * numWeeks);
+
+    let confirmedHours = 0;
+    let proposedHours = 0;
+    let placeholderHours = 0;
+
+    for (const alloc of allocations) {
+      if (alloc.project?.status && INACTIVE_PROJECT_STATUSES.has(alloc.project.status)) {
+        continue;
+      }
+      const effectiveRoleId =
+        alloc.jobRoleId ?? (alloc.userId ? userRoleMap.get(alloc.userId) ?? null : null);
+      if (effectiveRoleId !== role.id) continue;
+
+      const aStart = toUtcDay(alloc.startDate);
+      const aEnd = toUtcDay(alloc.endDate);
+      let allocWindowHours = 0;
+      for (const weekStartDate of weekStarts) {
+        const overlapDays = countOverlappingWorkdays(aStart, aEnd, weekStartDate);
+        if (overlapDays <= 0) continue;
+        allocWindowHours += alloc.allocatedHoursPerWeek * (overlapDays / 5);
+      }
+      if (allocWindowHours <= 0) continue;
+
+      if (!alloc.userId) {
+        placeholderHours += allocWindowHours;
+      } else if (alloc.status === "PROPOSED") {
+        proposedHours += allocWindowHours;
+      } else {
+        confirmedHours += allocWindowHours;
+      }
+    }
+
+    const cHours = round1(confirmedHours);
+    const pHours = round1(proposedHours);
+    const phHours = round1(placeholderHours);
+    const surplusHours = round1(totalSupplyHours - cHours - pHours - phHours);
+
+    return {
+      jobRoleId: role.id,
+      jobRoleName: role.name,
+      headcount: matchingProfiles.length,
+      weeklySupplyHours,
+      horizonWeeks: numWeeks,
+      totalSupplyHours,
+      confirmedHours: cHours,
+      proposedHours: pHours,
+      placeholderHours: phHours,
+      surplusHours,
+      surplusPersonMonths: round1(surplusHours / HOURS_PER_PERSON_MONTH),
+    };
+  });
+}
+
+export interface AllocationConflictCandidate {
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  startDate: Date | string;
+  endDate: Date | string;
+  allocatedHoursPerWeek: number;
+  excludeAllocationId?: string;
+}
+
+/**
+ * Detect weeks where adding/updating an allocation causes a member's active load
+ * to exceed 100% of weeklyCapacityHours, listing all contributing projects per week.
+ */
+export function detectAllocationConflicts(
+  profile: Pick<ResourceProfileDTO, "userId" | "weeklyCapacityHours">,
+  existingAllocations: ResourceAllocationDTO[],
+  candidate: AllocationConflictCandidate
+): AllocationConflictDTO {
+  const cStart = toUtcDay(candidate.startDate);
+  const cEnd = toUtcDay(candidate.endDate);
+  const capacityHours = Math.max(0, profile.weeklyCapacityHours);
+
+  if (cEnd.getTime() < cStart.getTime() || candidate.allocatedHoursPerWeek <= 0) {
+    return { userId: profile.userId, hasConflict: false, weeks: [] };
+  }
+
+  const firstMonday = normalizeWeekStart(cStart);
+  const lastMonday = normalizeWeekStart(cEnd);
+  const relevantAllocs = existingAllocations.filter(
+    (a) =>
+      a.userId === profile.userId &&
+      a.id !== candidate.excludeAllocationId &&
+      !(a.project?.status && INACTIVE_PROJECT_STATUSES.has(a.project.status))
+  );
+
+  const conflictWeeks: AllocationConflictDTO["weeks"] = [];
+  const cursor = new Date(firstMonday.getTime());
+
+  while (cursor.getTime() <= lastMonday.getTime()) {
+    const candidateOverlap = countOverlappingWorkdays(cStart, cEnd, cursor);
+    if (candidateOverlap > 0) {
+      const candidateHours = round1(candidate.allocatedHoursPerWeek * (candidateOverlap / 5));
+      let existingHours = 0;
+      const byProject = new Map<
+        string,
+        { projectId: string; projectCode: string; projectName: string; hours: number }
+      >();
+
+      for (const alloc of relevantAllocs) {
+        const aStart = toUtcDay(alloc.startDate);
+        const aEnd = toUtcDay(alloc.endDate);
+        const overlap = countOverlappingWorkdays(aStart, aEnd, cursor);
+        if (overlap <= 0) continue;
+        const hrs = round1(alloc.allocatedHoursPerWeek * (overlap / 5));
+        if (hrs <= 0) continue;
+        existingHours = round1(existingHours + hrs);
+        const prev = byProject.get(alloc.projectId);
+        if (prev) {
+          prev.hours = round1(prev.hours + hrs);
+        } else {
+          byProject.set(alloc.projectId, {
+            projectId: alloc.projectId,
+            projectCode: alloc.project?.code ?? "PRJ",
+            projectName: alloc.project?.name ?? "项目",
+            hours: hrs,
+          });
+        }
+      }
+
+      const projectedHours = round1(existingHours + candidateHours);
+      const utilizationPct =
+        capacityHours > 0 ? Math.round((projectedHours / capacityHours) * 100) : projectedHours > 0 ? 999 : 0;
+
+      if (projectedHours > capacityHours) {
+        const candPrev = byProject.get(candidate.projectId);
+        if (candPrev) {
+          candPrev.hours = round1(candPrev.hours + candidateHours);
+        } else {
+          byProject.set(candidate.projectId, {
+            projectId: candidate.projectId,
+            projectCode: candidate.projectCode,
+            projectName: candidate.projectName,
+            hours: candidateHours,
+          });
+        }
+
+        conflictWeeks.push({
+          weekStart: formatUtcDateKey(cursor),
+          capacityHours,
+          existingHours,
+          projectedHours,
+          utilizationPct,
+          conflictingProjects: Array.from(byProject.values()),
+        });
+      }
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 7);
+  }
+
+  return {
+    userId: profile.userId,
+    hasConflict: conflictWeeks.length > 0,
+    weeks: conflictWeeks,
   };
 }

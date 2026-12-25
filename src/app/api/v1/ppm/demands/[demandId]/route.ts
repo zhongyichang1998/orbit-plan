@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
@@ -20,6 +21,11 @@ const demandInclude = {
   convertedProject: { select: { id: true, code: true, name: true } },
 };
 
+const roleEstimateSchema = z.object({
+  jobRoleId: z.string().min(1),
+  personMonths: z.coerce.number().gt(0, "预估人月必须大于 0").max(1000, "单岗位人月上限 1000"),
+});
+
 const updateDemandSchema = z.object({
   mode: z.enum(["EDIT", "REVIEW_CALIBRATION"]).optional().default("EDIT"),
   title: z.string().trim().min(1, "标题不能为空").max(160).optional(),
@@ -30,6 +36,7 @@ const updateDemandSchema = z.object({
   programId: z.string().nullable().optional(),
   estimatedBudget: z.coerce.number().min(0).optional(),
   expectedBenefit: z.coerce.number().min(0).optional(),
+  roleEstimates: z.array(roleEstimateSchema).max(30).nullable().optional(),
   strategicScore: z.coerce.number().int().min(1).max(5).optional(),
   valueScore: z.coerce.number().int().min(1).max(5).optional(),
   urgencyScore: z.coerce.number().int().min(1).max(5).optional(),
@@ -186,6 +193,31 @@ export async function PATCH(
       riskScore,
     });
 
+    let normalizedRoleEstimates: Prisma.InputJsonValue | typeof Prisma.JsonNull | undefined;
+    if (parsed.data.roleEstimates && parsed.data.roleEstimates.length > 0) {
+      const roleIds = Array.from(new Set(parsed.data.roleEstimates.map((r) => r.jobRoleId)));
+      const validRoles = await prisma.jobRole.findMany({
+        where: { workspaceId, id: { in: roleIds } },
+        select: { id: true },
+      });
+      if (validRoles.length !== roleIds.length) {
+        return NextResponse.json({ error: "包含无效的岗位 ID" }, { status: 400 });
+      }
+      const merged = new Map<string, number>();
+      for (const item of parsed.data.roleEstimates) {
+        merged.set(
+          item.jobRoleId,
+          Math.round(((merged.get(item.jobRoleId) ?? 0) + item.personMonths) * 100) / 100
+        );
+      }
+      normalizedRoleEstimates = Array.from(merged.entries()).map(([jobRoleId, personMonths]) => ({
+        jobRoleId,
+        personMonths,
+      }));
+    } else if (parsed.data.roleEstimates !== undefined) {
+      normalizedRoleEstimates = Prisma.JsonNull;
+    }
+
     const updated = await prisma.demandRequest.update({
       where: { id: demandId },
       data: {
@@ -206,6 +238,7 @@ export async function PATCH(
         ...(parsed.data.expectedBenefit !== undefined
           ? { expectedBenefit: parsed.data.expectedBenefit }
           : {}),
+        ...(normalizedRoleEstimates !== undefined ? { roleEstimates: normalizedRoleEstimates } : {}),
         strategicScore,
         valueScore,
         urgencyScore,

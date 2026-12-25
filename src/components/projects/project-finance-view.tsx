@@ -221,6 +221,22 @@ export function ProjectFinanceView({
   const [evm, setEvm] = React.useState<EvmMetricsDTO>(initialEvm);
   const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
 
+  React.useEffect(() => {
+    setBudgetLines(initialBudgetLines);
+  }, [initialBudgetLines]);
+
+  React.useEffect(() => {
+    setCostEntries(initialCostEntries);
+  }, [initialCostEntries]);
+
+  React.useEffect(() => {
+    setSnapshots(initialSnapshots);
+  }, [initialSnapshots]);
+
+  React.useEffect(() => {
+    setEvm(initialEvm);
+  }, [initialEvm]);
+
   // Budget dialog
   const [budgetModalOpen, setBudgetModalOpen] = React.useState(false);
   const [editingBudget, setEditingBudget] = React.useState<BudgetLineDTO | null>(null);
@@ -250,6 +266,7 @@ export function ProjectFinanceView({
   const [snapLabel, setSnapLabel] = React.useState("");
   const [snapNotes, setSnapNotes] = React.useState("");
   const [savingSnap, setSavingSnap] = React.useState(false);
+  const [backfillingSnap, setBackfillingSnap] = React.useState(false);
 
   const reloadBundle = async () => {
     const res = await fetch(`/api/v1/projects/${projectId}/finance/budgets`);
@@ -259,6 +276,32 @@ export function ProjectFinanceView({
       setCostEntries(data.costEntries as CostEntryDTO[]);
       setSnapshots(data.evmSnapshots as EvmSnapshotDTO[]);
       setEvm(data.evm as EvmMetricsDTO);
+    }
+  };
+
+  const handleAutoBackfillSnapshot = async () => {
+    setBackfillingSnap(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/v1/projects/${projectId}/finance/evm-snapshots`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "AUTO_BACKFILL" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: "err", text: data.error ?? "自动补拍本周快照失败" });
+        return;
+      }
+      await reloadBundle();
+      setFeedback({
+        type: "ok",
+        text: data.created
+          ? `已自动补拍本周快照（${data.snapshot?.label ?? "当前周"}）`
+          : "本周自动快照已存在，无需重复生成",
+      });
+    } finally {
+      setBackfillingSnap(false);
     }
   };
 
@@ -500,22 +543,55 @@ export function ProjectFinanceView({
             <CardDescription>汇总历史固化快照与当前实时核算值，支持随时留存周度成本基线</CardDescription>
           </div>
           {canEdit ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setSnapLabel(`快照 ${new Date().toISOString().slice(5, 10)}`);
-                setSnapNotes("");
-                setSnapModalOpen(true);
-              }}
-            >
-              <Camera className="h-3.5 w-3.5" />
-              固化当前 EVM 快照
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={backfillingSnap}
+                onClick={() => void handleAutoBackfillSnapshot()}
+              >
+                <Clock className="h-3.5 w-3.5" />
+                {backfillingSnap ? "补拍中…" : "自动补拍本周"}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setSnapLabel(`快照 ${new Date().toISOString().slice(5, 10)}`);
+                  setSnapNotes("");
+                  setSnapModalOpen(true);
+                }}
+              >
+                <Camera className="h-3.5 w-3.5" />
+                固化当前 EVM 快照
+              </Button>
+            </div>
           ) : null}
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
           <EvmSCurveChart snapshots={snapshots} liveEvm={evm} />
+          {snapshots.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
+              <span className="text-[11px] font-medium text-[var(--muted-foreground)]">历史快照：</span>
+              {snapshots.slice(-8).map((s) => (
+                <span
+                  key={s.id}
+                  title={`BAC ${fmtMoney(s.bac)} · PV ${fmtMoney(s.pv)} · EV ${fmtMoney(s.ev)} · AC ${fmtMoney(s.ac)}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-slate-50/80 px-2.5 py-0.5 text-[10px] tabular-nums text-slate-700"
+                >
+                  <span className="font-medium">{s.label}</span>
+                  {s.isAuto ? (
+                    <span className="rounded bg-emerald-100 px-1 py-0.2 text-[9px] font-medium text-emerald-800">
+                      自动
+                    </span>
+                  ) : null}
+                  <span className="text-[var(--muted-foreground)]">
+                    CPI {s.cpi.toFixed(2)} / SPI {s.spi.toFixed(2)}
+                  </span>
+                </span>
+              ))}
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

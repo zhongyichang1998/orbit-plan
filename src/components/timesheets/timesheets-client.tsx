@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Lock,
   Plus,
   RotateCcw,
@@ -370,6 +371,64 @@ export function TimesheetsClient({
       type: "ok",
       text: added > 0 ? `已导入 ${added} 条指派任务行` : "指派任务已在当前工时表中",
     });
+  };
+
+  const copyLastWeekRows = async () => {
+    const lastWeekStart = addDaysKey(weekStart, -7);
+    setLoadingWeek(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/v1/timesheets?scope=mine&weekStart=${lastWeekStart}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: "err", text: data.error ?? "读取上周工时单失败" });
+        return;
+      }
+      const prevTs = data.timesheet as TimesheetDTO | null;
+      if (!prevTs || prevTs.entries.length === 0) {
+        setFeedback({ type: "ok", text: `上周（${lastWeekStart}）无工时记录可复制` });
+        return;
+      }
+      const activeProjectIds = new Set(projects.map((p) => p.id));
+      let added = 0;
+      setRows((prev) => {
+        const existingKeys = new Set(
+          prev.map(
+            (r) => `${r.projectId}__${r.taskId}__${r.billable ? "1" : "0"}__${r.costType}`
+          )
+        );
+        const next = [...prev];
+        for (const e of prevTs.entries) {
+          if (!activeProjectIds.has(e.projectId) || isRowLocked(e.projectId)) continue;
+          const taskId = e.taskId ?? "";
+          const costType: BudgetType = e.costType === "CAPEX" ? "CAPEX" : "OPEX";
+          const key = `${e.projectId}__${taskId}__${e.billable ? "1" : "0"}__${costType}`;
+          if (existingKeys.has(key)) continue;
+          existingKeys.add(key);
+          next.push({
+            rowKey: `cpy-${key}-${Date.now()}`,
+            projectId: e.projectId,
+            taskId,
+            billable: e.billable,
+            costType,
+            days: {},
+          });
+          added += 1;
+        }
+        return next;
+      });
+      setFeedback({
+        type: "ok",
+        text:
+          added > 0
+            ? `已从上周（${lastWeekStart}）复制 ${added} 条项目行（工时待填写）`
+            : "上周可用项目行均已在当前工时表中",
+      });
+    } catch {
+      setFeedback({ type: "err", text: "网络异常，复制上周项目行失败" });
+    } finally {
+      setLoadingWeek(false);
+    }
   };
 
   const updateRowField = (rowKey: string, patch: Partial<MatrixRow>) => {
@@ -853,6 +912,15 @@ export function TimesheetsClient({
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 一键导入指派任务
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={isAllLocked || loadingWeek || projects.length === 0}
+                onClick={() => void copyLastWeekRows()}
+              >
+                <Copy className="h-3.5 w-3.5" />
+                复制上周项目行
               </Button>
               <Button
                 size="sm"

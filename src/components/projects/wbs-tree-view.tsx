@@ -6,10 +6,12 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  CornerDownLeft,
   Diamond,
   FolderOpen,
   Link2,
   Plus,
+  X,
 } from "lucide-react";
 import {
   PRIORITY_LABELS,
@@ -23,6 +25,8 @@ import {
   type WbsTaskDTO,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
 
@@ -39,6 +43,11 @@ interface WbsTreeViewProps {
   onToggleCollapse: (taskId: string) => void;
   onSelectTask: (task: WbsTaskDTO) => void;
   onQuickAddChild: (parentId: string) => void;
+  onInlineCreateTask?: (
+    parentId: string | null,
+    title: string,
+    estimatedHours: number
+  ) => Promise<boolean>;
   onUpdateStatus: (taskId: string, status: TaskStatus) => Promise<void>;
 }
 
@@ -55,8 +64,14 @@ export function WbsTreeView({
   onToggleCollapse,
   onSelectTask,
   onQuickAddChild,
+  onInlineCreateTask,
   onUpdateStatus,
 }: WbsTreeViewProps) {
+  const [inlineParentId, setInlineParentId] = React.useState<string | null | undefined>(undefined);
+  const [inlineTitle, setInlineTitle] = React.useState("");
+  const [inlineHours, setInlineHours] = React.useState("8");
+  const [inlineSaving, setInlineSaving] = React.useState(false);
+
   const parentSet = React.useMemo(() => {
     const set = new Set<string>();
     for (const t of tasks) {
@@ -90,10 +105,74 @@ export function WbsTreeView({
     });
   }, [tasks, collapsedIds, byId]);
 
+  const openInlineRow = (parentId: string | null) => {
+    setInlineParentId(parentId);
+    setInlineTitle("");
+    setInlineHours("8");
+  };
+
+  const closeInlineRow = () => {
+    setInlineParentId(undefined);
+    setInlineTitle("");
+    setInlineHours("8");
+  };
+
+  const submitInlineCreate = async () => {
+    if (!onInlineCreateTask || inlineParentId === undefined) return;
+    const trimmed = inlineTitle.trim();
+    if (!trimmed) return;
+    const parsedHours = Number.parseFloat(inlineHours);
+    const hours = Number.isFinite(parsedHours) && parsedHours >= 0 ? parsedHours : 8;
+    setInlineSaving(true);
+    try {
+      const ok = await onInlineCreateTask(inlineParentId, trimmed, hours);
+      if (ok) {
+        setInlineTitle("");
+      }
+    } finally {
+      setInlineSaving(false);
+    }
+  };
+
+  const totalColSpan =
+    8 + (showEffortColumn ? 1 : 0) + (baselineByTaskId ? 1 : 0);
+
   if (tasks.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] py-16 text-center text-sm text-[var(--muted-foreground)]">
-        当前项目尚无 WBS 节点，点击右上角「新建阶段 / 任务」开始拆解工作结构。
+      <div className="space-y-3 rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] p-10 text-center text-sm text-[var(--muted-foreground)]">
+        <p>当前项目尚无 WBS 节点，点击右上角「新建阶段 / 任务」或直接输入标题快速创建。</p>
+        {canEdit && onInlineCreateTask ? (
+          <div className="mx-auto flex max-w-md items-center gap-2 pt-2">
+            <Input
+              value={inlineParentId === null ? inlineTitle : ""}
+              onFocus={() => {
+                if (inlineParentId !== null) openInlineRow(null);
+              }}
+              onChange={(e) => {
+                if (inlineParentId !== null) setInlineParentId(null);
+                setInlineTitle(e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void submitInlineCreate();
+                } else if (e.key === "Escape") {
+                  closeInlineRow();
+                }
+              }}
+              placeholder="输入任务标题，按回车立即创建…"
+              className="h-9 text-xs"
+            />
+            <Button
+              size="sm"
+              className="h-9 shrink-0"
+              disabled={inlineSaving || !inlineTitle.trim()}
+              onClick={() => void submitInlineCreate()}
+            >
+              创建
+            </Button>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -116,7 +195,7 @@ export function WbsTreeView({
             {baselineByTaskId ? (
               <th className="w-24 whitespace-nowrap px-3 py-3 font-medium">基线偏差</th>
             ) : null}
-            <th className="w-20 whitespace-nowrap px-3 py-3 text-right font-medium">操作</th>
+            <th className="w-24 whitespace-nowrap px-3 py-3 text-right font-medium">操作</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[var(--border)]">
@@ -129,192 +208,354 @@ export function WbsTreeView({
             const isCritical = showCriticalPath && criticalTaskIds.has(task.id);
             const predCount = predCountMap.get(task.id) ?? 0;
             const variance = baselineByTaskId?.[task.id];
+            const showInlineChild = inlineParentId === task.id;
 
             return (
-              <tr
-                key={task.id}
-                className={cn(
-                  "group transition-colors hover:bg-slate-50/90",
-                  isPhase && "bg-slate-50/50"
-                )}
-              >
-                <td className="px-4 py-2.5 font-mono text-xs text-[var(--muted-foreground)]">
-                  {task.wbsCode}
-                </td>
-                <td className="px-3 py-2.5">
-                  <div
-                    className="flex items-center gap-1.5"
-                    style={{ paddingLeft: `${depth * 20}px` }}
-                  >
-                    {hasChildren ? (
+              <React.Fragment key={task.id}>
+                <tr
+                  className={cn(
+                    "group transition-colors hover:bg-slate-50/90",
+                    isPhase && "bg-slate-50/50"
+                  )}
+                >
+                  <td className="px-4 py-2.5 font-mono text-xs text-[var(--muted-foreground)]">
+                    {task.wbsCode}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div
+                      className="flex items-center gap-1.5"
+                      style={{ paddingLeft: `${depth * 20}px` }}
+                    >
+                      {hasChildren ? (
+                        <button
+                          type="button"
+                          onClick={() => onToggleCollapse(task.id)}
+                          className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                          aria-label={isCollapsed ? "展开子任务" : "折叠子任务"}
+                        >
+                          {isCollapsed ? (
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      ) : (
+                        <span className="inline-block w-[18px] shrink-0" />
+                      )}
+
+                      {isPhase ? (
+                        <FolderOpen className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                      ) : isMilestone ? (
+                        <Diamond
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0",
+                            isCritical
+                              ? "fill-rose-100 text-rose-600"
+                              : "fill-amber-100 text-amber-600"
+                          )}
+                        />
+                      ) : (
+                        <CheckSquare className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      )}
+
                       <button
                         type="button"
-                        onClick={() => onToggleCollapse(task.id)}
-                        className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
-                        aria-label={isCollapsed ? "展开子任务" : "折叠子任务"}
-                      >
-                        {isCollapsed ? (
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    ) : (
-                      <span className="inline-block w-[18px] shrink-0" />
-                    )}
-
-                    {isPhase ? (
-                      <FolderOpen className="h-4 w-4 shrink-0 text-[var(--primary)]" />
-                    ) : isMilestone ? (
-                      <Diamond
+                        onClick={() => onSelectTask(task)}
                         className={cn(
-                          "h-3.5 w-3.5 shrink-0",
-                          isCritical
-                            ? "fill-rose-100 text-rose-600"
-                            : "fill-amber-100 text-amber-600"
+                          "truncate text-left hover:text-[var(--primary)]",
+                          isPhase ? "font-semibold text-[var(--foreground)]" : "text-[var(--foreground)]"
                         )}
-                      />
-                    ) : (
-                      <CheckSquare className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => onSelectTask(task)}
-                      className={cn(
-                        "truncate text-left hover:text-[var(--primary)]",
-                        isPhase ? "font-semibold text-[var(--foreground)]" : "text-[var(--foreground)]"
-                      )}
-                    >
-                      {task.title}
-                    </button>
-
-                    {isCritical && !isPhase ? (
-                      <span className="shrink-0 rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
-                        关键
-                      </span>
-                    ) : null}
-
-                    {predCount > 0 ? (
-                      <span
-                        className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500"
-                        title={`关联 ${predCount} 项前置依赖`}
                       >
-                        <Link2 className="h-2.5 w-2.5" />
-                        {predCount}
-                      </span>
-                    ) : null}
-                  </div>
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-xs text-[var(--muted-foreground)]">
-                  {task.assignee?.name.split("·")[0]?.trim() ?? "未指派"}
-                </td>
-                <td className="px-3 py-2.5">
-                  <span
-                    className={cn(
-                      "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                      PRIORITY_STYLES[task.priority]
-                    )}
-                  >
-                    {PRIORITY_LABELS[task.priority]}
-                  </span>
-                </td>
-                <td className="px-3 py-2.5">
-                  {canEdit ? (
-                    <Select
-                      value={task.status}
-                      onChange={(e) => onUpdateStatus(task.id, e.target.value as TaskStatus)}
-                      className={cn(
-                        "h-7 w-[92px] rounded-full px-2.5 py-0 text-[11px] font-medium",
-                        TASK_STATUS_STYLES[task.status]
-                      )}
-                    >
-                      <option value="TODO">待处理</option>
-                      <option value="IN_PROGRESS">进行中</option>
-                      <option value="IN_REVIEW">评审中</option>
-                      <option value="DONE">已完成</option>
-                    </Select>
-                  ) : (
+                        {task.title}
+                      </button>
+
+                      {isCritical && !isPhase ? (
+                        <span className="shrink-0 rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                          关键
+                        </span>
+                      ) : null}
+
+                      {predCount > 0 ? (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500"
+                          title={`关联 ${predCount} 项前置依赖`}
+                        >
+                          <Link2 className="h-2.5 w-2.5" />
+                          {predCount}
+                        </span>
+                      ) : null}
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-xs text-[var(--muted-foreground)]">
+                    {task.assignee?.name.split("·")[0]?.trim() ?? "未指派"}
+                  </td>
+                  <td className="px-3 py-2.5">
                     <span
                       className={cn(
                         "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                        TASK_STATUS_STYLES[task.status]
+                        PRIORITY_STYLES[task.priority]
                       )}
                     >
-                      {TASK_STATUS_LABELS[task.status]}
+                      {PRIORITY_LABELS[task.priority]}
                     </span>
-                  )}
-                </td>
-                <td className="px-3 py-2.5">
-                  <div className="flex items-center gap-2">
-                    <Progress value={task.progress} className="w-16" />
-                    <span className="w-8 text-xs font-medium tabular-nums text-[var(--foreground)]">
-                      {task.progress}%
-                    </span>
-                  </div>
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-[var(--muted-foreground)]">
-                  {task.startDate ? format(new Date(task.startDate), "MM/dd") : "—"}
-                  {isMilestone
-                    ? " (节点)"
-                    : ` – ${task.endDate ? format(new Date(task.endDate), "MM/dd") : "—"}`}
-                </td>
-                {showEffortColumn ? (
-                  <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums">
-                    {(() => {
-                      const metric = effortByTaskId?.[task.id];
-                      if (!metric || (metric.totalLoggedHours === 0 && metric.estimatedHours === 0)) {
-                        return <span className="text-slate-300">—</span>;
-                      }
-                      const overburn =
-                        metric.estimatedHours > 0 &&
-                        metric.totalLoggedHours > metric.estimatedHours;
-                      return (
-                        <span
-                          className={cn(
-                            overburn ? "font-medium text-rose-600" : "text-slate-600"
-                          )}
-                          title={`已批 ${metric.approvedHours}h / 待批或草稿 ${metric.pendingHours}h / 计划 ${metric.estimatedHours}h`}
-                        >
-                          {metric.totalLoggedHours}h/{metric.estimatedHours}h
-                        </span>
-                      );
-                    })()}
                   </td>
-                ) : null}
-                {baselineByTaskId ? (
-                  <td className="whitespace-nowrap px-3 py-2.5 text-xs">
-                    {!variance || variance.varianceStatus === "UNBASELINED" ? (
-                      <span className="text-slate-300">—</span>
-                    ) : variance.varianceStatus === "DELAYED" ? (
-                      <span className="inline-flex whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-rose-700">
-                        +{variance.endVarianceDays}天
-                      </span>
-                    ) : variance.varianceStatus === "AHEAD" ? (
-                      <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-700">
-                        {variance.endVarianceDays}天
-                      </span>
+                  <td className="px-3 py-2.5">
+                    {canEdit && !hasChildren ? (
+                      <Select
+                        value={task.status}
+                        onChange={(e) => onUpdateStatus(task.id, e.target.value as TaskStatus)}
+                        className={cn(
+                          "h-7 w-[92px] rounded-full px-2.5 py-0 text-[11px] font-medium",
+                          TASK_STATUS_STYLES[task.status]
+                        )}
+                      >
+                        <option value="TODO">待处理</option>
+                        <option value="IN_PROGRESS">进行中</option>
+                        <option value="IN_REVIEW">评审中</option>
+                        <option value="DONE">已完成</option>
+                      </Select>
                     ) : (
-                      <span className="text-[11px] text-slate-500">按期</span>
+                      <span
+                        className={cn(
+                          "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                          TASK_STATUS_STYLES[task.status]
+                        )}
+                        title={hasChildren ? "父节点状态由子任务自动收敛" : undefined}
+                      >
+                        {TASK_STATUS_LABELS[task.status]}
+                      </span>
                     )}
                   </td>
-                ) : null}
-                <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                  {canEdit ? (
-                    <button
-                      type="button"
-                      onClick={() => onQuickAddChild(task.id)}
-                      title="新增子任务"
-                      className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium text-[var(--primary)] opacity-80 transition-opacity hover:bg-[var(--secondary)] hover:opacity-100"
-                    >
-                      <Plus className="h-3 w-3 shrink-0" />
-                      子项
-                    </button>
+                  <td className="px-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <Progress value={task.progress} className="w-16" />
+                      <span className="w-8 text-xs font-medium tabular-nums text-[var(--foreground)]">
+                        {task.progress}%
+                      </span>
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-[var(--muted-foreground)]">
+                    {task.startDate ? format(new Date(task.startDate), "MM/dd") : "—"}
+                    {isMilestone
+                      ? " (节点)"
+                      : ` – ${task.endDate ? format(new Date(task.endDate), "MM/dd") : "—"}`}
+                  </td>
+                  {showEffortColumn ? (
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums">
+                      {(() => {
+                        const metric = effortByTaskId?.[task.id];
+                        if (!metric || (metric.totalLoggedHours === 0 && metric.estimatedHours === 0)) {
+                          return <span className="text-slate-300">—</span>;
+                        }
+                        const overburn =
+                          metric.estimatedHours > 0 &&
+                          metric.totalLoggedHours > metric.estimatedHours;
+                        return (
+                          <span
+                            className={cn(
+                              overburn ? "font-medium text-rose-600" : "text-slate-600"
+                            )}
+                            title={`已批 ${metric.approvedHours}h / 待批或草稿 ${metric.pendingHours}h / 计划 ${metric.estimatedHours}h`}
+                          >
+                            {metric.totalLoggedHours}h/{metric.estimatedHours}h
+                          </span>
+                        );
+                      })()}
+                    </td>
                   ) : null}
-                </td>
-              </tr>
+                  {baselineByTaskId ? (
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs">
+                      {!variance || variance.varianceStatus === "UNBASELINED" ? (
+                        <span className="text-slate-300">—</span>
+                      ) : variance.varianceStatus === "DELAYED" ? (
+                        <span className="inline-flex whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-rose-700">
+                          +{variance.endVarianceDays}天
+                        </span>
+                      ) : variance.varianceStatus === "AHEAD" ? (
+                        <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-700">
+                          {variance.endVarianceDays}天
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-slate-500">按期</span>
+                      )}
+                    </td>
+                  ) : null}
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onInlineCreateTask) {
+                            if (collapsedIds.has(task.id)) onToggleCollapse(task.id);
+                            openInlineRow(task.id);
+                          } else {
+                            onQuickAddChild(task.id);
+                          }
+                        }}
+                        title="行内快速新增子任务（回车连续创建）"
+                        className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium text-[var(--primary)] opacity-80 transition-opacity hover:bg-[var(--secondary)] hover:opacity-100"
+                      >
+                        <Plus className="h-3 w-3 shrink-0" />
+                        子项
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+
+                {showInlineChild ? (
+                  <tr className="bg-[var(--secondary)]/25">
+                    <td className="px-4 py-2 font-mono text-[11px] text-[var(--muted-foreground)]">
+                      {task.wbsCode}.*
+                    </td>
+                    <td colSpan={totalColSpan - 1} className="px-3 py-2">
+                      <div
+                        className="flex flex-wrap items-center gap-2"
+                        style={{ paddingLeft: `${(depth + 1) * 20}px` }}
+                      >
+                        <Input
+                          autoFocus
+                          value={inlineTitle}
+                          disabled={inlineSaving}
+                          onChange={(e) => setInlineTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void submitInlineCreate();
+                            } else if (e.key === "Escape") {
+                              closeInlineRow();
+                            }
+                          }}
+                          placeholder={`在「${task.title}」下快速添加子任务，按回车创建…`}
+                          className="h-8 min-w-[240px] flex-1 bg-white text-xs"
+                        />
+                        <div className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
+                          <span>工时</span>
+                          <Input
+                            type="number"
+                            min={0}
+                            step={0.5}
+                            value={inlineHours}
+                            disabled={inlineSaving}
+                            onChange={(e) => setInlineHours(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void submitInlineCreate();
+                              } else if (e.key === "Escape") {
+                                closeInlineRow();
+                              }
+                            }}
+                            className="h-8 w-16 bg-white px-1.5 text-center text-xs tabular-nums"
+                          />
+                          <span>h</span>
+                        </div>
+                        <Button
+                          size="sm"
+                          className="h-8 px-2.5 text-xs"
+                          disabled={inlineSaving || !inlineTitle.trim()}
+                          onClick={() => void submitInlineCreate()}
+                        >
+                          <CornerDownLeft className="h-3 w-3" />
+                          添加
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 w-8 p-0 text-slate-500"
+                          onClick={closeInlineRow}
+                          aria-label="取消快速创建"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closeInlineRow();
+                            onQuickAddChild(task.id);
+                          }}
+                          className="text-[11px] text-[var(--primary)] hover:underline"
+                        >
+                          完整弹窗
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ) : null}
+              </React.Fragment>
             );
           })}
+
+          {canEdit && onInlineCreateTask ? (
+            inlineParentId === null ? (
+              <tr className="bg-[var(--secondary)]/20">
+                <td className="px-4 py-2 font-mono text-[11px] text-[var(--muted-foreground)]">+</td>
+                <td colSpan={totalColSpan - 1} className="px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      autoFocus
+                      value={inlineTitle}
+                      disabled={inlineSaving}
+                      onChange={(e) => setInlineTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void submitInlineCreate();
+                        } else if (e.key === "Escape") {
+                          closeInlineRow();
+                        }
+                      }}
+                      placeholder="输入根级任务标题，按回车连续创建，Esc 取消…"
+                      className="h-8 min-w-[240px] flex-1 bg-white text-xs"
+                    />
+                    <div className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
+                      <span>工时</span>
+                      <Input
+                        type="number"
+                        min={0}
+                        step={0.5}
+                        value={inlineHours}
+                        disabled={inlineSaving}
+                        onChange={(e) => setInlineHours(e.target.value)}
+                        className="h-8 w-16 bg-white px-1.5 text-center text-xs tabular-nums"
+                      />
+                      <span>h</span>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="h-8 px-2.5 text-xs"
+                      disabled={inlineSaving || !inlineTitle.trim()}
+                      onClick={() => void submitInlineCreate()}
+                    >
+                      <CornerDownLeft className="h-3 w-3" />
+                      添加
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 w-8 p-0 text-slate-500"
+                      onClick={closeInlineRow}
+                      aria-label="取消快速创建"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ) : (
+              <tr>
+                <td colSpan={totalColSpan} className="px-4 py-2">
+                  <button
+                    type="button"
+                    onClick={() => openInlineRow(null)}
+                    className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--primary)]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    快速添加任务（回车创建）
+                  </button>
+                </td>
+              </tr>
+            )
+          ) : null}
         </tbody>
       </table>
     </div>
