@@ -404,20 +404,20 @@ export function ProjectWorkspace({
               </p>
             ) : null}
 
-            <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-[var(--muted-foreground)]">
-              <span className="inline-flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-1 text-xs text-[var(--muted-foreground)]">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
                 <Calendar className="h-3.5 w-3.5" />
                 {project.startDate ? format(new Date(project.startDate), "yyyy-MM-dd") : "未设开始"}{" "}
                 ~ {project.endDate ? format(new Date(project.endDate), "yyyy-MM-dd") : "未设结束"}
               </span>
-              <span>负责人：{project.owner?.name ?? "未指派"}</span>
-              <span>节点数：{tasks.length}</span>
-              <span>依赖数：{dependencies.length}</span>
+              <span className="whitespace-nowrap">负责人：{project.owner?.name ?? "未指派"}</span>
+              <span className="whitespace-nowrap">节点数：{tasks.length}</span>
+              <span className="whitespace-nowrap">依赖数：{dependencies.length}</span>
               {effortSummary.totalEstimatedHours > 0 || effortSummary.totalLoggedHours > 0 ? (
                 <Link
                   href="/timesheets"
                   className={cn(
-                    "tabular-nums hover:underline",
+                    "whitespace-nowrap tabular-nums hover:underline",
                     effortSummary.totalEstimatedHours > 0 &&
                       effortSummary.totalLoggedHours > effortSummary.totalEstimatedHours
                       ? "font-medium text-rose-600"
@@ -428,7 +428,7 @@ export function ProjectWorkspace({
                 </Link>
               ) : null}
               {baselineComparison && baselineComparison.summary.delayedCount > 0 ? (
-                <span className="rounded bg-rose-50 px-1.5 py-0.5 font-medium text-rose-700">
+                <span className="whitespace-nowrap rounded bg-rose-50 px-1.5 py-0.5 font-medium text-rose-700">
                   基线延期 {baselineComparison.summary.delayedCount} 项（最大 +
                   {baselineComparison.summary.maxDelayDays}天）
                 </span>

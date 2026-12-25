@@ -730,11 +730,11 @@ export function TimesheetsClient({
               <table className="w-full min-w-[1040px] border-collapse text-left text-xs">
                 <thead className="border-b border-[var(--border)] bg-slate-50/80 text-[var(--muted-foreground)]">
                   <tr>
-                    <th className="w-52 px-3 py-3 font-medium">项目</th>
-                    <th className="w-52 px-2 py-3 font-medium">WBS 任务（可选）</th>
-                    <th className="w-12 px-2 py-3 text-center font-medium">计费</th>
+                    <th className="min-w-[230px] px-3 py-3 font-medium">项目</th>
+                    <th className="min-w-[240px] px-2 py-3 font-medium">WBS 任务（可选）</th>
+                    <th className="w-11 whitespace-nowrap px-1.5 py-3 text-center font-medium">计费</th>
                     {weekDates.map((dateKey, idx) => (
-                      <th key={dateKey} className="w-20 px-1.5 py-3 text-center font-medium">
+                      <th key={dateKey} className="w-16 px-1 py-3 text-center font-medium">
                         <div className="font-semibold text-[var(--foreground)]">
                           {DAY_LABELS[idx]}
                         </div>
@@ -743,7 +743,7 @@ export function TimesheetsClient({
                         </div>
                       </th>
                     ))}
-                    <th className="w-16 px-2 py-3 text-right font-medium">小计</th>
+                    <th className="w-14 whitespace-nowrap px-2 py-3 text-right font-medium">小计</th>
                     <th className="w-10 px-2 py-3 text-center font-medium" />
                   </tr>
                 </thead>
@@ -818,7 +818,7 @@ export function TimesheetsClient({
                             />
                           </td>
                           {weekDates.map((dateKey) => (
-                            <td key={dateKey} className="px-1.5 py-2">
+                            <td key={dateKey} className="px-1 py-2">
                               <Input
                                 type="number"
                                 min={0}
@@ -1030,8 +1030,22 @@ export function TimesheetsClient({
                         <div className="flex flex-wrap items-center gap-4 text-xs">
                           <div className="text-right">
                             <div className="text-[var(--muted-foreground)]">总工时 / 产能</div>
-                            <div className="mt-0.5 font-semibold tabular-nums text-[var(--foreground)]">
-                              {item.totalHours}h / {item.weeklyCapacityHours}h
+                            <div
+                              className={cn(
+                                "mt-0.5 flex items-center justify-end font-semibold tabular-nums",
+                                item.totalHours > item.weeklyCapacityHours
+                                  ? "text-rose-600"
+                                  : "text-[var(--foreground)]"
+                              )}
+                            >
+                              <span>
+                                {item.totalHours}h / {item.weeklyCapacityHours}h
+                              </span>
+                              {item.totalHours > item.weeklyCapacityHours ? (
+                                <span className="ml-1.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                                  超产能
+                                </span>
+                              ) : null}
                             </div>
                           </div>
                           <div className="text-right">

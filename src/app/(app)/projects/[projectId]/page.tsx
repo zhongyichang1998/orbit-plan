@@ -95,6 +95,7 @@ export default async function ProjectDetailPage({
       id: t.id,
       type: t.type,
       estimatedHours: t.estimatedHours,
+      parentId: t.parentId,
     })),
     timesheetEntries.map((e) => ({
       taskId: e.taskId,

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { format } from "date-fns";
-import { AlertTriangle, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, GitBranch, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import {
   IMPACT_LABELS,
   IMPACT_STYLES,
@@ -183,15 +183,21 @@ export function RaidRegisterView({
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-[var(--muted-foreground)]">变更请求</p>
-            <p className="mt-0.5 text-xl font-bold text-violet-600">{changeCount}</p>
+          <CardContent className="flex items-center justify-between p-4">
+            <div>
+              <p className="text-xs text-[var(--muted-foreground)]">变更请求</p>
+              <p className="mt-0.5 text-xl font-bold text-violet-600">{changeCount}</p>
+            </div>
+            <GitBranch className="h-5 w-5 text-violet-500" />
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-[var(--muted-foreground)]">已记录决策</p>
-            <p className="mt-0.5 text-xl font-bold text-indigo-600">{decisionCount}</p>
+          <CardContent className="flex items-center justify-between p-4">
+            <div>
+              <p className="text-xs text-[var(--muted-foreground)]">已记录决策</p>
+              <p className="mt-0.5 text-xl font-bold text-indigo-600">{decisionCount}</p>
+            </div>
+            <CheckCircle2 className="h-5 w-5 text-indigo-500" />
           </CardContent>
         </Card>
       </div>

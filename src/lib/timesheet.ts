@@ -125,15 +125,22 @@ export function validateTimesheetTransition(
  * Compute planned vs actual (approved/pending) effort across WBS tasks and project totals.
  */
 export function computeTaskEffortSummary(
-  tasks: Array<{ id: string; type: string; estimatedHours: number | null }>,
+  tasks: Array<{
+    id: string;
+    type: string;
+    estimatedHours: number | null;
+    parentId?: string | null;
+  }>,
   entries: Array<{ taskId: string | null; hours: number; status: TimesheetStatus }>
 ): TaskEffortSummaryDTO {
   const byTaskId: Record<string, TaskEffortMetricDTO> = {};
+  const parentByTaskId = new Map<string, string | null>();
   let totalEstimatedHours = 0;
   let approvedHours = 0;
   let pendingHours = 0;
 
   for (const task of tasks) {
+    parentByTaskId.set(task.id, task.parentId ?? null);
     const est = task.estimatedHours ?? 0;
     if (task.type !== "PHASE") {
       totalEstimatedHours += est;
@@ -155,10 +162,16 @@ export function computeTaskEffortSummary(
     if (isApproved) approvedHours += entry.hours;
     else pendingHours += entry.hours;
 
-    if (entry.taskId && byTaskId[entry.taskId]) {
-      const m = byTaskId[entry.taskId];
-      if (isApproved) m.approvedHours = round1(m.approvedHours + entry.hours);
-      else m.pendingHours = round1(m.pendingHours + entry.hours);
+    let curId: string | null = entry.taskId;
+    const visited = new Set<string>();
+    while (curId && !visited.has(curId)) {
+      visited.add(curId);
+      const m = byTaskId[curId];
+      if (m) {
+        if (isApproved) m.approvedHours = round1(m.approvedHours + entry.hours);
+        else m.pendingHours = round1(m.pendingHours + entry.hours);
+      }
+      curId = parentByTaskId.get(curId) ?? null;
     }
   }
 

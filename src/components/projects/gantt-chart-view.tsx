@@ -658,7 +658,7 @@ export function GanttChartView({
                                   : "border-amber-600 bg-amber-400"
                             )}
                           />
-                          <span className="ml-2.5 whitespace-nowrap text-[11px] font-medium text-slate-700">
+                          <span className="ml-2.5 whitespace-nowrap rounded bg-white/90 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">
                             {task.title}
                             {isDraggingThis ? (
                               <span className="ml-1.5 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-white">
