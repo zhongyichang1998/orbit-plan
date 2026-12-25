@@ -72,8 +72,24 @@ docker run -d \
   orbit-plan:latest
 ```
 
-### 4. 执行迁移与反向代理
+### 4. 一键全栈模式（可选）
+也可以使用内置的 `full` profile 同时拉起 PostgreSQL 与应用容器：
+
 ```bash
+docker compose --profile full up -d --build
 docker exec orbit-plan-app npx prisma migrate deploy
 ```
+
+### 5. 反向代理与 HTTPS
 生产环境建议前置 Nginx 或 Caddy 提供 HTTPS 终结与反向代理。若使用中国大陆境内服务器绑定域名对外公开访问，需提前完成 ICP 备案。
+
+---
+
+## 生产上线安全检查清单（Phase 5）
+
+- [ ] `AUTH_SECRET` 已替换为 `openssl rand -base64 32` 生成的独立强随机密钥。
+- [ ] `NEXT_PUBLIC_APP_URL` 已设置为正式 `https://` 域名（自动启用 `Secure` Cookie 与 HSTS 安全头）。
+- [ ] `ALLOW_LOCAL_WEBHOOKS` 保持为 `0`（严防 SSRF 访问内网地址）。
+- [ ] 所有外部 Webhook 接收端均已启用 `X-OrbitPlan-Signature` HMAC-SHA256 验签。
+- [ ] 上线后访问 `/api/health` 确认 HTTP 200 且返回 `database: "connected"` 与低 `latencyMs`。
+- [ ] 登录 `/governance` →「通知与上线体检」核对全部自检项为绿色通过状态。

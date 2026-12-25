@@ -4,6 +4,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { parseOptionalDate, serializeRaidItem } from "@/lib/serializers";
+import {
+  emitGovernanceEvent,
+  getRequestAuditMeta,
+  getWorkspaceManagerUserIds,
+} from "@/lib/governance";
 import type { RaidType } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -82,7 +87,7 @@ export async function POST(
   const { projectId } = await context.params;
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true },
+    select: { id: true, code: true, name: true, ownerId: true },
   });
   if (!project) {
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
@@ -130,6 +135,62 @@ export async function POST(
         dueDate: dueDate === undefined ? null : dueDate,
       },
       include: { owner: { select: { id: true, name: true, email: true } } },
+    });
+
+    const isCritical = created.severity === "HIGH" || created.severity === "CRITICAL";
+    const managerIds = isCritical
+      ? await getWorkspaceManagerUserIds(auth.activeWorkspace.id, "PMO")
+      : [];
+    const recipientIds = isCritical
+      ? [...managerIds, ...(project.ownerId ? [project.ownerId] : [])]
+      : [];
+
+    await emitGovernanceEvent({
+      audit: {
+        workspaceId: auth.activeWorkspace.id,
+        actorId: auth.user.id,
+        action: "RAID_CREATED",
+        entityType: "RAID",
+        entityId: created.id,
+        entityLabel: `${project.code} · ${created.code}`,
+        summary: `新增 RAID 记录「${created.code} ${created.title}」（等级：${created.severity}）`,
+        metadata: {
+          projectId,
+          projectCode: project.code,
+          type: created.type,
+          severity: created.severity,
+        },
+        ...getRequestAuditMeta(req),
+      },
+      ...(isCritical && recipientIds.length > 0
+        ? {
+            notification: {
+              recipientIds,
+              type: "RAID_CRITICAL" as const,
+              title: `${project.code} 新增${created.severity === "CRITICAL" ? "严重" : "高优"} RAID 预警：${created.title}`,
+              body: `编号 ${created.code}，请项目负责人与 PMO 尽快介入制定缓解措施。`,
+              linkUrl: `/projects/${projectId}`,
+              entityType: "RAID",
+              entityId: created.id,
+            },
+          }
+        : {}),
+      ...(isCritical
+        ? {
+            webhook: {
+              event: "raid.critical",
+              data: {
+                projectId,
+                projectCode: project.code,
+                raidId: created.id,
+                code: created.code,
+                type: created.type,
+                severity: created.severity,
+                title: created.title,
+              },
+            },
+          }
+        : {}),
     });
 
     return NextResponse.json({ item: serializeRaidItem(created) }, { status: 201 });

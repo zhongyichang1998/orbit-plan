@@ -54,5 +54,14 @@ User (统一账号 + scrypt 密码哈希)
 - **Phase 1**：`Session`、`Project`、`WbsTask`、`PersonalTodo` 及状态/健康度/优先级/任务类型枚举。
 - **Phase 2**：`TaskDependency`、`ProjectBaseline`、`BaselineTaskSnapshot`、`RaidItem`、`Deliverable`、`StatusReport`，配套纯算法模块 `src/lib/cpm.ts` 与 `src/lib/baseline.ts`。
 - **Phase 3**：`Department`、`JobRole`、`ResourceProfile`、`ResourceAllocation`、`Timesheet`、`TimesheetEntry`，配套纯算法模块 `src/lib/resource-capacity.ts` 与 `src/lib/timesheet.ts`（UTC 周一归一化、工作日折算与审批状态机）。
-- **Phase 4（当前）**：`Portfolio`、`Program`、`DemandRequest`、`BudgetLine`、`CostEntry`、`EvmSnapshot`，配套纯算法模块 `src/lib/evm.ts`、`src/lib/ppm.ts` 与服务端汇总模块 `src/lib/project-finance.ts`（四维打分、三级防双计聚合、CAPEX/OPEX 与实时工时联动 EVM 核算）。
-- **Phase 5**：`AuditLog`、`Notification`、`WebhookEndpoint`。
+- **Phase 4**：`Portfolio`、`Program`、`DemandRequest`、`BudgetLine`、`CostEntry`、`EvmSnapshot`，配套纯算法模块 `src/lib/evm.ts`、`src/lib/ppm.ts` 与服务端汇总模块 `src/lib/project-finance.ts`（四维打分、三级防双计聚合、CAPEX/OPEX 与实时工时联动 EVM 核算）。
+- **Phase 5（当前）**：`AuditLog`、`Notification`、`WebhookEndpoint`、`WebhookDelivery`，配套核心模块 `src/lib/csv.ts`（RFC 4180 CSV + 防公式注入 + 多工作表 SpreadsheetML `.xls` + WBS CSV 解析）、`src/lib/webhook.ts`（HMAC-SHA256 签名与 SSRF 拦截）、`src/lib/rate-limit.ts`（认证接口固定窗口限流）与 `src/lib/governance.ts`（全链路审计、通知与出站 Webhook 编排）。
+
+## 6. Webhook 签名校验规范（Phase 5）
+
+出站 Webhook 请求携带以下请求头：
+- `X-OrbitPlan-Event`：事件类型（如 `demand.converted`、`raid.critical`、`timesheet.reviewed`）
+- `X-OrbitPlan-Timestamp`：ISO-8601 UTC 时间戳
+- `X-OrbitPlan-Signature`：`sha256=<hex>`，签名原文为 `${timestamp}.${rawBody}`，使用端点独立密钥（`whsec_...`）通过 HMAC-SHA256 计算。
+
+接收方应使用常量时间比对函数（如 `crypto.timingSafeEqual`）验证签名，防止重放与伪造。生产环境默认拦截指向 `localhost`、`*.local`、`*.internal` 及私有/回环/链路本地 IP 段的回调地址。

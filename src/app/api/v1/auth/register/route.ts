@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { hashPassword } from "@/lib/password";
 import { createSession, setSessionCookie, slugifyWorkspaceName } from "@/lib/auth";
+import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,21 @@ const registerSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const clientIp = extractClientIp(req);
+  const rate = checkRateLimit(`register:${clientIp}`, {
+    limit: 15,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: `注册请求过于频繁，请 ${rate.retryAfterSeconds} 秒后再试` },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rate.retryAfterSeconds) },
+      }
+    );
+  }
+
   try {
     const body = await req.json();
     const parsed = registerSchema.safeParse(body);

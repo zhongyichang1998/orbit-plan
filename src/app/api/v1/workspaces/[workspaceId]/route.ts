@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
+import { getRequestAuditMeta, recordAuditLog } from "@/lib/governance";
 import { canManageWorkspace } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +50,18 @@ export async function PATCH(
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
         ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
       },
+    });
+
+    await recordAuditLog({
+      workspaceId,
+      actorId: auth.user.id,
+      action: "WORKSPACE_UPDATED",
+      entityType: "WORKSPACE",
+      entityId: workspaceId,
+      entityLabel: updated.name,
+      summary: `更新工作空间「${updated.name}」基本信息`,
+      metadata: { name: updated.name, descriptionUpdated: parsed.data.description !== undefined },
+      ...getRequestAuditMeta(req),
     });
 
     return NextResponse.json({ workspace: updated });

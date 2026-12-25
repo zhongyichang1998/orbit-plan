@@ -6,6 +6,11 @@ import { validateDemandTransition } from "@/lib/ppm";
 import { buildTemplateTasks } from "@/lib/project-templates";
 import { parseOptionalDate, serializeDemandRequest, serializeProject } from "@/lib/serializers";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
+import {
+  emitGovernanceEvent,
+  getRequestAuditMeta,
+  getWorkspaceManagerUserIds,
+} from "@/lib/governance";
 import type { DemandStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -204,6 +209,48 @@ export async function POST(
         return { updatedDemand, freshProject };
       });
 
+      await emitGovernanceEvent({
+        audit: {
+          workspaceId,
+          actorId: auth.user.id,
+          action: "DEMAND_CONVERTED",
+          entityType: "DEMAND",
+          entityId: result.updatedDemand.id,
+          entityLabel: `${result.updatedDemand.code} → ${result.freshProject.code}`,
+          summary: `需求「${result.updatedDemand.title}」一键立项转化为项目 ${result.freshProject.code}`,
+          metadata: {
+            demandCode: result.updatedDemand.code,
+            projectId: result.freshProject.id,
+            projectCode: result.freshProject.code,
+            template: parsed.data.template,
+          },
+          ...getRequestAuditMeta(req),
+        },
+        ...(result.updatedDemand.requesterId
+          ? {
+              notification: {
+                recipientIds: [result.updatedDemand.requesterId],
+                type: "DEMAND_REVIEWED" as const,
+                title: `需求 ${result.updatedDemand.code} 已立项为项目 ${result.freshProject.code}`,
+                body: `项目「${result.freshProject.name}」及初始 WBS/预算已就绪。`,
+                linkUrl: `/projects/${result.freshProject.id}`,
+                entityType: "PROJECT",
+                entityId: result.freshProject.id,
+              },
+            }
+          : {}),
+        webhook: {
+          event: "demand.converted",
+          data: {
+            demandId: result.updatedDemand.id,
+            demandCode: result.updatedDemand.code,
+            projectId: result.freshProject.id,
+            projectCode: result.freshProject.code,
+            projectName: result.freshProject.name,
+          },
+        },
+      });
+
       return NextResponse.json({
         demand: serializeDemandRequest(result.updatedDemand),
         project: serializeProject(result.freshProject),
@@ -225,6 +272,59 @@ export async function POST(
             }),
       },
       include: demandInclude,
+    });
+
+    const actionAuditMap = {
+      SUBMIT: "DEMAND_SUBMITTED",
+      START_REVIEW: "DEMAND_REVIEWING",
+      APPROVE: "DEMAND_APPROVED",
+      REJECT: "DEMAND_REJECTED",
+    } as const;
+    const recipientIds =
+      action === "SUBMIT"
+        ? await getWorkspaceManagerUserIds(workspaceId, "PMO")
+        : updated.requesterId
+          ? [updated.requesterId]
+          : [];
+
+    await emitGovernanceEvent({
+      audit: {
+        workspaceId,
+        actorId: auth.user.id,
+        action: actionAuditMap[action],
+        entityType: "DEMAND",
+        entityId: updated.id,
+        entityLabel: updated.code,
+        summary: `需求「${updated.code} ${updated.title}」状态变更为 ${updated.status}`,
+        metadata: { code: updated.code, status: updated.status, reviewNotes: updated.reviewNotes },
+        ...getRequestAuditMeta(req),
+      },
+      ...(recipientIds.length > 0
+        ? {
+            notification: {
+              recipientIds,
+              type: "DEMAND_REVIEWED" as const,
+              title:
+                action === "SUBMIT"
+                  ? `新需求 ${updated.code} 已提交等待立项评审`
+                  : `需求 ${updated.code} 评审状态更新为 ${updated.status}`,
+              body: updated.reviewNotes || updated.title,
+              linkUrl: "/portfolios",
+              entityType: "DEMAND",
+              entityId: updated.id,
+            },
+          }
+        : {}),
+      webhook: {
+        event: "demand.reviewed",
+        data: {
+          demandId: updated.id,
+          code: updated.code,
+          title: updated.title,
+          action,
+          status: updated.status,
+        },
+      },
     });
 
     return NextResponse.json({ demand: serializeDemandRequest(updated) });

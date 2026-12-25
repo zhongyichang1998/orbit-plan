@@ -5,6 +5,7 @@ import {
   DemandStatus,
   DependencyType,
   ImpactLevel,
+  NotificationType,
   PortfolioStatus,
   PrismaClient,
   Priority,
@@ -15,6 +16,7 @@ import {
   TaskStatus,
   TaskType,
   TimesheetStatus,
+  WebhookDeliveryStatus,
   WorkspaceRole,
   WorkspaceType,
 } from "@prisma/client";
@@ -2001,7 +2003,267 @@ async function main() {
     });
   }
 
-  console.log("Phase 4 seed completed:", {
+  // 22. Seed Phase 5 Audit Logs (6 items)
+  const auditLogsData = [
+    {
+      id: "seed-audit-1",
+      workspaceId: enterpriseWs.id,
+      actorId: pmoUser.id,
+      action: "PROJECT_CREATED",
+      entityType: "PROJECT",
+      entityId: prj1.id,
+      entityLabel: "PRJ-2026-001",
+      summary: "创建重点项目「核心交易系统云原生重构」并挂载至核心技术架构升级组合",
+      metadata: { template: "WATERFALL", portfolioCode: "PTF-2026-CORE" },
+      ipAddress: "10.20.1.12",
+      createdAt: d(-25),
+    },
+    {
+      id: "seed-audit-2",
+      workspaceId: enterpriseWs.id,
+      actorId: pmUser.id,
+      action: "BASELINE_CREATED",
+      entityType: "BASELINE",
+      entityId: prj1.id,
+      entityLabel: "PRJ-2026-001 · V1.0",
+      summary: "固化「V1.0 立项基线」计划快照用于后续甘特偏差比对",
+      metadata: { projectCode: "PRJ-2026-001", version: "V1.0" },
+      ipAddress: "10.20.1.18",
+      createdAt: d(-18),
+    },
+    {
+      id: "seed-audit-3",
+      workspaceId: enterpriseWs.id,
+      actorId: pmoUser.id,
+      action: "TIMESHEET_APPROVED",
+      entityType: "TIMESHEET",
+      entityId: tsLastDemo.id,
+      entityLabel: "张明 · 上周工时",
+      summary: "批准张明上周 40h 工时填报，自动计入项目实际人力成本",
+      metadata: { totalHours: 40, billableHours: 40 },
+      ipAddress: "10.20.1.12",
+      createdAt: d(-2),
+    },
+    {
+      id: "seed-audit-4",
+      workspaceId: enterpriseWs.id,
+      actorId: pmoUser.id,
+      action: "DEMAND_APPROVED",
+      entityType: "DEMAND",
+      entityId: "DMD-002",
+      entityLabel: "DMD-002",
+      summary: "立项评审通过「供应链供应商协同门户升级」，等待一键转正式项目",
+      metadata: { estimatedBudget: 360000, status: "APPROVED" },
+      ipAddress: "10.20.1.12",
+      createdAt: d(-3),
+    },
+    {
+      id: "seed-audit-5",
+      workspaceId: enterpriseWs.id,
+      actorId: demoUser.id,
+      action: "COST_RECORDED",
+      entityType: "FINANCE",
+      entityId: "seed-cost-p2-2",
+      entityLabel: "PRJ-2026-002",
+      summary: "登记费用支出「ETL 数据清洗外包驻场结算」¥78,000（OPEX / 外包）",
+      metadata: { amount: 78000, type: "OPEX", vendor: "数海软件服务" },
+      ipAddress: "10.20.1.5",
+      createdAt: d(-4),
+    },
+    {
+      id: "seed-audit-6",
+      workspaceId: enterpriseWs.id,
+      actorId: demoUser.id,
+      action: "MEMBER_ROLE_UPDATED",
+      entityType: "MEMBER",
+      entityId: pmoUser.id,
+      entityLabel: "pmo@orbitplan.local",
+      summary: "将林悦的工作空间权限设置为 PMO（组合与立项治理）",
+      metadata: { role: "PMO" },
+      ipAddress: "10.20.1.5",
+      createdAt: d(-10),
+    },
+  ];
+
+  for (const log of auditLogsData) {
+    await prisma.auditLog.upsert({
+      where: { id: log.id },
+      update: log,
+      create: log,
+    });
+  }
+
+  // 23. Seed Phase 5 Notifications (5 items for demoUser in enterpriseWs: 3 unread, 2 read)
+  const notificationsData = [
+    {
+      id: "seed-notif-1",
+      workspaceId: enterpriseWs.id,
+      recipientId: demoUser.id,
+      actorId: devUser.id,
+      type: NotificationType.TIMESHEET_SUBMITTED,
+      title: "苏然提交了本周工时单（42h）等待审批",
+      body: "本周填报工时已超出标准产能 40h，请核对加班与项目归属后审批。",
+      linkUrl: "/timesheets",
+      entityType: "TIMESHEET",
+      entityId: tsThisDev.id,
+      readAt: null,
+      createdAt: d(-1),
+    },
+    {
+      id: "seed-notif-2",
+      workspaceId: enterpriseWs.id,
+      recipientId: demoUser.id,
+      actorId: pmoUser.id,
+      type: NotificationType.RAID_CRITICAL,
+      title: "PRJ-2026-002 出现高优成本/进度偏差预警",
+      body: "数据中台二期 CPI 低于健康阈值，请联合 PMO 复核外包驻场计划。",
+      linkUrl: `/projects/${prj2.id}`,
+      entityType: "PROJECT",
+      entityId: prj2.id,
+      readAt: null,
+      createdAt: d(-1),
+    },
+    {
+      id: "seed-notif-3",
+      workspaceId: enterpriseWs.id,
+      recipientId: demoUser.id,
+      actorId: pmoUser.id,
+      type: NotificationType.DEMAND_REVIEWED,
+      title: "需求 DMD-002 已批准，可一键转化为正式项目",
+      body: "「供应链供应商协同门户升级」已通过立项评审委员会审批，预算 ¥360,000。",
+      linkUrl: "/portfolios",
+      entityType: "DEMAND",
+      entityId: "DMD-002",
+      readAt: null,
+      createdAt: d(-2),
+    },
+    {
+      id: "seed-notif-4",
+      workspaceId: enterpriseWs.id,
+      recipientId: demoUser.id,
+      actorId: pmUser.id,
+      type: NotificationType.REPORT_PUBLISHED,
+      title: "陈浩发布了 PRJ-2026-001 最新健康度周报",
+      body: "核心交易系统云原生重构本周整体维持绿灯，服务拆分按计划推进。",
+      linkUrl: `/projects/${prj1.id}`,
+      entityType: "PROJECT",
+      entityId: prj1.id,
+      readAt: d(-2),
+      createdAt: d(-3),
+    },
+    {
+      id: "seed-notif-5",
+      workspaceId: enterpriseWs.id,
+      recipientId: demoUser.id,
+      actorId: pmoUser.id,
+      type: NotificationType.TIMESHEET_REVIEWED,
+      title: "你上周的工时单（40h）已批准通过",
+      body: "审批意见：工时填报准确，已批准计入项目成本。",
+      linkUrl: "/timesheets",
+      entityType: "TIMESHEET",
+      entityId: tsLastDemo.id,
+      readAt: d(-5),
+      createdAt: d(-5),
+    },
+  ];
+
+  for (const notif of notificationsData) {
+    await prisma.notification.upsert({
+      where: { id: notif.id },
+      update: notif,
+      create: notif,
+    });
+  }
+
+  // 24. Seed Phase 5 Webhook Endpoints (2 inactive demo templates) & Deliveries (3 historical logs)
+  const webhooksData = [
+    {
+      id: "seed-wh-1",
+      workspaceId: enterpriseWs.id,
+      name: "飞书 PMO 治理群机器人",
+      url: "https://example.com/webhooks/orbitplan-pmo",
+      secret: "whsec_orbitplan_demo_pmo_template_0001",
+      events: ["demand.converted", "raid.critical", "report.published"],
+      active: false,
+      description: "示例模板：填写真实 HTTPS 回调地址后启用",
+      createdById: demoUser.id,
+      lastTriggeredAt: d(-1),
+      lastStatusCode: 200,
+    },
+    {
+      id: "seed-wh-2",
+      workspaceId: enterpriseWs.id,
+      name: "财务 ERP 成本同步接口",
+      url: "https://example.com/webhooks/orbitplan-erp",
+      secret: "whsec_orbitplan_demo_erp_template_0002",
+      events: ["timesheet.reviewed", "project.updated"],
+      active: false,
+      description: "示例模板：填写真实 HTTPS 回调地址后启用",
+      createdById: demoUser.id,
+      lastTriggeredAt: d(-2),
+      lastStatusCode: 502,
+    },
+  ];
+
+  for (const wh of webhooksData) {
+    await prisma.webhookEndpoint.upsert({
+      where: { id: wh.id },
+      update: wh,
+      create: wh,
+    });
+  }
+
+  const webhookDeliveriesData = [
+    {
+      id: "seed-whd-1",
+      endpointId: "seed-wh-1",
+      workspaceId: enterpriseWs.id,
+      event: "report.published",
+      status: WebhookDeliveryStatus.SUCCESS,
+      statusCode: 200,
+      durationMs: 142,
+      requestPayload: { event: "report.published", projectCode: "PRJ-2026-001", overallRag: "GREEN" },
+      responseSnippet: '{"code":0,"msg":"ok"}',
+      errorMessage: null,
+      createdAt: d(-1),
+    },
+    {
+      id: "seed-whd-2",
+      endpointId: "seed-wh-1",
+      workspaceId: enterpriseWs.id,
+      event: "raid.critical",
+      status: WebhookDeliveryStatus.SUCCESS,
+      statusCode: 200,
+      durationMs: 186,
+      requestPayload: { event: "raid.critical", projectCode: "PRJ-2026-002", severity: "HIGH" },
+      responseSnippet: '{"code":0,"msg":"ok"}',
+      errorMessage: null,
+      createdAt: d(-2),
+    },
+    {
+      id: "seed-whd-3",
+      endpointId: "seed-wh-2",
+      workspaceId: enterpriseWs.id,
+      event: "timesheet.reviewed",
+      status: WebhookDeliveryStatus.FAILED,
+      statusCode: 502,
+      durationMs: 812,
+      requestPayload: { event: "timesheet.reviewed", action: "APPROVE", totalHours: 40 },
+      responseSnippet: "Bad Gateway",
+      errorMessage: "目标网关返回 HTTP 502，请检查下游服务健康状态",
+      createdAt: d(-2),
+    },
+  ];
+
+  for (const del of webhookDeliveriesData) {
+    await prisma.webhookDelivery.upsert({
+      where: { id: del.id },
+      update: del,
+      create: del,
+    });
+  }
+
+  console.log("Phase 5 seed completed:", {
     users: [demoUser.email, pmoUser.email, pmUser.email, devUser.email],
     workspaces: [personalWs.slug, enterpriseWs.slug],
     todos: todos.length,
@@ -2020,6 +2282,10 @@ async function main() {
     budgetLines: budgetLinesData.length,
     costEntries: costEntriesData.length,
     evmSnapshots: evmSnapshotsData.length,
+    auditLogs: auditLogsData.length,
+    notifications: notificationsData.length,
+    webhookEndpoints: webhooksData.length,
+    webhookDeliveries: webhookDeliveriesData.length,
     projectProgress: progressMap,
   });
 }

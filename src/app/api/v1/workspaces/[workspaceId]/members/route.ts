@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { canManageWorkspace } from "@/lib/permissions";
 import { hashPassword } from "@/lib/password";
+import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
 
@@ -125,6 +126,39 @@ export async function POST(
       include: {
         user: {
           select: { id: true, name: true, email: true, avatarUrl: true },
+        },
+      },
+    });
+
+    await emitGovernanceEvent({
+      audit: {
+        workspaceId,
+        actorId: auth.user.id,
+        action: "MEMBER_ADDED",
+        entityType: "MEMBER",
+        entityId: created.userId,
+        entityLabel: created.user.email,
+        summary: `添加成员 ${created.user.name}（${created.user.email}）加入空间，角色：${created.role}`,
+        metadata: { role: created.role, email: created.user.email },
+        ...getRequestAuditMeta(req),
+      },
+      notification: {
+        recipientIds: [created.userId],
+        type: "MEMBER_CHANGED",
+        title: `你已加入工作空间「${selfMembership.workspace.name}」`,
+        body: `分配角色：${created.role}，可点击空间切换器进入协作。`,
+        linkUrl: "/dashboard",
+        entityType: "MEMBER",
+        entityId: created.id,
+      },
+      webhook: {
+        event: "member.changed",
+        data: {
+          action: "ADDED",
+          userId: created.userId,
+          email: created.user.email,
+          name: created.user.name,
+          role: created.role,
         },
       },
     });

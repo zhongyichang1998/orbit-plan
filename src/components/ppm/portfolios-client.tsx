@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  FileSpreadsheet,
   FolderKanban,
   Gauge,
   Layers,
@@ -720,12 +721,21 @@ export function PortfoliosClient({
             打通需求立项打分、Portfolio → Program → Project 三级聚合、CAPEX/OPEX 预算与 EVM 绩效监控
           </p>
         </div>
-        {canCreateDemand ? (
-          <Button onClick={() => setDemandModalOpen(true)}>
-            <Plus className="h-4 w-4" />
-            提交立项需求
-          </Button>
-        ) : null}
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <a
+            href="/api/v1/exports?dataset=ppm-pack&format=xls"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]"
+          >
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+            导出 PPM 报表
+          </a>
+          {canCreateDemand ? (
+            <Button onClick={() => setDemandModalOpen(true)}>
+              <Plus className="h-4 w-4" />
+              提交立项需求
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {feedback ? (

@@ -1,4 +1,5 @@
 import type {
+  AuditLogDTO,
   BaselineSnapshotDTO,
   BudgetCategory,
   BudgetLineDTO,
@@ -13,6 +14,8 @@ import type {
   EvmSnapshotDTO,
   ImpactLevel,
   JobRoleDTO,
+  NotificationDTO,
+  NotificationType,
   PersonalTodoDTO,
   PortfolioDTO,
   PortfolioStatus,
@@ -33,9 +36,13 @@ import type {
   TaskType,
   TimesheetDTO,
   TimesheetStatus,
+  WebhookDeliveryDTO,
+  WebhookDeliveryStatus,
+  WebhookEndpointDTO,
   WbsTaskDTO,
 } from "@/types/domain";
 import { getEffectiveHourlyRate } from "@/lib/resource-capacity";
+import { maskWebhookSecret } from "@/lib/webhook";
 
 export function toIsoOrNull(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
@@ -781,6 +788,139 @@ export function serializeEvmSnapshot(s: {
     createdById: s.createdById,
     createdBy: s.createdBy ?? null,
     createdAt: s.createdAt.toISOString(),
+  };
+}
+
+function toRecordOrNull(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+export function serializeAuditLog(log: {
+  id: string;
+  workspaceId: string;
+  actorId: string | null;
+  actor?: { id: string; name: string; email: string } | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  entityLabel: string | null;
+  summary: string;
+  metadata: unknown;
+  ipAddress: string | null;
+  userAgent: string | null;
+  createdAt: Date;
+}): AuditLogDTO {
+  return {
+    id: log.id,
+    workspaceId: log.workspaceId,
+    actorId: log.actorId,
+    actor: log.actor ?? null,
+    action: log.action,
+    entityType: log.entityType,
+    entityId: log.entityId,
+    entityLabel: log.entityLabel,
+    summary: log.summary,
+    metadata: toRecordOrNull(log.metadata),
+    ipAddress: log.ipAddress,
+    userAgent: log.userAgent,
+    createdAt: log.createdAt.toISOString(),
+  };
+}
+
+export function serializeNotification(n: {
+  id: string;
+  workspaceId: string;
+  recipientId: string;
+  actorId: string | null;
+  actor?: { id: string; name: string; email: string } | null;
+  type: string;
+  title: string;
+  body: string | null;
+  linkUrl: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  readAt: Date | null;
+  createdAt: Date;
+}): NotificationDTO {
+  return {
+    id: n.id,
+    workspaceId: n.workspaceId,
+    recipientId: n.recipientId,
+    actorId: n.actorId,
+    actor: n.actor ?? null,
+    type: n.type as NotificationType,
+    title: n.title,
+    body: n.body,
+    linkUrl: n.linkUrl,
+    entityType: n.entityType,
+    entityId: n.entityId,
+    readAt: toIsoOrNull(n.readAt),
+    createdAt: n.createdAt.toISOString(),
+  };
+}
+
+export function serializeWebhookEndpoint(ep: {
+  id: string;
+  workspaceId: string;
+  name: string;
+  url: string;
+  secret: string;
+  events: string[];
+  active: boolean;
+  description: string | null;
+  createdById: string | null;
+  createdBy?: { id: string; name: string; email: string } | null;
+  lastTriggeredAt: Date | null;
+  lastStatusCode: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): WebhookEndpointDTO {
+  return {
+    id: ep.id,
+    workspaceId: ep.workspaceId,
+    name: ep.name,
+    url: ep.url,
+    secretPreview: maskWebhookSecret(ep.secret),
+    events: ep.events,
+    active: ep.active,
+    description: ep.description,
+    createdById: ep.createdById,
+    createdBy: ep.createdBy ?? null,
+    lastTriggeredAt: toIsoOrNull(ep.lastTriggeredAt),
+    lastStatusCode: ep.lastStatusCode,
+    createdAt: ep.createdAt.toISOString(),
+    updatedAt: ep.updatedAt.toISOString(),
+  };
+}
+
+export function serializeWebhookDelivery(d: {
+  id: string;
+  endpointId: string;
+  endpoint?: { id: string; name: string; url: string } | null;
+  workspaceId: string;
+  event: string;
+  status: string;
+  statusCode: number | null;
+  durationMs: number | null;
+  requestPayload: unknown;
+  responseSnippet: string | null;
+  errorMessage: string | null;
+  createdAt: Date;
+}): WebhookDeliveryDTO {
+  return {
+    id: d.id,
+    endpointId: d.endpointId,
+    endpoint: d.endpoint ?? null,
+    workspaceId: d.workspaceId,
+    event: d.event,
+    status: d.status as WebhookDeliveryStatus,
+    statusCode: d.statusCode,
+    durationMs: d.durationMs,
+    requestPayload: toRecordOrNull(d.requestPayload),
+    responseSnippet: d.responseSnippet,
+    errorMessage: d.errorMessage,
+    createdAt: d.createdAt.toISOString(),
   };
 }
 

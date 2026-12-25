@@ -7,6 +7,7 @@ import { format } from "date-fns";
 import {
   ArrowLeft,
   Calendar,
+  Download,
   FileCheck2,
   FileText,
   GanttChartSquare,
@@ -502,6 +503,15 @@ export function ProjectWorkspace({
                 新建阶段 / 任务
               </Button>
             ) : null}
+
+            <a
+              href={`/api/v1/exports?dataset=project-pack&format=xls&projectId=${project.id}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]"
+              title="导出项目四合一 Excel（WBS/RAID/交付物与周报/财务）"
+            >
+              <Download className="h-3.5 w-3.5" />
+              导出 Excel
+            </a>
 
             {canDeleteProject ? (
               <Button
