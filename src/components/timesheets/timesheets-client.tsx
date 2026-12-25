@@ -33,6 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AnimatedTabs } from "@/components/ui/animated-tabs";
 
 type TimesheetTab = "mine" | "approvals";
 type ApprovalFilter = "SUBMITTED" | "APPROVED" | "REJECTED" | "ALL";
@@ -534,48 +535,27 @@ export function TimesheetsClient({
       ) : null}
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-[var(--border)]">
-        <button
-          type="button"
-          onClick={() => setActiveTab("mine")}
-          className={cn(
-            "inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
-            activeTab === "mine"
-              ? "border-[var(--primary)] text-[var(--primary)]"
-              : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-          )}
-        >
-          <Clock className="h-4 w-4" />
-          我的工时表
-        </button>
-        {canApprove ? (
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("approvals");
-              void loadApprovals(approvalFilter);
-            }}
-            className={cn(
-              "inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
-              activeTab === "approvals"
-                ? "border-[var(--primary)] text-[var(--primary)]"
-                : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            )}
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            工时审批
-            {pendingCount > 0 ? (
-              <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-amber-800">
-                {pendingCount}
-              </span>
-            ) : null}
-          </button>
-        ) : null}
-      </div>
+      <AnimatedTabs<TimesheetTab>
+        variant="underline"
+        ariaLabel="工时模块标签切换"
+        value={activeTab}
+        onChange={(next) => {
+          setActiveTab(next);
+          if (next === "approvals") {
+            void loadApprovals(approvalFilter);
+          }
+        }}
+        items={[
+          { value: "mine", label: "我的工时表", icon: Clock },
+          ...(canApprove
+            ? [{ value: "approvals" as const, label: "工时审批", icon: CheckCircle2, badge: pendingCount, badgeTone: "danger" as const }]
+            : []),
+        ]}
+      />
 
       {/* Tab 1: My Timesheet */}
       {activeTab === "mine" ? (
-        <div className="space-y-5">
+        <div key="mine" className="orbit-panel-in space-y-5">
           {/* Week Toolbar */}
           <Card>
             <CardContent className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between">
@@ -881,7 +861,7 @@ export function TimesheetsClient({
                     <td
                       className={cn(
                         "px-2 py-2.5 text-right tabular-nums",
-                        weeklyTotal > capacityHours ? "text-rose-600" : "text-indigo-700"
+                        weeklyTotal > capacityHours ? "text-rose-600" : "text-[var(--secondary-foreground)]"
                       )}
                     >
                       {weeklyTotal}h
@@ -912,7 +892,7 @@ export function TimesheetsClient({
                       className={cn(
                         "flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs transition-colors",
                         active
-                          ? "border-[var(--primary)] bg-indigo-50/60"
+                          ? "border-[var(--primary)] bg-[var(--secondary)]/60"
                           : "border-[var(--border)] bg-[var(--card)] hover:bg-[var(--muted)]"
                       )}
                     >
@@ -937,7 +917,7 @@ export function TimesheetsClient({
 
       {/* Tab 2: Approvals */}
       {activeTab === "approvals" && canApprove ? (
-        <div className="space-y-4">
+        <div key="approvals" className="orbit-panel-in space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
@@ -1004,7 +984,7 @@ export function TimesheetsClient({
                     <CardHeader className="pb-3">
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-white shadow-sm">
                             {getInitials(item.user?.name ?? "OP")}
                           </div>
                           <div>

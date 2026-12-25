@@ -195,9 +195,9 @@ export function RaidRegisterView({
           <CardContent className="flex items-center justify-between p-4">
             <div>
               <p className="text-xs text-[var(--muted-foreground)]">已记录决策</p>
-              <p className="mt-0.5 text-xl font-bold text-indigo-600">{decisionCount}</p>
+              <p className="mt-0.5 text-xl font-bold text-[var(--primary)]">{decisionCount}</p>
             </div>
-            <CheckCircle2 className="h-5 w-5 text-indigo-500" />
+            <CheckCircle2 className="h-5 w-5 text-[var(--primary)]" />
           </CardContent>
         </Card>
       </div>

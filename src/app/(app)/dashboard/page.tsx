@@ -189,41 +189,41 @@ export default async function DashboardPage() {
       </div>
 
       {/* KPI Summary */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card>
+      <div className="orbit-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card interactive>
           <CardContent className="flex items-center justify-between p-5">
             <div>
               <p className="text-xs font-medium text-[var(--muted-foreground)]">进行中项目</p>
-              <p className="mt-1 text-2xl font-bold text-[var(--foreground)]">
+              <p className="mt-1 text-2xl font-bold tabular-nums text-[var(--foreground)]">
                 {activeProjects.length}
                 <span className="ml-1.5 text-xs font-normal text-[var(--muted-foreground)]">
                   / 共 {projects.length}
                 </span>
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--secondary)] text-[var(--primary)]">
               <FolderKanban className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card>
+        <Card interactive>
           <CardContent className="flex items-center justify-between p-5">
             <div>
               <p className="text-xs font-medium text-[var(--muted-foreground)]">WBS 任务总数</p>
-              <p className="mt-1 text-2xl font-bold text-[var(--foreground)]">{allTasksCount}</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-[var(--foreground)]">{allTasksCount}</p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
               <ListTodo className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card>
+        <Card interactive>
           <CardContent className="flex items-center justify-between p-5">
             <div>
               <p className="text-xs font-medium text-[var(--muted-foreground)]">平均完成率</p>
-              <p className="mt-1 text-2xl font-bold text-[var(--foreground)]">{avgProgress}%</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-[var(--foreground)]">{avgProgress}%</p>
             </div>
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
               <TrendingUp className="h-5 w-5" />
@@ -231,11 +231,11 @@ export default async function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card interactive>
           <CardContent className="flex items-center justify-between p-5">
             <div>
               <p className="text-xs font-medium text-[var(--muted-foreground)]">待达成里程碑</p>
-              <p className="mt-1 text-2xl font-bold text-[var(--foreground)]">
+              <p className="mt-1 text-2xl font-bold tabular-nums text-[var(--foreground)]">
                 {upcomingMilestones.length}
               </p>
             </div>
@@ -247,18 +247,18 @@ export default async function DashboardPage() {
       </div>
 
       {/* Resource, Timesheet & PPM Snapshot */}
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="orbit-stagger grid gap-4 md:grid-cols-3">
         <Link
           href="/resources"
-          className="group flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-colors hover:border-indigo-200 hover:bg-indigo-50/20"
+          className="surface-interactive group flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[var(--shadow-card)] backdrop-blur-sm hover:border-[var(--primary)]/30"
         >
           <div className="flex items-center gap-3.5">
             <div
               className={cn(
-                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105",
                 currentWeekHeatmap.summary.overloadedResourceCount > 0
                   ? "bg-rose-50 text-rose-600"
-                  : "bg-indigo-50 text-indigo-600"
+                  : "bg-[var(--secondary)] text-[var(--primary)]"
               )}
             >
               <Gauge className="h-5 w-5" />
@@ -279,17 +279,17 @@ export default async function DashboardPage() {
               </div>
             </div>
           </div>
-          <ArrowRight className="h-4 w-4 text-[var(--muted-foreground)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--primary)]" />
+          <ArrowRight className="h-4 w-4 text-[var(--muted-foreground)] transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[var(--primary)]" />
         </Link>
 
         <Link
           href="/timesheets"
-          className="group flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-colors hover:border-indigo-200 hover:bg-indigo-50/20"
+          className="surface-interactive group flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[var(--shadow-card)] backdrop-blur-sm hover:border-[var(--primary)]/30"
         >
           <div className="flex items-center gap-3.5">
             <div
               className={cn(
-                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105",
                 pendingTimesheetCount > 0
                   ? "bg-amber-50 text-amber-600"
                   : "bg-emerald-50 text-emerald-600"
@@ -316,22 +316,22 @@ export default async function DashboardPage() {
               </div>
             </div>
           </div>
-          <ArrowRight className="h-4 w-4 text-[var(--muted-foreground)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--primary)]" />
+          <ArrowRight className="h-4 w-4 text-[var(--muted-foreground)] transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[var(--primary)]" />
         </Link>
 
         <Link
           href="/portfolios"
-          className="group flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-colors hover:border-indigo-200 hover:bg-indigo-50/20"
+          className="surface-interactive group flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[var(--shadow-card)] backdrop-blur-sm hover:border-[var(--primary)]/30"
         >
           <div className="flex items-center gap-3.5">
             <div
               className={cn(
-                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105",
                 ppmOverview.summary.overallHealth === "CRITICAL"
                   ? "bg-rose-50 text-rose-600"
                   : ppmOverview.summary.overallHealth === "WATCH"
                     ? "bg-amber-50 text-amber-600"
-                    : "bg-indigo-50 text-indigo-600"
+                    : "bg-[var(--secondary)] text-[var(--primary)]"
               )}
             >
               <PieChart className="h-5 w-5" />
@@ -353,7 +353,7 @@ export default async function DashboardPage() {
               </div>
             </div>
           </div>
-          <ArrowRight className="h-4 w-4 text-[var(--muted-foreground)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--primary)]" />
+          <ArrowRight className="h-4 w-4 text-[var(--muted-foreground)] transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[var(--primary)]" />
         </Link>
       </div>
 

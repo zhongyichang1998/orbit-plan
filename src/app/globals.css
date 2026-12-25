@@ -1,18 +1,87 @@
 @import "tailwindcss";
 
-:root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
-  --card: #ffffff;
-  --card-foreground: #0f172a;
-  --primary: #4f46e5;
+:root,
+html[data-theme="mint"] {
+  --background: #f4f9f8;
+  --foreground: #0f2421;
+  --card: rgba(255, 255, 255, 0.88);
+  --card-solid: #ffffff;
+  --card-foreground: #0f2421;
+  --primary: #0d9488;
+  --primary-hover: #0f766e;
   --primary-foreground: #ffffff;
-  --secondary: #eef2ff;
-  --secondary-foreground: #3730a3;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  --border: #e2e8f0;
-  --ring: #6366f1;
+  --secondary: #e5f6f3;
+  --secondary-foreground: #0f6e66;
+  --muted: #eaf3f1;
+  --muted-foreground: #53706a;
+  --border: rgba(15, 36, 33, 0.085);
+  --border-strong: rgba(15, 36, 33, 0.15);
+  --ring: #14b8a6;
+  --sidebar-bg: rgba(255, 255, 255, 0.82);
+  --topbar-bg: rgba(244, 249, 248, 0.78);
+  --ambient-a: rgba(20, 184, 166, 0.11);
+  --ambient-b: rgba(56, 189, 248, 0.08);
+  --ambient-c: rgba(16, 185, 129, 0.07);
+  --shadow-card: 0 1px 2px rgba(15, 36, 33, 0.03), 0 8px 24px -14px rgba(13, 148, 136, 0.16);
+  --shadow-card-hover: 0 4px 12px rgba(15, 36, 33, 0.045), 0 18px 36px -18px rgba(13, 148, 136, 0.24);
+  --shadow-float: 0 18px 46px -16px rgba(15, 36, 33, 0.18), 0 2px 8px rgba(15, 36, 33, 0.06);
+  --shadow-primary: 0 6px 18px -6px rgba(13, 148, 136, 0.48);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+html[data-theme="azure"] {
+  --background: #f4f8fc;
+  --foreground: #0f2238;
+  --card: rgba(255, 255, 255, 0.89);
+  --card-solid: #ffffff;
+  --card-foreground: #0f2238;
+  --primary: #0284c7;
+  --primary-hover: #0369a1;
+  --primary-foreground: #ffffff;
+  --secondary: #e6f3fc;
+  --secondary-foreground: #075985;
+  --muted: #eaf1f8;
+  --muted-foreground: #506982;
+  --border: rgba(15, 34, 56, 0.085);
+  --border-strong: rgba(15, 34, 56, 0.15);
+  --ring: #38bdf8;
+  --sidebar-bg: rgba(255, 255, 255, 0.84);
+  --topbar-bg: rgba(244, 248, 252, 0.78);
+  --ambient-a: rgba(14, 165, 233, 0.11);
+  --ambient-b: rgba(56, 189, 248, 0.08);
+  --ambient-c: rgba(45, 212, 191, 0.07);
+  --shadow-card: 0 1px 2px rgba(15, 34, 56, 0.03), 0 8px 24px -14px rgba(2, 132, 199, 0.15);
+  --shadow-card-hover: 0 4px 12px rgba(15, 34, 56, 0.045), 0 18px 36px -18px rgba(2, 132, 199, 0.24);
+  --shadow-float: 0 18px 46px -16px rgba(15, 34, 56, 0.18), 0 2px 8px rgba(15, 34, 56, 0.06);
+  --shadow-primary: 0 6px 18px -6px rgba(2, 132, 199, 0.45);
+}
+
+html[data-theme="sage"] {
+  --background: #f5faf6;
+  --foreground: #14261c;
+  --card: rgba(255, 255, 255, 0.89);
+  --card-solid: #ffffff;
+  --card-foreground: #14261c;
+  --primary: #059669;
+  --primary-hover: #047857;
+  --primary-foreground: #ffffff;
+  --secondary: #e6f6ec;
+  --secondary-foreground: #065f46;
+  --muted: #ebf3ed;
+  --muted-foreground: #556e60;
+  --border: rgba(20, 38, 28, 0.085);
+  --border-strong: rgba(20, 38, 28, 0.15);
+  --ring: #34d399;
+  --sidebar-bg: rgba(255, 255, 255, 0.84);
+  --topbar-bg: rgba(245, 250, 246, 0.78);
+  --ambient-a: rgba(16, 185, 129, 0.1);
+  --ambient-b: rgba(132, 204, 22, 0.07);
+  --ambient-c: rgba(20, 184, 166, 0.07);
+  --shadow-card: 0 1px 2px rgba(20, 38, 28, 0.03), 0 8px 24px -14px rgba(5, 150, 105, 0.14);
+  --shadow-card-hover: 0 4px 12px rgba(20, 38, 28, 0.045), 0 18px 36px -18px rgba(5, 150, 105, 0.22);
+  --shadow-float: 0 18px 46px -16px rgba(20, 38, 28, 0.18), 0 2px 8px rgba(20, 38, 28, 0.06);
+  --shadow-primary: 0 6px 18px -6px rgba(5, 150, 105, 0.44);
 }
 
 @layer base {
@@ -20,8 +89,17 @@
     border-color: var(--border);
   }
 
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     background-color: var(--background);
+    background-image:
+      radial-gradient(60% 48% at 6% -4%, var(--ambient-a), transparent 68%),
+      radial-gradient(50% 42% at 96% 4%, var(--ambient-b), transparent 66%),
+      radial-gradient(45% 40% at 65% 98%, var(--ambient-c), transparent 68%);
+    background-attachment: fixed;
     color: var(--foreground);
     font-family:
       -apple-system,
@@ -35,5 +113,311 @@
       Arial,
       sans-serif;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "tnum" off, "cv02" on;
+  }
+
+  /* Slim translucent scrollbars */
+  *::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: rgba(15, 36, 33, 0.14);
+    border-radius: 999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: rgba(15, 36, 33, 0.26);
+  }
+}
+
+/* Smooth theme cross-fade when switching fresh palettes */
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition:
+    background-color 280ms var(--ease-spring),
+    border-color 280ms var(--ease-spring),
+    color 240ms var(--ease-spring),
+    box-shadow 280ms var(--ease-spring) !important;
+}
+
+/* Keyframes */
+@keyframes orbit-page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes orbit-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes orbit-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes orbit-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes orbit-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes orbit-dialog-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.965);
+  }
+}
+
+@keyframes orbit-drawer-in {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes orbit-drawer-out {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes orbit-dropdown-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes orbit-check-pop {
+  0% {
+    transform: scale(0.84);
+  }
+  45% {
+    transform: scale(1.16);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes orbit-float-slow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes orbit-route-progress {
+  0% {
+    transform: translate3d(-100%, 0, 0) scaleX(0.35);
+    opacity: 0.9;
+  }
+  65% {
+    transform: translate3d(35%, 0, 0) scaleX(0.65);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(100%, 0, 0) scaleX(0.25);
+    opacity: 0;
+  }
+}
+
+/* Motion utilities */
+.orbit-page-enter {
+  animation: orbit-page-enter 340ms var(--ease-spring) both;
+}
+
+.orbit-panel-in {
+  animation: orbit-panel-in 240ms var(--ease-spring) both;
+}
+
+.orbit-fade-up {
+  animation: orbit-page-enter 440ms var(--ease-spring) both;
+}
+
+.orbit-backdrop-in {
+  animation: orbit-fade-in 220ms ease-out both;
+}
+
+.orbit-backdrop-out {
+  animation: orbit-fade-out 180ms ease-in both;
+}
+
+.orbit-dialog-in {
+  animation: orbit-dialog-in 260ms var(--ease-spring) both;
+}
+
+.orbit-dialog-out {
+  animation: orbit-dialog-out 180ms ease-in both;
+}
+
+.orbit-drawer-in {
+  animation: orbit-drawer-in 280ms var(--ease-spring) both;
+}
+
+.orbit-drawer-out {
+  animation: orbit-drawer-out 200ms ease-in both;
+}
+
+.orbit-dropdown-in {
+  animation: orbit-dropdown-in 200ms var(--ease-spring) both;
+  transform-origin: top center;
+}
+
+.orbit-check-pop {
+  animation: orbit-check-pop 320ms var(--ease-bounce) both;
+}
+
+.orbit-float-slow {
+  animation: orbit-float-slow 5.6s ease-in-out infinite;
+}
+
+.orbit-route-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  z-index: 90;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.orbit-route-bar::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--ring), var(--primary), transparent);
+  animation: orbit-route-progress 820ms var(--ease-spring) forwards;
+}
+
+/* Staggered card entrance (up to 8 direct children) */
+.orbit-stagger > * {
+  animation: orbit-page-enter 380ms var(--ease-spring) both;
+}
+.orbit-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.orbit-stagger > *:nth-child(2) { animation-delay: 45ms; }
+.orbit-stagger > *:nth-child(3) { animation-delay: 90ms; }
+.orbit-stagger > *:nth-child(4) { animation-delay: 135ms; }
+.orbit-stagger > *:nth-child(5) { animation-delay: 180ms; }
+.orbit-stagger > *:nth-child(6) { animation-delay: 225ms; }
+.orbit-stagger > *:nth-child(7) { animation-delay: 270ms; }
+.orbit-stagger > *:nth-child(8) { animation-delay: 315ms; }
+
+/* Tactile interactive card surface */
+.surface-interactive {
+  transition:
+    transform 240ms var(--ease-spring),
+    box-shadow 240ms var(--ease-spring),
+    border-color 220ms ease,
+    background-color 220ms ease;
+}
+
+.surface-interactive:hover {
+  transform: translate3d(0, -2px, 0);
+  box-shadow: var(--shadow-card-hover);
+  border-color: var(--border-strong);
+}
+
+.surface-interactive:active {
+  transform: translate3d(0, 0, 0) scale(0.992);
+}
+
+/* Subtle glass elevation */
+.glass-panel {
+  background: var(--card);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-card);
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .orbit-page-enter,
+  .orbit-panel-in,
+  .orbit-fade-up,
+  .orbit-backdrop-in,
+  .orbit-backdrop-out,
+  .orbit-dialog-in,
+  .orbit-dialog-out,
+  .orbit-drawer-in,
+  .orbit-drawer-out,
+  .orbit-dropdown-in,
+  .orbit-check-pop,
+  .orbit-float-slow,
+  .orbit-stagger > *,
+  .orbit-route-bar::after {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .surface-interactive,
+  .surface-interactive:hover,
+  .surface-interactive:active {
+    transform: none !important;
+    transition: none !important;
   }
 }

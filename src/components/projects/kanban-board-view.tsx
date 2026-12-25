@@ -57,9 +57,9 @@ function KanbanCard({ task, isCritical, canEdit, onSelect, onUpdateStatus }: Kan
       {...attributes}
       onClick={() => onSelect(task)}
       className={cn(
-        "cursor-pointer rounded-xl border bg-[var(--card)] p-3.5 shadow-sm transition-shadow hover:border-slate-300 hover:shadow",
+        "cursor-pointer rounded-2xl border bg-[var(--card-solid)]/95 p-3.5 shadow-[var(--shadow-card)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--primary)]/30 hover:shadow-[var(--shadow-card-hover)]",
         isCritical ? "border-rose-200 ring-1 ring-rose-100" : "border-[var(--border)]",
-        isDragging && "z-30 opacity-80 shadow-lg ring-2 ring-[var(--primary)]/30"
+        isDragging && "z-30 scale-[1.03] rotate-1 opacity-90 shadow-[var(--shadow-float)] ring-2 ring-[var(--primary)]/35"
       )}
     >
       <div className="flex items-center justify-between gap-2">

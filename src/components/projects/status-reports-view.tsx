@@ -314,10 +314,10 @@ export function StatusReportsView({
 
                 {activeReport.nextWeekPlan ? (
                   <div className="space-y-1">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-indigo-700">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--secondary-foreground)]">
                       下周计划
                     </h4>
-                    <p className="whitespace-pre-line rounded-lg border border-indigo-100 bg-indigo-50/40 p-3 text-sm leading-relaxed text-[var(--foreground)]">
+                    <p className="whitespace-pre-line rounded-lg border border-[var(--primary)]/15 bg-[var(--secondary)]/40 p-3 text-sm leading-relaxed text-[var(--foreground)]">
                       {activeReport.nextWeekPlan}
                     </p>
                   </div>

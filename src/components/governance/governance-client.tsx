@@ -51,6 +51,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AnimatedTabs } from "@/components/ui/animated-tabs";
 
 type GovernanceTab = "audit" | "io" | "webhooks" | "notifications";
 
@@ -560,47 +561,18 @@ export function GovernanceClient({
       ) : null}
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-[var(--border)]">
-        {(
-          [
-            { id: "audit", label: "审计日志", icon: Activity, badge: canViewAudit ? auditSummary.totalCount : 0 },
-            { id: "io", label: "导入导出中心", icon: FileSpreadsheet, badge: 0 },
-            { id: "webhooks", label: "Webhook 集成", icon: Webhook, badge: canManageWebhooks ? endpoints.length : 0 },
-            { id: "notifications", label: "通知与上线体检", icon: Bell, badge: unreadCount },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(
-                "inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
-                active
-                  ? "border-[var(--primary)] text-[var(--primary)]"
-                  : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{tab.label}</span>
-              {tab.badge > 0 ? (
-                <span
-                  className={cn(
-                    "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
-                    tab.id === "notifications"
-                      ? "bg-rose-100 text-rose-700"
-                      : "bg-[var(--muted)] text-[var(--muted-foreground)]"
-                  )}
-                >
-                  {tab.badge}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
+      <AnimatedTabs<GovernanceTab>
+        variant="underline"
+        ariaLabel="治理中心标签切换"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { value: "audit", label: "审计日志", icon: Activity, badge: canViewAudit ? auditSummary.totalCount : 0 },
+          { value: "io", label: "导入导出中心", icon: FileSpreadsheet },
+          { value: "webhooks", label: "Webhook 集成", icon: Webhook, badge: canManageWebhooks ? endpoints.length : 0 },
+          { value: "notifications", label: "通知与上线体检", icon: Bell, badge: unreadCount, badgeTone: "danger" },
+        ]}
+      />
 
       {/* TAB 1: AUDIT LOGS */}
       {activeTab === "audit" ? (
@@ -626,7 +598,7 @@ export function GovernanceClient({
               <Card>
                 <CardContent className="p-4">
                   <div className="text-xs text-[var(--muted-foreground)]">近 24 小时事件</div>
-                  <div className="mt-1 text-2xl font-bold tabular-nums text-indigo-600">
+                  <div className="mt-1 text-2xl font-bold tabular-nums text-[var(--primary)]">
                     {auditSummary.last24hCount}
                   </div>
                 </CardContent>
@@ -758,7 +730,7 @@ export function GovernanceClient({
                               <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">
                                 {AUDIT_ACTION_LABELS[log.action] ?? log.action}
                               </td>
-                              <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-indigo-700">
+                              <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-[var(--secondary-foreground)]">
                                 {log.entityLabel ?? "—"}
                               </td>
                               <td className="px-4 py-2.5 text-[var(--foreground)]">{log.summary}</td>
@@ -815,7 +787,7 @@ export function GovernanceClient({
 
       {/* TAB 2: IMPORT / EXPORT */}
       {activeTab === "io" ? (
-        <div className="space-y-6">
+        <div key="io" className="orbit-panel-in space-y-6">
           <div className="grid gap-6 lg:grid-cols-2">
             <Card>
               <CardHeader>
@@ -856,10 +828,10 @@ export function GovernanceClient({
                     </div>
                   </div>
                 ))}
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-indigo-200 bg-indigo-50/40 px-3.5 py-3">
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--primary)]/25 bg-[var(--secondary)]/40 px-3.5 py-3">
                   <div>
-                    <div className="text-xs font-semibold text-indigo-900">PPM 高管综合报表 (.xls)</div>
-                    <div className="text-[11px] text-indigo-700/80">
+                    <div className="text-xs font-semibold text-[var(--foreground)]">PPM 高管综合报表 (.xls)</div>
+                    <div className="text-[11px] text-[var(--secondary-foreground)]/80">
                       打包 4 个工作表：组合汇总 / 项目 EVM / 需求池 / 工时台账
                     </div>
                   </div>
@@ -927,10 +899,10 @@ export function GovernanceClient({
                       ))}
                     </div>
 
-                    <div className="flex items-center justify-between gap-3 rounded-lg border border-indigo-200 bg-indigo-50/40 px-3.5 py-3">
+                    <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--primary)]/25 bg-[var(--secondary)]/40 px-3.5 py-3">
                       <div>
-                        <div className="text-xs font-semibold text-indigo-900">项目综合治理包 (.xls)</div>
-                        <div className="text-[11px] text-indigo-700/80">
+                        <div className="text-xs font-semibold text-[var(--foreground)]">项目综合治理包 (.xls)</div>
+                        <div className="text-[11px] text-[var(--secondary-foreground)]/80">
                           包含 4 个工作表：WBS / RAID / 交付物与周报 / 财务台账
                         </div>
                       </div>
@@ -1337,7 +1309,7 @@ export function GovernanceClient({
 
       {/* TAB 4: NOTIFICATIONS & LAUNCH READINESS */}
       {activeTab === "notifications" ? (
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div key="notifications" className="orbit-panel-in grid gap-6 lg:grid-cols-3">
           <Card className="lg:col-span-2">
             <CardHeader className="flex flex-row items-center justify-between gap-2">
               <div>
@@ -1373,7 +1345,7 @@ export function GovernanceClient({
                     key={n.id}
                     className={cn(
                       "flex flex-col gap-2 rounded-xl border p-3.5 sm:flex-row sm:items-start sm:justify-between",
-                      n.readAt ? "border-[var(--border)] bg-white" : "border-indigo-200 bg-indigo-50/40"
+                      n.readAt ? "border-[var(--border)] bg-white" : "border-[var(--primary)]/25 bg-[var(--secondary)]/40"
                     )}
                   >
                     <div className="min-w-0 space-y-1">
@@ -1505,7 +1477,7 @@ export function GovernanceClient({
                     key={def.event}
                     className={cn(
                       "flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-xs",
-                      checked ? "bg-indigo-50/70 text-indigo-900" : "hover:bg-[var(--muted)]"
+                      checked ? "bg-[var(--secondary)]/70 text-[var(--foreground)]" : "hover:bg-[var(--muted)]"
                     )}
                   >
                     <input

@@ -164,7 +164,7 @@ export function WbsTreeView({
                     )}
 
                     {isPhase ? (
-                      <FolderOpen className="h-4 w-4 shrink-0 text-indigo-600" />
+                      <FolderOpen className="h-4 w-4 shrink-0 text-[var(--primary)]" />
                     ) : isMilestone ? (
                       <Diamond
                         className={cn(

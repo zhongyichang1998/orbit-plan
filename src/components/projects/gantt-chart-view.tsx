@@ -406,7 +406,7 @@ export function GanttChartView({
                   )}
 
                   {isPhase ? (
-                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
                   ) : isMilestone ? (
                     <Diamond
                       className={cn(
@@ -683,7 +683,7 @@ export function GanttChartView({
                             style={{ width: `${task.progress}%` }}
                             className={cn(
                               "h-full rounded-sm transition-all",
-                              task.progress === 100 ? "bg-emerald-500" : "bg-indigo-500"
+                              task.progress === 100 ? "bg-emerald-500" : "bg-[var(--primary)]"
                             )}
                           />
                           <span
@@ -712,7 +712,7 @@ export function GanttChartView({
                               ? "border-emerald-300 bg-emerald-100 text-emerald-900"
                               : isCritical
                                 ? "border-rose-400 bg-rose-50 text-rose-950"
-                                : "border-indigo-300 bg-indigo-100 text-indigo-950",
+                                : "border-[var(--primary)]/35 bg-[var(--secondary)] text-[var(--foreground)]",
                             locked ? "cursor-pointer" : "cursor-grab active:cursor-grabbing",
                             isDraggingThis && "ring-2 ring-[var(--primary)]/50"
                           )}
@@ -726,7 +726,7 @@ export function GanttChartView({
                                 ? "bg-emerald-500/80"
                                 : isCritical
                                   ? "bg-rose-500/75"
-                                  : "bg-indigo-500/75"
+                                  : "bg-[var(--primary)]/75"
                             )}
                           />
 

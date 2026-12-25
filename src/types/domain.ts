@@ -313,7 +313,7 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
 
 export const PROJECT_STATUS_STYLES: Record<ProjectStatus, string> = {
   PLANNING: "bg-slate-100 text-slate-700 border-slate-200",
-  ACTIVE: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  ACTIVE: "bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--primary)]/25",
   ON_HOLD: "bg-amber-50 text-amber-700 border-amber-200",
   COMPLETED: "bg-emerald-50 text-emerald-700 border-emerald-200",
   ARCHIVED: "bg-zinc-100 text-zinc-500 border-zinc-200",
@@ -390,7 +390,7 @@ export const RAID_TYPE_STYLES: Record<RaidType, string> = {
   RISK: "bg-rose-50 text-rose-700 border-rose-200",
   ASSUMPTION: "bg-sky-50 text-sky-700 border-sky-200",
   ISSUE: "bg-orange-50 text-orange-700 border-orange-200",
-  DECISION: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  DECISION: "bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--primary)]/25",
   CHANGE: "bg-violet-50 text-violet-700 border-violet-200",
 };
 
@@ -880,7 +880,7 @@ export const PORTFOLIO_STATUS_LABELS: Record<PortfolioStatus, string> = {
 };
 
 export const PORTFOLIO_STATUS_STYLES: Record<PortfolioStatus, string> = {
-  ACTIVE: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  ACTIVE: "bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--primary)]/25",
   ON_HOLD: "bg-amber-50 text-amber-700 border-amber-200",
   ARCHIVED: "bg-zinc-100 text-zinc-500 border-zinc-200",
 };
@@ -900,7 +900,7 @@ export const DEMAND_STATUS_STYLES: Record<DemandStatus, string> = {
   REVIEWING: "bg-amber-50 text-amber-700 border-amber-200",
   APPROVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
   REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
-  CONVERTED: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  CONVERTED: "bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--primary)]/25",
 };
 
 export const BUDGET_TYPE_LABELS: Record<BudgetType, string> = {
@@ -1070,7 +1070,7 @@ export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
 };
 
 export const NOTIFICATION_TYPE_STYLES: Record<NotificationType, string> = {
-  TASK_ASSIGNED: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  TASK_ASSIGNED: "bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--primary)]/25",
   TIMESHEET_SUBMITTED: "bg-amber-50 text-amber-700 border-amber-200",
   TIMESHEET_REVIEWED: "bg-emerald-50 text-emerald-700 border-emerald-200",
   DEMAND_REVIEWED: "bg-sky-50 text-sky-700 border-sky-200",

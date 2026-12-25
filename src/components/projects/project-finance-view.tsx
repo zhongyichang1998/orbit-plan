@@ -154,7 +154,7 @@ function EvmSCurveChart({
         <>
           <polyline fill="none" stroke="#64748b" strokeWidth={2} strokeDasharray="5 3" points={buildPolyline((p) => p.pv)} />
           <polyline fill="none" stroke="#059669" strokeWidth={2.5} points={buildPolyline((p) => p.ev)} />
-          <polyline fill="none" stroke="#4f46e5" strokeWidth={2.5} points={buildPolyline((p) => p.ac)} />
+          <polyline fill="none" stroke="var(--primary)" strokeWidth={2.5} points={buildPolyline((p) => p.ac)} />
         </>
       ) : null}
 
@@ -167,7 +167,7 @@ function EvmSCurveChart({
           <circle cx={xPos(i)} cy={yPos(p.ev)} r={4} fill="#059669">
             <title>{`${p.label} EV: ${fmtMoney(p.ev)}`}</title>
           </circle>
-          <circle cx={xPos(i)} cy={yPos(p.ac)} r={4} fill="#4f46e5">
+          <circle cx={xPos(i)} cy={yPos(p.ac)} r={4} fill="var(--primary)">
             <title>{`${p.label} AC: ${fmtMoney(p.ac)}`}</title>
           </circle>
         </g>
@@ -179,7 +179,7 @@ function EvmSCurveChart({
         <text x={20} y={3} fontSize={10} fill="#475569">PV 计划值</text>
         <line x1={74} y1={0} x2={90} y2={0} stroke="#059669" strokeWidth={2.5} />
         <text x={94} y={3} fontSize={10} fill="#047857">EV 挣值</text>
-        <line x1={142} y1={0} x2={158} y2={0} stroke="#4f46e5" strokeWidth={2.5} />
+        <line x1={142} y1={0} x2={158} y2={0} stroke="var(--primary)" strokeWidth={2.5} />
         <text x={162} y={3} fontSize={10} fill="#4338ca">AC 实际</text>
       </g>
     </svg>
@@ -410,7 +410,7 @@ export function ProjectFinanceView({
         <Card>
           <CardContent className="p-4">
             <div className="text-[11px] text-[var(--muted-foreground)]">AC 实际成本</div>
-            <div className="mt-1 text-lg font-bold tabular-nums text-indigo-700">
+            <div className="mt-1 text-lg font-bold tabular-nums text-[var(--secondary-foreground)]">
               {fmtMoney(evm.ac)}
             </div>
             <div className="mt-0.5 text-[10px] tabular-nums text-[var(--muted-foreground)]">
@@ -483,7 +483,7 @@ export function ProjectFinanceView({
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
               <CardTitle className="flex items-center gap-2 text-base">
-                <Wallet className="h-4 w-4 text-indigo-600" />
+                <Wallet className="h-4 w-4 text-[var(--primary)]" />
                 预算科目（CAPEX / OPEX）
               </CardTitle>
               <CardDescription>所有科目合计即为项目完工预算 BAC</CardDescription>
@@ -522,7 +522,7 @@ export function ProjectFinanceView({
                           {line.notes ? <div className="text-[11px] text-[var(--muted-foreground)]">{line.notes}</div> : null}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5">
-                          <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", line.type === "CAPEX" ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-700")}>
+                          <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", line.type === "CAPEX" ? "bg-[var(--secondary)] text-[var(--secondary-foreground)]" : "bg-slate-100 text-slate-700")}>
                             {line.type}
                           </span>
                         </td>
@@ -621,7 +621,7 @@ export function ProjectFinanceView({
                     <div className="flex items-center gap-1.5 font-medium text-emerald-900">
                       <Clock className="h-3.5 w-3.5 text-emerald-600" />
                       <span>已批准工时自动归集人力成本</span>
-                      <Link href="/timesheets" className="ml-1 text-[11px] font-normal text-indigo-600 hover:underline">
+                      <Link href="/timesheets" className="ml-1 text-[11px] font-normal text-[var(--primary)] hover:underline">
                         查看工时单 →
                       </Link>
                     </div>
