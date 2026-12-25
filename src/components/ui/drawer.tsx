@@ -21,6 +21,25 @@ export function Drawer({
   children,
   className,
 }: DrawerProps) {
+  const [rendered, setRendered] = React.useState(open);
+  const [closing, setClosing] = React.useState(false);
+
+  React.useEffect(() => {
+    if (open) {
+      setRendered(true);
+      setClosing(false);
+      return;
+    }
+    if (rendered) {
+      setClosing(true);
+      const id = window.setTimeout(() => {
+        setRendered(false);
+        setClosing(false);
+      }, 205);
+      return () => window.clearTimeout(id);
+    }
+  }, [open, rendered]);
+
   React.useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -30,7 +49,7 @@ export function Drawer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!rendered) return null;
 
   return (
     <div
@@ -40,12 +59,16 @@ export function Drawer({
       aria-label={title}
     >
       <div
-        className="fixed inset-0 bg-slate-950/30 backdrop-blur-[1px] transition-opacity"
+        className={cn(
+          "fixed inset-0 bg-slate-900/20 backdrop-blur-[6px]",
+          closing ? "orbit-backdrop-out" : "orbit-backdrop-in"
+        )}
         onClick={onClose}
       />
       <div
         className={cn(
-          "relative z-10 flex h-full w-full max-w-md flex-col border-l border-[var(--border)] bg-[var(--card)] shadow-2xl",
+          "relative z-10 flex h-full w-full max-w-md flex-col border-l border-[var(--border-strong)] bg-[var(--card-solid)]/96 shadow-[var(--shadow-float)] backdrop-blur-xl",
+          closing ? "orbit-drawer-out" : "orbit-drawer-in",
           className
         )}
       >
@@ -62,7 +85,7 @@ export function Drawer({
             type="button"
             onClick={onClose}
             aria-label="关闭抽屉"
-            className="shrink-0 rounded-md p-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            className="shrink-0 rounded-lg p-1.5 text-[var(--muted-foreground)] transition-all duration-200 hover:rotate-90 hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
           >
             <X className="h-4 w-4" />
           </button>

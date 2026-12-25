@@ -21,6 +21,25 @@ export function Dialog({
   children,
   className,
 }: DialogProps) {
+  const [rendered, setRendered] = React.useState(open);
+  const [closing, setClosing] = React.useState(false);
+
+  React.useEffect(() => {
+    if (open) {
+      setRendered(true);
+      setClosing(false);
+      return;
+    }
+    if (rendered) {
+      setClosing(true);
+      const id = window.setTimeout(() => {
+        setRendered(false);
+        setClosing(false);
+      }, 185);
+      return () => window.clearTimeout(id);
+    }
+  }, [open, rendered]);
+
   React.useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -30,7 +49,7 @@ export function Dialog({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!rendered) return null;
 
   return (
     <div
@@ -40,12 +59,16 @@ export function Dialog({
       aria-label={title}
     >
       <div
-        className="fixed inset-0 bg-slate-950/35 backdrop-blur-[2px] transition-opacity"
+        className={cn(
+          "fixed inset-0 bg-slate-900/25 backdrop-blur-[6px]",
+          closing ? "orbit-backdrop-out" : "orbit-backdrop-in"
+        )}
         onClick={onClose}
       />
       <div
         className={cn(
-          "relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl",
+          "relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--card-solid)]/96 shadow-[var(--shadow-float)] backdrop-blur-xl",
+          closing ? "orbit-dialog-out" : "orbit-dialog-in",
           className
         )}
       >
@@ -62,7 +85,7 @@ export function Dialog({
             type="button"
             onClick={onClose}
             aria-label="关闭弹窗"
-            className="rounded-md p-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition-all duration-200 hover:rotate-90 hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
           >
             <X className="h-4 w-4" />
           </button>

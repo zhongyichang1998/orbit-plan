@@ -246,10 +246,10 @@ export function ProjectsClient({
           </p>
         </div>
       ) : viewMode === "card" ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="orbit-stagger grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((project) => (
             <Link key={project.id} href={`/projects/${project.id}`} className="group block">
-              <Card className="h-full transition-all group-hover:border-[var(--primary)]/40 group-hover:shadow-md">
+              <Card interactive className="h-full border-[var(--border)] group-hover:border-[var(--primary)]/35">
                 <CardHeader className="pb-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs text-[var(--muted-foreground)]">

@@ -36,6 +36,7 @@ import { Drawer } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AnimatedTabs } from "@/components/ui/animated-tabs";
 
 type ResourceTab = "heatmap" | "profiles" | "org";
 
@@ -449,38 +450,23 @@ export function ResourcesClient({
       ) : null}
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-[var(--border)]">
-        {[
-          { key: "heatmap" as const, label: "产能负载热力图", icon: Gauge },
-          { key: "profiles" as const, label: `资源档案库 (${profiles.length})`, icon: Users },
-          { key: "org" as const, label: "部门与岗位费率", icon: Building2 },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={cn(
-                "inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
-                active
-                  ? "border-[var(--primary)] text-[var(--primary)]"
-                  : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <AnimatedTabs<ResourceTab>
+        variant="underline"
+        ariaLabel="资源管理标签切换"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { value: "heatmap", label: "产能负载热力图", icon: Gauge },
+          { value: "profiles", label: "资源档案库", icon: Users, badge: profiles.length },
+          { value: "org", label: "部门与岗位费率", icon: Building2 },
+        ]}
+      />
 
       {/* Tab 1: Heatmap */}
       {activeTab === "heatmap" ? (
-        <div className="space-y-5">
+        <div key="heatmap" className="orbit-panel-in space-y-5">
           {/* KPI Strip */}
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="orbit-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Card>
               <CardContent className="flex items-center justify-between p-5">
                 <div>
@@ -502,7 +488,7 @@ export function ResourcesClient({
                     {heatmap.summary.avgUtilizationPct}%
                   </p>
                 </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--secondary)] text-[var(--primary)]">
                   <Gauge className="h-5 w-5" />
                 </div>
               </CardContent>
@@ -630,7 +616,7 @@ export function ResourcesClient({
                         key={week.weekStart}
                         className={cn(
                           "px-2 py-3 text-center font-medium",
-                          week.isCurrentWeek && "bg-indigo-50/70 text-indigo-700"
+                          week.isCurrentWeek && "bg-[var(--secondary)]/70 text-[var(--secondary-foreground)]"
                         )}
                       >
                         <div className="font-semibold">
@@ -660,7 +646,7 @@ export function ResourcesClient({
                       <tr key={row.userId} className="hover:bg-slate-50/40">
                         <td className="sticky left-0 z-10 border-r border-[var(--border)] bg-[var(--card)] px-4 py-3">
                           <div className="flex items-center gap-2.5">
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-white shadow-sm">
                               {getInitials(row.userName)}
                             </div>
                             <div className="min-w-0">
@@ -684,7 +670,7 @@ export function ResourcesClient({
                               key={cell.weekStart}
                               className={cn(
                                 "p-1.5",
-                                weekMeta?.isCurrentWeek && "bg-indigo-50/30"
+                                weekMeta?.isCurrentWeek && "bg-[var(--secondary)]/30"
                               )}
                             >
                               <button
@@ -750,7 +736,7 @@ export function ResourcesClient({
                   <tr key={p.userId} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3.5">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-white shadow-sm">
                           {getInitials(p.user.name)}
                         </div>
                         <div>
@@ -771,7 +757,7 @@ export function ResourcesClient({
                       <div className="flex items-center gap-1.5 text-xs font-medium tabular-nums text-[var(--foreground)]">
                         <span>¥{p.effectiveHourlyRate}/h</span>
                         {p.hourlyRateOverride !== null ? (
-                          <Badge variant="neutral" className="border border-indigo-200 bg-indigo-50 text-[10px] text-indigo-700">
+                          <Badge variant="neutral" className="border border-[var(--primary)]/25 bg-[var(--secondary)] text-[10px] text-[var(--secondary-foreground)]">
                             覆盖
                           </Badge>
                         ) : null}
@@ -820,13 +806,13 @@ export function ResourcesClient({
 
       {/* Tab 3: Departments & Job Roles */}
       {activeTab === "org" ? (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div key="org" className="orbit-panel-in grid gap-6 lg:grid-cols-2">
           {/* Departments */}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between pb-3">
               <div>
                 <CardTitle className="flex items-center gap-2 text-base">
-                  <Building2 className="h-4 w-4 text-indigo-600" />
+                  <Building2 className="h-4 w-4 text-[var(--primary)]" />
                   部门架构
                 </CardTitle>
                 <CardDescription>用于负载热力图筛选与组织维度归集</CardDescription>
@@ -1022,7 +1008,7 @@ export function ResourcesClient({
                             {item.roleLabel ? ` · ${item.roleLabel}` : ""}
                           </div>
                         </div>
-                        <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-indigo-700">
+                        <span className="shrink-0 rounded-full bg-[var(--secondary)] px-2 py-0.5 text-xs font-semibold tabular-nums text-[var(--secondary-foreground)]">
                           {item.hours}h
                         </span>
                       </div>

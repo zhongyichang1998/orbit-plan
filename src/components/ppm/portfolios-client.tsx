@@ -58,6 +58,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AnimatedTabs } from "@/components/ui/animated-tabs";
 
 type PpmTab = "cockpit" | "demands" | "manage";
 type DemandFilter = "ALL" | DemandStatus;
@@ -94,17 +95,17 @@ function ratioTone(val: number): string {
 function EvmQuadrantChart({ items }: { items: ProjectFinancialSummaryDTO[] }) {
   const width = 480;
   const height = 270;
-  const pad = { top: 24, right: 24, bottom: 38, left: 48 };
+  const pad = { top: 28, right: 28, bottom: 38, left: 48 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
-  // Dynamic domain covering at least [0.5, 1.5]
-  const minVal = 0.5;
-  const maxVal = 1.65;
-  const clamp = (v: number) => Math.max(minVal, Math.min(maxVal, v));
-  const xPos = (spi: number) => pad.left + ((clamp(spi) - minVal) / (maxVal - minVal)) * plotW;
-  const yPos = (cpi: number) =>
-    pad.top + plotH - ((clamp(cpi) - minVal) / (maxVal - minVal)) * plotH;
+  // Dynamic domain covering ticks [0.6, 1.6] with inner margin for clamped bubbles
+  const minVal = 0.45;
+  const maxVal = 1.75;
+  const clamp = (v: number) => Math.max(0.54, Math.min(1.62, v));
+  const xPos = (val: number) => pad.left + ((val - minVal) / (maxVal - minVal)) * plotW;
+  const yPos = (val: number) =>
+    pad.top + plotH - ((val - minVal) / (maxVal - minVal)) * plotH;
 
   const midX = xPos(1.0);
   const midY = yPos(1.0);
@@ -133,11 +134,11 @@ function EvmQuadrantChart({ items }: { items: ProjectFinancialSummaryDTO[] }) {
       <line x1={midX} y1={pad.top} x2={midX} y2={pad.top + plotH} stroke="#64748b" strokeDasharray="4 3" strokeWidth={1} />
       <line x1={pad.left} y1={midY} x2={pad.left + plotW} y2={midY} stroke="#64748b" strokeDasharray="4 3" strokeWidth={1} />
 
-      {/* Quadrant labels */}
-      <text x={pad.left + 8} y={pad.top + 14} fontSize={10} fill="#b45309">滞后省钱</text>
-      <text x={pad.left + plotW - 8} y={pad.top + 14} textAnchor="end" fontSize={10} fill="#047857" fontWeight={600}>超前省钱</text>
-      <text x={pad.left + 8} y={pad.top + plotH - 6} fontSize={10} fill="#be123c" fontWeight={600}>滞后超支</text>
-      <text x={pad.left + plotW - 8} y={pad.top + plotH - 6} textAnchor="end" fontSize={10} fill="#b45309">超前超支</text>
+      {/* Quadrant labels anchored away from right-edge clamped bubbles */}
+      <text x={pad.left + 8} y={pad.top + 15} fontSize={10} fill="#b45309">滞后省钱</text>
+      <text x={midX + 8} y={pad.top + 15} textAnchor="start" fontSize={10} fill="#047857" fontWeight={600}>超前省钱</text>
+      <text x={pad.left + 8} y={pad.top + plotH - 7} fontSize={10} fill="#be123c" fontWeight={600}>滞后超支</text>
+      <text x={midX + 8} y={pad.top + plotH - 7} textAnchor="start" fontSize={10} fill="#b45309">超前超支</text>
 
       {/* Axis ticks */}
       {[0.6, 0.8, 1.0, 1.2, 1.4, 1.6].map((t) => (
@@ -167,9 +168,10 @@ function EvmQuadrantChart({ items }: { items: ProjectFinancialSummaryDTO[] }) {
 
       {/* Project Bubbles */}
       {items.map((item) => {
-        const cx = xPos(item.evm.spi);
-        const cy = yPos(item.evm.cpi);
-        const r = Math.max(8, Math.min(20, 8 + Math.sqrt(item.evm.bac / maxBac) * 12));
+        const cx = xPos(clamp(item.evm.spi));
+        const cy = yPos(clamp(item.evm.cpi));
+        const r = Math.max(8, Math.min(18, 8 + Math.sqrt(item.evm.bac / maxBac) * 10));
+        const labelY = cy - r - 12 < pad.top ? cy + r + 13 : cy - r - 5;
         const fill =
           item.evm.health === "CRITICAL"
             ? "#e11d48"
@@ -185,7 +187,7 @@ function EvmQuadrantChart({ items }: { items: ProjectFinancialSummaryDTO[] }) {
               <circle cx={cx} cy={cy} r={r} fill={fill} fillOpacity={0.82} stroke="#fff" strokeWidth={2} />
               <text
                 x={cx}
-                y={cy - r - 4}
+                y={labelY}
                 textAnchor="middle"
                 fontSize={10}
                 fill="#1e293b"
@@ -267,7 +269,7 @@ function CapexOpexChart({
             width={32}
             height={barH(g.actual)}
             rx={4}
-            fill="#4f46e5"
+            fill="var(--primary)"
           >
             <title>{`${g.label} 实际：${fmtMoney(g.actual)}`}</title>
           </rect>
@@ -285,7 +287,7 @@ function CapexOpexChart({
       <g transform={`translate(${pad.left + plotW / 2 - 64}, ${height - 14})`}>
         <rect x={0} y={-8} width={10} height={10} rx={2} fill="#cbd5e1" />
         <text x={14} y={1} fontSize={10} fill="#475569">计划预算</text>
-        <rect x={72} y={-8} width={10} height={10} rx={2} fill="#4f46e5" />
+        <rect x={72} y={-8} width={10} height={10} rx={2} fill="var(--primary)" />
         <text x={86} y={1} fontSize={10} fill="#475569">实际发生</text>
       </g>
     </svg>
@@ -759,43 +761,23 @@ export function PortfoliosClient({
       ) : null}
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-[var(--border)]">
-        {[
-          { key: "cockpit" as const, label: "高管驾驶舱", icon: PieChart, badge: 0 },
-          { key: "demands" as const, label: "需求池与立项评审", icon: Lightbulb, badge: pendingDemandCount },
-          { key: "manage" as const, label: "组合与项目群管理", icon: Layers, badge: portfolios.length },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={cn(
-                "inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
-                active
-                  ? "border-[var(--primary)] text-[var(--primary)]"
-                  : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-              {tab.badge > 0 && tab.key === "demands" ? (
-                <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-amber-800">
-                  {tab.badge}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
+      <AnimatedTabs<PpmTab>
+        variant="underline"
+        ariaLabel="PPM 视图切换"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { value: "cockpit", label: "高管驾驶舱", icon: PieChart },
+          { value: "demands", label: "需求池与立项评审", icon: Lightbulb, badge: pendingDemandCount, badgeTone: "danger" },
+          { value: "manage", label: "组合与项目群管理", icon: Layers, badge: portfolios.length },
+        ]}
+      />
 
       {/* Tab 1: Executive Cockpit */}
       {activeTab === "cockpit" ? (
-        <div className="space-y-6">
+        <div key="cockpit" className="orbit-panel-in space-y-6">
           {/* KPI Strip */}
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="orbit-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Card>
               <CardContent className="flex items-center justify-between p-5">
                 <div>
@@ -807,7 +789,7 @@ export function PortfoliosClient({
                     {initialSummary.portfolioCount} 组合 · {initialSummary.projectCount} 项目
                   </p>
                 </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--secondary)] text-[var(--primary)]">
                   <Wallet className="h-5 w-5" />
                 </div>
               </CardContent>
@@ -927,7 +909,7 @@ export function PortfoliosClient({
                     const ptfCollapsed = collapsedPortfolios.has(ptfRoll.portfolio.id);
                     return (
                       <React.Fragment key={ptfRoll.portfolio.id}>
-                        <tr className="bg-indigo-50/35 font-semibold">
+                        <tr className="bg-[var(--secondary)]/35 font-semibold">
                           <td className="px-4 py-3">
                             <button
                               type="button"
@@ -935,11 +917,11 @@ export function PortfoliosClient({
                               className="flex items-center gap-2 text-left"
                             >
                               {ptfCollapsed ? (
-                                <ChevronRight className="h-4 w-4 text-indigo-600" />
+                                <ChevronRight className="h-4 w-4 text-[var(--primary)]" />
                               ) : (
-                                <ChevronDown className="h-4 w-4 text-indigo-600" />
+                                <ChevronDown className="h-4 w-4 text-[var(--primary)]" />
                               )}
-                              <PieChart className="h-4 w-4 shrink-0 text-indigo-600" />
+                              <PieChart className="h-4 w-4 shrink-0 text-[var(--primary)]" />
                               <span>{ptfRoll.portfolio.name}</span>
                               <span className="font-mono text-[10px] font-normal text-[var(--muted-foreground)]">
                                 {ptfRoll.portfolio.code}
@@ -1042,7 +1024,7 @@ export function PortfoliosClient({
 
       {/* Tab 2: Demand Intake & Scoring */}
       {activeTab === "demands" ? (
-        <div className="space-y-4">
+        <div key="demands" className="orbit-panel-in space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             {(["ALL", "DRAFT", "SUBMITTED", "REVIEWING", "APPROVED", "REJECTED", "CONVERTED"] as const).map(
               (st) => (
@@ -1087,7 +1069,7 @@ export function PortfoliosClient({
                         <tr key={dm.id} className="hover:bg-slate-50/60">
                           <td className="px-4 py-3">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono text-[11px] font-semibold text-indigo-700">{dm.code}</span>
+                              <span className="font-mono text-[11px] font-semibold text-[var(--secondary-foreground)]">{dm.code}</span>
                               <span className="text-sm font-medium text-[var(--foreground)]">{dm.title}</span>
                               <span className={cn("rounded-full border px-1.5 py-0.2 text-[10px]", PRIORITY_STYLES[dm.priority])}>
                                 {PRIORITY_LABELS[dm.priority]}
@@ -1185,7 +1167,7 @@ export function PortfoliosClient({
                               {dm.status === "APPROVED" && canManagePortfolio ? (
                                 <Button
                                   size="sm"
-                                  className="h-7 bg-indigo-600 px-2.5 text-xs hover:bg-indigo-700"
+                                  className="h-7 bg-[var(--primary)] px-2.5 text-xs hover:bg-[var(--primary-hover)]"
                                   onClick={() => {
                                     setConvertDemand(dm);
                                     setConvCode("");
@@ -1201,7 +1183,7 @@ export function PortfoliosClient({
                               {dm.status === "CONVERTED" && dm.convertedProject ? (
                                 <Link
                                   href={`/projects/${dm.convertedProject.id}`}
-                                  className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                                  className="inline-flex items-center gap-1 rounded-md border border-[var(--primary)]/25 bg-[var(--secondary)] px-2 py-1 text-xs font-medium text-[var(--secondary-foreground)] hover:bg-[var(--secondary)]"
                                 >
                                   查看项目 {dm.convertedProject.code}
                                   <ArrowRight className="h-3 w-3" />
@@ -1222,12 +1204,12 @@ export function PortfoliosClient({
 
       {/* Tab 3: Portfolios & Programs CRUD */}
       {activeTab === "manage" ? (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div key="manage" className="orbit-panel-in grid gap-6 lg:grid-cols-2">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between pb-3">
               <div>
                 <CardTitle className="flex items-center gap-2 text-base">
-                  <PieChart className="h-4 w-4 text-indigo-600" />
+                  <PieChart className="h-4 w-4 text-[var(--primary)]" />
                   战略项目组合 (Portfolio)
                 </CardTitle>
                 <CardDescription>统筹年度战略主题与预算封顶</CardDescription>
@@ -1248,7 +1230,7 @@ export function PortfoliosClient({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs text-indigo-700">{ptf.code}</span>
+                          <span className="font-mono text-xs text-[var(--secondary-foreground)]">{ptf.code}</span>
                           <span className="font-semibold text-[var(--foreground)]">{ptf.name}</span>
                           <span className={cn("rounded-full border px-2 py-0.5 text-[10px]", PORTFOLIO_STATUS_STYLES[ptf.status])}>
                             {PORTFOLIO_STATUS_LABELS[ptf.status]}
@@ -1388,7 +1370,7 @@ export function PortfoliosClient({
           <div className="rounded-lg border border-[var(--border)] bg-slate-50/70 p-3">
             <div className="mb-2 flex items-center justify-between text-xs">
               <span className="font-semibold text-[var(--foreground)]">四维评分（1~5 分，风险分越高得分越低）</span>
-              <span className="font-semibold tabular-nums text-indigo-700">
+              <span className="font-semibold tabular-nums text-[var(--secondary-foreground)]">
                 加权分 {liveWeightedScore} · ROI {liveRoiPct === null ? "—" : `${liveRoiPct >= 0 ? "+" : ""}${liveRoiPct}%`}
               </span>
             </div>

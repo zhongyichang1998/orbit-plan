@@ -56,6 +56,7 @@ import { RaidRegisterView } from "@/components/projects/raid-register-view";
 import { DeliverablesView } from "@/components/projects/deliverables-view";
 import { StatusReportsView } from "@/components/projects/status-reports-view";
 import { ProjectFinanceView } from "@/components/projects/project-finance-view";
+import { AnimatedTabs } from "@/components/ui/animated-tabs";
 
 type WorkspaceTab =
   | "wbs"
@@ -409,7 +410,7 @@ export function ProjectWorkspace({
               {project.portfolio || project.program ? (
                 <Link
                   href="/portfolios"
-                  className="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                  className="inline-flex items-center rounded-md border border-[var(--primary)]/25 bg-[var(--secondary)] px-2 py-0.5 text-[11px] font-medium text-[var(--secondary-foreground)] hover:bg-[var(--secondary)]"
                 >
                   {project.portfolio?.name ?? "未归属组合"}
                   {project.program ? ` / ${project.program.name}` : ""}
@@ -540,59 +541,32 @@ export function ProjectWorkspace({
           </div>
 
           {/* 7-Tab Synchronized Switcher */}
-          <div className="inline-flex flex-wrap rounded-lg border border-[var(--border)] bg-[var(--background)] p-1">
-            {(
-              [
-                { id: "wbs", label: "WBS 树表", icon: ListTree, badge: 0 },
-                { id: "kanban", label: "看板视图", icon: KanbanSquare, badge: 0 },
-                { id: "gantt", label: "甘特图", icon: GanttChartSquare, badge: 0 },
-                { id: "raid", label: "RAID 台账", icon: ShieldAlert, badge: openRaidCount },
-                { id: "deliverables", label: "交付物", icon: FileCheck2, badge: deliverables.length },
-                { id: "reports", label: "周报", icon: FileText, badge: reports.length },
-                { id: "finance", label: "财务与 EVM", icon: Wallet, badge: 0 },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                    activeTab === tab.id
-                      ? "bg-[var(--card)] text-[var(--primary)] shadow-sm"
-                      : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{tab.label}</span>
-                  {tab.badge > 0 ? (
-                    <span
-                      className={cn(
-                        "rounded-full px-1.5 py-0.2 text-[10px] tabular-nums",
-                        tab.id === "raid"
-                          ? "bg-rose-100 text-rose-700"
-                          : "bg-slate-200/80 text-slate-600"
-                      )}
-                    >
-                      {tab.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
+          <AnimatedTabs<WorkspaceTab>
+            variant="pill"
+            ariaLabel="项目视图切换"
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              { value: "wbs", label: "WBS 树表", icon: ListTree },
+              { value: "kanban", label: "看板视图", icon: KanbanSquare },
+              { value: "gantt", label: "甘特图", icon: GanttChartSquare },
+              { value: "raid", label: "RAID 台账", icon: ShieldAlert, badge: openRaidCount, badgeTone: "danger" },
+              { value: "deliverables", label: "交付物", icon: FileCheck2, badge: deliverables.length },
+              { value: "reports", label: "周报", icon: FileText, badge: reports.length },
+              { value: "finance", label: "财务与 EVM", icon: Wallet },
+            ]}
+          />
         </div>
       </div>
 
       {feedback ? (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
           {feedback}
         </div>
       ) : null}
 
       {/* Views */}
+      <div key={activeTab} className="orbit-panel-in">
       {activeTab === "wbs" ? (
         <WbsTreeView
           tasks={tasks}
@@ -688,6 +662,7 @@ export function ProjectWorkspace({
           }}
         />
       )}
+      </div>
 
       {/* Save Baseline Dialog */}
       <Dialog

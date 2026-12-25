@@ -212,7 +212,7 @@ export function MembersClient({
                   <tr key={member.id} className="hover:bg-slate-50/70">
                     <td className="px-6 py-3">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-white shadow-sm">
                           {getInitials(member.user.name)}
                         </div>
                         <div>

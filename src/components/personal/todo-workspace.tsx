@@ -226,8 +226,8 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
       <div
         key={todo.id}
         className={cn(
-          "group flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 transition-all hover:border-slate-300 hover:shadow-sm",
-          todo.completed && "bg-slate-50/70 opacity-75"
+          "surface-interactive group flex items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 py-3.5 shadow-[var(--shadow-card)] hover:border-[var(--primary)]/25",
+          todo.completed && "bg-[var(--muted)]/55 opacity-75"
         )}
       >
         <button
@@ -235,13 +235,13 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
           onClick={() => handleToggleComplete(todo)}
           aria-label={todo.completed ? "标记为未完成" : "标记为已完成"}
           className={cn(
-            "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+            "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-all duration-200 active:scale-90",
             todo.completed
-              ? "border-emerald-500 bg-emerald-500 text-white"
-              : "border-slate-300 hover:border-[var(--primary)]"
+              ? "orbit-check-pop border-emerald-500 bg-emerald-500 text-white shadow-[0_2px_8px_rgba(16,185,129,0.35)]"
+              : "border-[var(--border-strong)] hover:border-[var(--primary)] hover:bg-[var(--secondary)]/60"
           )}
         >
-          {todo.completed ? <Check className="h-3 w-3" /> : null}
+          {todo.completed ? <Check className="h-3 w-3 stroke-[2.5]" /> : null}
         </button>
 
         <button
@@ -251,7 +251,7 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
         >
           <div
             className={cn(
-              "text-sm font-medium text-[var(--foreground)]",
+              "text-sm font-medium text-[var(--foreground)] transition-colors duration-200",
               todo.completed && "line-through text-[var(--muted-foreground)]"
             )}
           >
@@ -282,7 +282,7 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
             ) : null}
 
             {todo.project ? (
-              <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] text-indigo-700">
+              <span className="inline-flex items-center gap-1 rounded-md bg-[var(--secondary)] px-1.5 py-0.5 text-[11px] text-[var(--secondary-foreground)]">
                 <FolderKanban className="h-3 w-3" />
                 {todo.project.code}
               </span>
@@ -358,7 +358,7 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
       {/* Quick Add Form */}
       <form
         onSubmit={handleAddTodo}
-        className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-sm"
+        className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-card)] backdrop-blur-sm transition-all duration-200 focus-within:border-[var(--primary)]/35 focus-within:shadow-[var(--shadow-card-hover)]"
       >
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
           <Input

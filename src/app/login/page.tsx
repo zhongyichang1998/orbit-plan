@@ -7,6 +7,7 @@ import { Orbit, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ThemeSwitcher } from "@/components/ui/theme-switcher";
 
 function LoginForm() {
   const router = useRouter();
@@ -55,9 +56,13 @@ function LoginForm() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--background)] px-4 py-12">
-      <Link href="/" className="mb-8 flex items-center gap-2.5">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm">
+    <div className="relative flex min-h-screen flex-col items-center justify-center px-4 py-12">
+      <div className="fixed right-5 top-5 z-20">
+        <ThemeSwitcher />
+      </div>
+
+      <Link href="/" className="orbit-fade-up group mb-8 flex items-center gap-3">
+        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-[var(--primary-foreground)] shadow-[var(--shadow-primary)] transition-transform duration-300 group-hover:rotate-12 group-hover:scale-105">
           <Orbit className="h-5 w-5" />
         </div>
         <div>
@@ -70,7 +75,7 @@ function LoginForm() {
         </div>
       </Link>
 
-      <Card className="w-full max-w-md">
+      <Card className="orbit-fade-up w-full max-w-md border-[var(--border-strong)] p-1 shadow-[var(--shadow-float)]">
         <CardHeader>
           <CardTitle>登录工作台</CardTitle>
           <CardDescription>使用邮箱和密码进入你的个人与企业工作空间</CardDescription>
@@ -108,7 +113,7 @@ function LoginForm() {
             </div>
 
             {error ? (
-              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                 {error}
               </div>
             ) : null}
@@ -123,7 +128,7 @@ function LoginForm() {
               <span className="w-full border-t border-[var(--border)]" />
             </div>
             <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-[var(--card)] px-2 text-[var(--muted-foreground)]">或</span>
+              <span className="bg-[var(--card-solid)] px-2.5 text-[var(--muted-foreground)]">或</span>
             </div>
           </div>
 
@@ -154,7 +159,7 @@ export default function LoginPage() {
   return (
     <React.Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[var(--background)] text-sm text-[var(--muted-foreground)]">
+        <div className="flex min-h-screen items-center justify-center text-sm text-[var(--muted-foreground)]">
           加载中…
         </div>
       }
