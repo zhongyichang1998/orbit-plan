@@ -4,8 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Bell,
   Building2,
   CalendarDays,
+  CheckCheck,
   CheckSquare,
   ChevronDown,
   Clock,
@@ -19,7 +21,9 @@ import {
   PieChart,
   Plus,
   Settings,
+  ShieldCheck,
   Sun,
+  Trash2,
   User,
   Users,
   X,
@@ -27,17 +31,22 @@ import {
 import { cn } from "@/lib/utils";
 import {
   getInitials,
+  NOTIFICATION_TYPE_LABELS,
+  NOTIFICATION_TYPE_STYLES,
   ROLE_LABELS,
   type AuthContextDTO,
+  type NotificationDTO,
   type WorkspaceSummary,
 } from "@/types/domain";
 import { Dialog } from "@/components/ui/dialog";
+import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
 interface AppShellProps {
   auth: AuthContextDTO;
+  initialUnreadNotifications?: number;
   children: React.ReactNode;
 }
 
@@ -47,7 +56,11 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-export function AppShell({ auth, children }: AppShellProps) {
+export function AppShell({
+  auth,
+  initialUnreadNotifications = 0,
+  children,
+}: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
@@ -59,6 +72,98 @@ export function AppShell({ auth, children }: AppShellProps) {
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
 
+  // Notification Drawer State
+  const [notifOpen, setNotifOpen] = React.useState(false);
+  const [unreadCount, setUnreadCount] = React.useState(initialUnreadNotifications);
+  const [notifFilter, setNotifFilter] = React.useState<"all" | "unread">("all");
+  const [notifications, setNotifications] = React.useState<NotificationDTO[]>([]);
+  const [notifLoading, setNotifLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    setUnreadCount(initialUnreadNotifications);
+  }, [initialUnreadNotifications, auth.activeWorkspace.id]);
+
+  const loadNotifications = React.useCallback(async (filter: "all" | "unread") => {
+    setNotifLoading(true);
+    try {
+      const res = await fetch(`/api/v1/notifications?filter=${filter}&limit=30`);
+      if (res.ok) {
+        const data = (await res.json()) as {
+          notifications: NotificationDTO[];
+          unreadCount: number;
+        };
+        setNotifications(data.notifications);
+        setUnreadCount(data.unreadCount);
+      }
+    } finally {
+      setNotifLoading(false);
+    }
+  }, []);
+
+  const openNotificationDrawer = () => {
+    setNotifOpen(true);
+    void loadNotifications(notifFilter);
+  };
+
+  const handleNotifFilterChange = (next: "all" | "unread") => {
+    setNotifFilter(next);
+    void loadNotifications(next);
+  };
+
+  const handleMarkAllRead = async () => {
+    const res = await fetch("/api/v1/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "MARK_ALL_READ" }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { unreadCount: number };
+      setUnreadCount(data.unreadCount);
+      const nowIso = new Date().toISOString();
+      setNotifications((prev) =>
+        notifFilter === "unread"
+          ? []
+          : prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso }))
+      );
+    }
+  };
+
+  const handleMarkRead = async (notif: NotificationDTO, navigate = false) => {
+    if (!notif.readAt) {
+      const res = await fetch(`/api/v1/notifications/${notif.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ read: true }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { unreadCount: number };
+        setUnreadCount(data.unreadCount);
+        setNotifications((prev) =>
+          notifFilter === "unread"
+            ? prev.filter((item) => item.id !== notif.id)
+            : prev.map((item) =>
+                item.id === notif.id
+                  ? { ...item, readAt: new Date().toISOString() }
+                  : item
+              )
+        );
+      }
+    }
+    if (navigate && notif.linkUrl) {
+      setNotifOpen(false);
+      router.push(notif.linkUrl);
+    }
+  };
+
+  const handleDeleteNotif = async (id: string) => {
+    const res = await fetch(`/api/v1/notifications/${id}`, { method: "DELETE" });
+    if (res.ok) {
+      const data = (await res.json()) as { unreadCount: number };
+      setUnreadCount(data.unreadCount);
+      setNotifications((prev) => prev.filter((item) => item.id !== id));
+    }
+  };
+
   const isPersonal = auth.activeWorkspace.type === "PERSONAL";
 
   const navItems: NavItem[] = isPersonal
@@ -67,6 +172,7 @@ export function AppShell({ auth, children }: AppShellProps) {
         { label: "收件箱与待办", href: "/inbox", icon: Inbox },
         { label: "周日程", href: "/schedule", icon: CalendarDays },
         { label: "个人项目", href: "/projects", icon: FolderKanban },
+        { label: "数据与通知", href: "/governance", icon: ShieldCheck },
         { label: "空间设置", href: "/settings", icon: Settings },
       ]
     : [
@@ -76,6 +182,7 @@ export function AppShell({ auth, children }: AppShellProps) {
         { label: "我的任务", href: "/my-tasks", icon: CheckSquare },
         { label: "资源与负载", href: "/resources", icon: Gauge },
         { label: "工时填报", href: "/timesheets", icon: Clock },
+        { label: "治理与审计", href: "/governance", icon: ShieldCheck },
         { label: "成员与权限", href: "/settings/members", icon: Users },
         { label: "空间设置", href: "/settings", icon: Settings },
       ];
@@ -137,6 +244,23 @@ export function AppShell({ auth, children }: AppShellProps) {
     router.refresh();
   };
 
+  const bellButton = (
+    <button
+      type="button"
+      onClick={openNotificationDrawer}
+      aria-label="打开通知中心"
+      title="站内通知"
+      className="relative rounded-md p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+    >
+      <Bell className="h-4 w-4" />
+      {unreadCount > 0 ? (
+        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold leading-none text-white">
+          {unreadCount > 99 ? "99+" : unreadCount}
+        </span>
+      ) : null}
+    </button>
+  );
+
   const sidebarContent = (
     <div className="flex h-full flex-col">
       {/* Brand */}
@@ -149,14 +273,17 @@ export function AppShell({ auth, children }: AppShellProps) {
             星轨 OrbitPlan
           </span>
         </Link>
-        <button
-          type="button"
-          className="rounded-md p-1 text-[var(--muted-foreground)] lg:hidden"
-          onClick={() => setMobileOpen(false)}
-          aria-label="关闭侧边栏"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          {bellButton}
+          <button
+            type="button"
+            className="rounded-md p-1 text-[var(--muted-foreground)] lg:hidden"
+            onClick={() => setMobileOpen(false)}
+            aria-label="关闭侧边栏"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Workspace Switcher */}
@@ -273,29 +400,6 @@ export function AppShell({ auth, children }: AppShellProps) {
             </Link>
           );
         })}
-
-        {!isPersonal ? (
-          <div className="mt-6 border-t border-[var(--border)] pt-4">
-            <div className="px-2 pb-2 text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-              后续规划模块
-            </div>
-            <div className="space-y-1 px-2">
-              {[
-                { name: "审计日志与导出", phase: "P5" },
-              ].map((planned) => (
-                <div
-                  key={planned.name}
-                  className="flex items-center justify-between rounded-md px-1.5 py-1 text-xs text-[var(--muted-foreground)]"
-                >
-                  <span className="truncate">{planned.name}</span>
-                  <span className="rounded bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-medium">
-                    {planned.phase}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : null}
       </nav>
 
       {/* User Footer */}
@@ -350,22 +454,144 @@ export function AppShell({ auth, children }: AppShellProps) {
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-64">
-        <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b border-[var(--border)] bg-[var(--card)]/95 px-4 backdrop-blur lg:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            aria-label="打开菜单"
-            className="rounded-md p-1.5 text-[var(--foreground)] hover:bg-[var(--muted)]"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <span className="truncate text-sm font-semibold text-[var(--foreground)]">
-            {auth.activeWorkspace.name}
-          </span>
+        <header className="sticky top-0 z-10 flex h-14 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--card)]/95 px-4 backdrop-blur lg:hidden">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="打开菜单"
+              className="rounded-md p-1.5 text-[var(--foreground)] hover:bg-[var(--muted)]"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <span className="truncate text-sm font-semibold text-[var(--foreground)]">
+              {auth.activeWorkspace.name}
+            </span>
+          </div>
+          {bellButton}
         </header>
 
         <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
       </div>
+
+      {/* Notification Center Drawer */}
+      <Drawer
+        open={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        title="站内通知中心"
+        subtitle={`${auth.activeWorkspace.name} · ${unreadCount} 条未读`}
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => handleNotifFilterChange("all")}
+                className={cn(
+                  "rounded-md px-2.5 py-1 font-medium transition-colors",
+                  notifFilter === "all"
+                    ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm"
+                    : "text-[var(--muted-foreground)]"
+                )}
+              >
+                全部
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNotifFilterChange("unread")}
+                className={cn(
+                  "rounded-md px-2.5 py-1 font-medium transition-colors",
+                  notifFilter === "unread"
+                    ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm"
+                    : "text-[var(--muted-foreground)]"
+                )}
+              >
+                未读 ({unreadCount})
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {unreadCount > 0 ? (
+                <Button type="button" variant="outline" size="sm" onClick={handleMarkAllRead}>
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  全部已读
+                </Button>
+              ) : null}
+              <Link
+                href="/governance?tab=notifications"
+                onClick={() => setNotifOpen(false)}
+                className="text-xs font-medium text-[var(--primary)] hover:underline"
+              >
+                查看全部
+              </Link>
+            </div>
+          </div>
+
+          {notifLoading ? (
+            <div className="py-12 text-center text-xs text-[var(--muted-foreground)]">
+              加载通知中…
+            </div>
+          ) : notifications.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--border)] py-12 text-center text-xs text-[var(--muted-foreground)]">
+              {notifFilter === "unread" ? "暂无未读通知" : "暂无站内通知"}
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {notifications.map((n) => (
+                <div
+                  key={n.id}
+                  className={cn(
+                    "rounded-xl border p-3 transition-colors",
+                    n.readAt
+                      ? "border-[var(--border)] bg-[var(--card)]"
+                      : "border-indigo-200 bg-indigo-50/40"
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span
+                      className={cn(
+                        "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                        NOTIFICATION_TYPE_STYLES[n.type]
+                      )}
+                    >
+                      {NOTIFICATION_TYPE_LABELS[n.type]}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] tabular-nums text-[var(--muted-foreground)]">
+                        {n.createdAt.slice(5, 16).replace("T", " ")}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteNotif(n.id)}
+                        aria-label="删除通知"
+                        className="rounded p-0.5 text-[var(--muted-foreground)] hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleMarkRead(n, Boolean(n.linkUrl))}
+                    className="mt-2 block w-full text-left"
+                  >
+                    <div className="text-xs font-semibold text-[var(--foreground)] hover:text-[var(--primary)]">
+                      {!n.readAt ? (
+                        <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-rose-500 align-middle" />
+                      ) : null}
+                      {n.title}
+                    </div>
+                    {n.body ? (
+                      <p className="mt-1 line-clamp-2 text-[11px] text-[var(--muted-foreground)]">
+                        {n.body}
+                      </p>
+                    ) : null}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Drawer>
 
       {/* Create Enterprise Workspace Dialog */}
       <Dialog

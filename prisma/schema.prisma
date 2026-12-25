@@ -130,34 +130,55 @@ enum BudgetCategory {
   OTHER
 }
 
+enum NotificationType {
+  TASK_ASSIGNED
+  TIMESHEET_SUBMITTED
+  TIMESHEET_REVIEWED
+  DEMAND_REVIEWED
+  RAID_CRITICAL
+  REPORT_PUBLISHED
+  MEMBER_CHANGED
+  SYSTEM
+}
+
+enum WebhookDeliveryStatus {
+  SUCCESS
+  FAILED
+  SKIPPED
+}
+
 model User {
-  id                  String               @id @default(cuid())
-  email               String               @unique
-  name                String
-  passwordHash        String?
-  avatarUrl           String?
-  locale              String               @default("zh-CN")
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
-  memberships         WorkspaceMember[]
-  sessions            Session[]
-  ownedProjects       Project[]            @relation("ProjectOwner")
-  assignedTasks       WbsTask[]            @relation("TaskAssignee")
-  personalTodos       PersonalTodo[]
-  createdBaselines    ProjectBaseline[]
-  ownedRaidItems      RaidItem[]
-  ownedDeliverables   Deliverable[]
-  authoredReports     StatusReport[]
-  resourceProfiles    ResourceProfile[]
-  resourceAllocations ResourceAllocation[]
-  timesheets          Timesheet[]          @relation("TimesheetOwner")
-  reviewedTimesheets  Timesheet[]          @relation("TimesheetReviewer")
-  ownedPortfolios     Portfolio[]          @relation("PortfolioOwner")
-  managedPrograms     Program[]            @relation("ProgramManager")
-  requestedDemands    DemandRequest[]      @relation("DemandRequester")
-  reviewedDemands     DemandRequest[]      @relation("DemandReviewer")
-  recordedCostEntries CostEntry[]          @relation("CostRecorder")
-  createdEvmSnapshots EvmSnapshot[]        @relation("EvmSnapshotCreator")
+  id                    String               @id @default(cuid())
+  email                 String               @unique
+  name                  String
+  passwordHash          String?
+  avatarUrl             String?
+  locale                String               @default("zh-CN")
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  memberships           WorkspaceMember[]
+  sessions              Session[]
+  ownedProjects         Project[]            @relation("ProjectOwner")
+  assignedTasks         WbsTask[]            @relation("TaskAssignee")
+  personalTodos         PersonalTodo[]
+  createdBaselines      ProjectBaseline[]
+  ownedRaidItems        RaidItem[]
+  ownedDeliverables     Deliverable[]
+  authoredReports       StatusReport[]
+  resourceProfiles      ResourceProfile[]
+  resourceAllocations   ResourceAllocation[]
+  timesheets            Timesheet[]          @relation("TimesheetOwner")
+  reviewedTimesheets    Timesheet[]          @relation("TimesheetReviewer")
+  ownedPortfolios       Portfolio[]          @relation("PortfolioOwner")
+  managedPrograms       Program[]            @relation("ProgramManager")
+  requestedDemands      DemandRequest[]      @relation("DemandRequester")
+  reviewedDemands       DemandRequest[]      @relation("DemandReviewer")
+  recordedCostEntries   CostEntry[]          @relation("CostRecorder")
+  createdEvmSnapshots   EvmSnapshot[]        @relation("EvmSnapshotCreator")
+  auditLogs             AuditLog[]           @relation("AuditActor")
+  receivedNotifications Notification[]       @relation("NotificationRecipient")
+  sentNotifications     Notification[]       @relation("NotificationActor")
+  createdWebhooks       WebhookEndpoint[]    @relation("WebhookCreator")
 }
 
 model Session {
@@ -193,6 +214,10 @@ model Workspace {
   portfolios          Portfolio[]
   programs            Program[]
   demands             DemandRequest[]
+  auditLogs           AuditLog[]
+  notifications       Notification[]
+  webhookEndpoints    WebhookEndpoint[]
+  webhookDeliveries   WebhookDelivery[]
 }
 
 model WorkspaceMember {
@@ -695,4 +720,90 @@ model EvmSnapshot {
   createdBy User?   @relation("EvmSnapshotCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([projectId, snapshotDate])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  workspaceId String
+  actorId     String?
+  action      String
+  entityType  String
+  entityId    String?
+  entityLabel String?
+  summary     String
+  metadata    Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     User?     @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, entityType, createdAt])
+  @@index([actorId])
+}
+
+model Notification {
+  id          String           @id @default(cuid())
+  workspaceId String
+  recipientId String
+  actorId     String?
+  type        NotificationType @default(SYSTEM)
+  title       String
+  body        String?
+  linkUrl     String?
+  entityType  String?
+  entityId    String?
+  readAt      DateTime?
+  createdAt   DateTime         @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  recipient User      @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor     User?     @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, workspaceId, readAt, createdAt])
+  @@index([workspaceId, createdAt])
+}
+
+model WebhookEndpoint {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  name            String
+  url             String
+  secret          String
+  events          String[] @default([])
+  active          Boolean  @default(true)
+  description     String?
+  createdById     String?
+  lastTriggeredAt DateTime?
+  lastStatusCode  Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  workspace  Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy  User?             @relation("WebhookCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  deliveries WebhookDelivery[]
+
+  @@index([workspaceId, active])
+}
+
+model WebhookDelivery {
+  id              String                @id @default(cuid())
+  endpointId      String
+  workspaceId     String
+  event           String
+  status          WebhookDeliveryStatus
+  statusCode      Int?
+  durationMs      Int?
+  requestPayload  Json?
+  responseSnippet String?
+  errorMessage    String?
+  createdAt       DateTime              @default(now())
+
+  endpoint  WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([endpointId, createdAt])
+  @@index([workspaceId, createdAt])
 }

@@ -5,7 +5,7 @@
     "tagline": "个人日常与企业级项目管理 / 项目组合管理（PPM）一体化平台"
   },
   "hero": {
-    "badge": "Phase 0 · 工程底座已就绪",
+    "badge": "v1.0 · Phase 0–5 全阶段已完成",
     "title": "从个人今日待办，到企业战略项目组合",
     "description": "兼顾个人空间的清爽轻量与企业级 PPM（对标易趋）的严谨治理。一套账号在个人空间与多个企业空间间无缝切换，全程在 GitHub 上规范化演进。",
     "primaryAction": "仓库与里程碑",
@@ -39,11 +39,11 @@
     "enterprise": {
       "badge": "企业空间 · ENTERPRISE PPM",
       "title": "对标易趋的企业级项目管理与组合治理",
-      "description": "支持多组织与 6 级 RBAC 角色隔离，按阶段沉淀完整 PPM 能力。",
+      "description": "支持多组织与 6 级 RBAC 角色隔离，覆盖全生命周期 PPM 治理能力。",
       "items": [
         "WBS 树形分解、看板与自研甘特图三视图联动",
         "任务依赖、关键路径（CPM）、基线对比与 RAID 台账",
-        "资源池、工时审批、CAPEX/OPEX 预算与挣值分析（EVM）"
+        "资源池、工时审批、CAPEX/OPEX 预算、EVM 与审计/Webhook"
       ]
     }
   },
@@ -89,12 +89,12 @@
       {
         "code": "Phase 5",
         "title": "生产化加固与正式上线扩展",
-        "description": "全链路审计日志、Excel/CSV 导入导出、邮件/Webhook 通知、性能优化与自定义域名上线。",
-        "status": "next"
+        "description": "全链路审计日志、Excel/CSV 导入导出、站内通知/Webhook 集成、安全头加固、限流与部署准备。",
+        "status": "completed"
       }
     ]
   },
   "footer": {
-    "note": "星轨 · OrbitPlan（Phase 0 工程底座）· 技术栈：Next.js 15 / Prisma 6 / PostgreSQL 16 / Tailwind CSS v4"
+    "note": "星轨 · OrbitPlan（v1.0 · Phase 0–5 全量交付）· 技术栈：Next.js 15 / Prisma 6 / PostgreSQL 16 / Tailwind CSS v4"
   }
 }

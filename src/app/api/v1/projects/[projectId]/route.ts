@@ -8,6 +8,7 @@ import {
   serializeWbsTask,
 } from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
+import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
 
@@ -169,6 +170,35 @@ export async function PATCH(
       },
     });
 
+    await emitGovernanceEvent({
+      audit: {
+        workspaceId: auth.activeWorkspace.id,
+        actorId: auth.user.id,
+        action: "PROJECT_UPDATED",
+        entityType: "PROJECT",
+        entityId: updated.id,
+        entityLabel: updated.code,
+        summary: `更新项目「${updated.name}」（状态：${updated.status}，健康度：${updated.ragStatus}）`,
+        metadata: {
+          code: updated.code,
+          status: updated.status,
+          ragStatus: updated.ragStatus,
+          priority: updated.priority,
+        },
+        ...getRequestAuditMeta(req),
+      },
+      webhook: {
+        event: "project.updated",
+        data: {
+          projectId: updated.id,
+          code: updated.code,
+          name: updated.name,
+          status: updated.status,
+          ragStatus: updated.ragStatus,
+        },
+      },
+    });
+
     return NextResponse.json({ project: serializeProject(updated) });
   } catch (error) {
     console.error("Update project error:", error);
@@ -177,7 +207,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ projectId: string }> }
 ) {
   const { auth, response } = await requireApiAuth();
@@ -186,7 +216,7 @@ export async function DELETE(
   const { projectId } = await context.params;
   const existing = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true, ownerId: true },
+    select: { id: true, code: true, name: true, ownerId: true },
   });
 
   if (!existing) {
@@ -202,5 +232,28 @@ export async function DELETE(
   }
 
   await prisma.project.delete({ where: { id: projectId } });
+
+  await emitGovernanceEvent({
+    audit: {
+      workspaceId: auth.activeWorkspace.id,
+      actorId: auth.user.id,
+      action: "PROJECT_DELETED",
+      entityType: "PROJECT",
+      entityId: existing.id,
+      entityLabel: existing.code,
+      summary: `删除项目「${existing.name}」（${existing.code}）`,
+      metadata: { code: existing.code, name: existing.name },
+      ...getRequestAuditMeta(req),
+    },
+    webhook: {
+      event: "project.deleted",
+      data: {
+        projectId: existing.id,
+        code: existing.code,
+        name: existing.name,
+      },
+    },
+  });
+
   return NextResponse.json({ ok: true });
 }

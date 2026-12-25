@@ -929,6 +929,169 @@ export const EVM_HEALTH_STYLES: Record<EvmHealth, string> = {
   CRITICAL: "bg-rose-50 text-rose-700 border-rose-200",
 };
 
+export type NotificationType =
+  | "TASK_ASSIGNED"
+  | "TIMESHEET_SUBMITTED"
+  | "TIMESHEET_REVIEWED"
+  | "DEMAND_REVIEWED"
+  | "RAID_CRITICAL"
+  | "REPORT_PUBLISHED"
+  | "MEMBER_CHANGED"
+  | "SYSTEM";
+
+export type WebhookDeliveryStatus = "SUCCESS" | "FAILED" | "SKIPPED";
+
+export interface WebhookEventDef {
+  event: string;
+  label: string;
+  description: string;
+}
+
+export interface AuditLogDTO {
+  id: string;
+  workspaceId: string;
+  actorId: string | null;
+  actor?: ProjectOwnerDTO | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  entityLabel: string | null;
+  summary: string;
+  metadata: Record<string, unknown> | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+  createdAt: string;
+}
+
+export interface NotificationDTO {
+  id: string;
+  workspaceId: string;
+  recipientId: string;
+  actorId: string | null;
+  actor?: ProjectOwnerDTO | null;
+  type: NotificationType;
+  title: string;
+  body: string | null;
+  linkUrl: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface WebhookEndpointDTO {
+  id: string;
+  workspaceId: string;
+  name: string;
+  url: string;
+  secretPreview: string;
+  events: string[];
+  active: boolean;
+  description: string | null;
+  createdById: string | null;
+  createdBy?: ProjectOwnerDTO | null;
+  lastTriggeredAt: string | null;
+  lastStatusCode: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookDeliveryDTO {
+  id: string;
+  endpointId: string;
+  endpoint?: { id: string; name: string; url: string } | null;
+  workspaceId: string;
+  event: string;
+  status: WebhookDeliveryStatus;
+  statusCode: number | null;
+  durationMs: number | null;
+  requestPayload: Record<string, unknown> | null;
+  responseSnippet: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
+export const AUDIT_ENTITY_LABELS: Record<string, string> = {
+  PROJECT: "项目",
+  TASK: "WBS 任务",
+  BASELINE: "计划基线",
+  RAID: "RAID 台账",
+  REPORT: "健康度周报",
+  TIMESHEET: "工时单",
+  DEMAND: "需求立项",
+  FINANCE: "财务预算/成本",
+  MEMBER: "空间成员",
+  WORKSPACE: "工作空间",
+  WEBHOOK: "Webhook 集成",
+  EXPORT: "数据导出",
+};
+
+export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  PROJECT_CREATED: "创建项目",
+  PROJECT_UPDATED: "更新项目",
+  PROJECT_DELETED: "删除项目",
+  TASK_CREATED: "创建任务",
+  TASK_UPDATED: "更新任务",
+  TASK_COMPLETED: "完成任务",
+  TASK_IMPORTED: "导入 WBS",
+  BASELINE_CREATED: "固化基线",
+  RAID_CREATED: "新增 RAID",
+  REPORT_PUBLISHED: "发布周报",
+  TIMESHEET_SUBMITTED: "提交工时",
+  TIMESHEET_RECALLED: "撤回工时",
+  TIMESHEET_APPROVED: "批准工时",
+  TIMESHEET_REJECTED: "驳回工时",
+  DEMAND_SUBMITTED: "提交需求",
+  DEMAND_REVIEWING: "开始评审",
+  DEMAND_APPROVED: "批准需求",
+  DEMAND_REJECTED: "驳回需求",
+  DEMAND_CONVERTED: "需求立项",
+  COST_RECORDED: "登记成本",
+  MEMBER_ADDED: "添加成员",
+  MEMBER_ROLE_UPDATED: "变更角色",
+  MEMBER_REMOVED: "移除成员",
+  WORKSPACE_UPDATED: "更新空间设置",
+  WEBHOOK_CREATED: "创建 Webhook",
+  WEBHOOK_UPDATED: "更新 Webhook",
+  WEBHOOK_DELETED: "删除 Webhook",
+  WEBHOOK_TESTED: "测试 Webhook",
+  DATA_EXPORTED: "导出数据",
+};
+
+export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
+  TASK_ASSIGNED: "任务指派",
+  TIMESHEET_SUBMITTED: "工时待审",
+  TIMESHEET_REVIEWED: "工时结果",
+  DEMAND_REVIEWED: "需求评审",
+  RAID_CRITICAL: "风险预警",
+  REPORT_PUBLISHED: "周报动态",
+  MEMBER_CHANGED: "成员变更",
+  SYSTEM: "系统消息",
+};
+
+export const NOTIFICATION_TYPE_STYLES: Record<NotificationType, string> = {
+  TASK_ASSIGNED: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  TIMESHEET_SUBMITTED: "bg-amber-50 text-amber-700 border-amber-200",
+  TIMESHEET_REVIEWED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  DEMAND_REVIEWED: "bg-sky-50 text-sky-700 border-sky-200",
+  RAID_CRITICAL: "bg-rose-50 text-rose-700 border-rose-200",
+  REPORT_PUBLISHED: "bg-blue-50 text-blue-700 border-blue-200",
+  MEMBER_CHANGED: "bg-purple-50 text-purple-700 border-purple-200",
+  SYSTEM: "bg-slate-100 text-slate-700 border-slate-200",
+};
+
+export const WEBHOOK_DELIVERY_STATUS_LABELS: Record<WebhookDeliveryStatus, string> = {
+  SUCCESS: "成功",
+  FAILED: "失败",
+  SKIPPED: "演练模拟",
+};
+
+export const WEBHOOK_DELIVERY_STATUS_STYLES: Record<WebhookDeliveryStatus, string> = {
+  SUCCESS: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  FAILED: "bg-rose-50 text-rose-700 border-rose-200",
+  SKIPPED: "bg-slate-100 text-slate-700 border-slate-200",
+};
+
 export function getInitials(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return "OP";

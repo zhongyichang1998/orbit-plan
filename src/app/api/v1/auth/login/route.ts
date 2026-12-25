@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
 import { createSession, setSessionCookie } from "@/lib/auth";
+import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,21 @@ export async function POST(req: NextRequest) {
     }
 
     const email = parsed.data.email.toLowerCase();
+    const clientIp = extractClientIp(req);
+    const rate = checkRateLimit(`login:${clientIp}:${email}`, {
+      limit: 30,
+      windowMs: 5 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `登录尝试过于频繁，请 ${rate.retryAfterSeconds} 秒后再试` },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
+      );
+    }
+
     const user = await prisma.user.findUnique({
       where: { email },
       include: {

@@ -4,6 +4,11 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { serializeTimesheet } from "@/lib/serializers";
 import { validateTimesheetTransition } from "@/lib/timesheet";
+import {
+  emitGovernanceEvent,
+  getRequestAuditMeta,
+  getWorkspaceManagerUserIds,
+} from "@/lib/governance";
 import type { TimesheetStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -93,6 +98,96 @@ export async function POST(
         },
       },
     });
+
+    if (action === "SUBMIT") {
+      const approverIds = await getWorkspaceManagerUserIds(
+        auth.activeWorkspace.id,
+        "PROJECT_MANAGER"
+      );
+      await emitGovernanceEvent({
+        audit: {
+          workspaceId: auth.activeWorkspace.id,
+          actorId: auth.user.id,
+          action: "TIMESHEET_SUBMITTED",
+          entityType: "TIMESHEET",
+          entityId: updated.id,
+          entityLabel: `${updated.user.name} · ${updated.weekStart.toISOString().slice(0, 10)}`,
+          summary: `${updated.user.name} 提交周工时单（${updated.totalHours}h）等待审批`,
+          metadata: { totalHours: updated.totalHours, status: updated.status },
+          ...getRequestAuditMeta(req),
+        },
+        notification: {
+          recipientIds: approverIds,
+          type: "TIMESHEET_SUBMITTED",
+          title: `${updated.user.name} 提交了本周工时单（${updated.totalHours}h）等待审批`,
+          body: `周起始日 ${updated.weekStart.toISOString().slice(0, 10)}，请前往工时审批队列审核。`,
+          linkUrl: "/timesheets",
+          entityType: "TIMESHEET",
+          entityId: updated.id,
+        },
+        webhook: {
+          event: "timesheet.submitted",
+          data: {
+            timesheetId: updated.id,
+            userName: updated.user.name,
+            weekStart: updated.weekStart.toISOString().slice(0, 10),
+            totalHours: updated.totalHours,
+          },
+        },
+      });
+    } else if (action === "RECALL") {
+      await emitGovernanceEvent({
+        audit: {
+          workspaceId: auth.activeWorkspace.id,
+          actorId: auth.user.id,
+          action: "TIMESHEET_RECALLED",
+          entityType: "TIMESHEET",
+          entityId: updated.id,
+          entityLabel: `${updated.user.name} · ${updated.weekStart.toISOString().slice(0, 10)}`,
+          summary: `${updated.user.name} 撤回待审周工时单`,
+          metadata: { totalHours: updated.totalHours },
+          ...getRequestAuditMeta(req),
+        },
+      });
+    } else {
+      const approved = action === "APPROVE";
+      await emitGovernanceEvent({
+        audit: {
+          workspaceId: auth.activeWorkspace.id,
+          actorId: auth.user.id,
+          action: approved ? "TIMESHEET_APPROVED" : "TIMESHEET_REJECTED",
+          entityType: "TIMESHEET",
+          entityId: updated.id,
+          entityLabel: `${updated.user.name} · ${updated.weekStart.toISOString().slice(0, 10)}`,
+          summary: `${approved ? "批准" : "驳回"} ${updated.user.name} 的周工时单（${updated.totalHours}h）`,
+          metadata: {
+            totalHours: updated.totalHours,
+            comment: updated.reviewComment,
+          },
+          ...getRequestAuditMeta(req),
+        },
+        notification: {
+          recipientIds: [updated.userId],
+          type: "TIMESHEET_REVIEWED",
+          title: `你 ${updated.weekStart.toISOString().slice(0, 10)} 周的工时单已${approved ? "批准通过" : "被驳回"}`,
+          body: updated.reviewComment ? `审批意见：${updated.reviewComment}` : `总工时 ${updated.totalHours}h`,
+          linkUrl: "/timesheets",
+          entityType: "TIMESHEET",
+          entityId: updated.id,
+        },
+        webhook: {
+          event: "timesheet.reviewed",
+          data: {
+            timesheetId: updated.id,
+            action,
+            status: updated.status,
+            userName: updated.user.name,
+            totalHours: updated.totalHours,
+            comment: updated.reviewComment,
+          },
+        },
+      });
+    }
 
     return NextResponse.json({ timesheet: serializeTimesheet(updated) });
   } catch (error) {

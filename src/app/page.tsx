@@ -49,7 +49,7 @@ export default async function HomePage() {
                 星轨 · OrbitPlan
               </div>
               <div className="text-[11px] text-[var(--muted-foreground)]">
-                Phase 1 MVP · 个人 & 企业 PPM
+                v1.0 · 个人 & 企业全周期 PPM
               </div>
             </div>
           </div>
@@ -164,10 +164,10 @@ export default async function HomePage() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <h2 className="text-base font-semibold text-[var(--foreground)]">
-                持续演进路线（Phase 0 → Phase 5）
+                全周期能力已就绪（Phase 0 → Phase 5）
               </h2>
               <p className="text-sm text-[var(--muted-foreground)]">
-                当前已完成 Phase 1（MVP），后续将依次上线关键路径/基线/RAID、资源工时审批、PPM 组合与 EVM 财务核算。
+                已完成双空间底座、WBS/看板/甘特图、关键路径/基线/RAID/周报、资源池与工时审批、PPM 组合与 EVM 财务核算，以及审计日志、Excel/CSV 导入导出与 Webhook 集成。
               </p>
             </div>
             <Link
@@ -182,7 +182,7 @@ export default async function HomePage() {
 
       <footer className="border-t border-[var(--border)] bg-[var(--card)]">
         <div className="mx-auto max-w-6xl px-6 py-6 text-center text-xs text-[var(--muted-foreground)]">
-          星轨 · OrbitPlan（v0.2.0 · Phase 1 MVP）· Next.js 15 / Prisma 6 / PostgreSQL 16
+          星轨 · OrbitPlan（v1.0 · Phase 0–5 全量交付）· Next.js 15 / Prisma 6 / PostgreSQL 16
         </div>
       </footer>
     </div>

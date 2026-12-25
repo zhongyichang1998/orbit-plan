@@ -5,7 +5,7 @@
     "tagline": "Unified Personal & Enterprise Project / Portfolio Management (PPM) Platform"
   },
   "hero": {
-    "badge": "Phase 0 · Foundation Ready",
+    "badge": "v1.0 · Phases 0–5 Completed",
     "title": "From Personal Daily Tasks to Enterprise Portfolios",
     "description": "Balancing lightweight personal productivity with rigorous enterprise PPM governance. Switch seamlessly between personal and enterprise workspaces with a single account.",
     "primaryAction": "Repository & Milestones",
@@ -39,11 +39,11 @@
     "enterprise": {
       "badge": "ENTERPRISE PPM WORKSPACE",
       "title": "Enterprise PM & Portfolio Governance",
-      "description": "Multi-tenant workspaces with 6-tier RBAC built for iterative PPM expansion.",
+      "description": "Multi-tenant workspaces with 6-tier RBAC covering end-to-end PPM governance.",
       "items": [
         "Synchronized WBS tree, Kanban board, and custom SVG Gantt",
         "Dependencies, Critical Path (CPM), baselines, and RAID logs",
-        "Resource pools, timesheets, CAPEX/OPEX budgets, and EVM"
+        "Resource pools, timesheets, EVM finance, audit logs, and webhooks"
       ]
     }
   },
@@ -89,12 +89,12 @@
       {
         "code": "Phase 5",
         "title": "Production Hardening & Launch",
-        "description": "Audit logs, Excel/CSV import/export, notifications/webhooks, tuning, and custom domain launch.",
-        "status": "next"
+        "description": "Audit logs, Excel/CSV import/export, notifications/webhooks, security headers, rate limiting, and deployment readiness.",
+        "status": "completed"
       }
     ]
   },
   "footer": {
-    "note": "OrbitPlan (Phase 0 Foundation) · Next.js 15 / Prisma 6 / PostgreSQL 16 / Tailwind CSS v4"
+    "note": "OrbitPlan (v1.0 · Phases 0–5 Complete) · Next.js 15 / Prisma 6 / PostgreSQL 16 / Tailwind CSS v4"
   }
 }

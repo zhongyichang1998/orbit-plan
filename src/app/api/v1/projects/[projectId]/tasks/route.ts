@@ -5,6 +5,7 @@ import { requireApiAuth } from "@/lib/auth";
 import { parseOptionalDate, serializeWbsTask } from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
+import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
 
@@ -171,9 +172,39 @@ export async function POST(
       .sort((a, b) => compareWbsCodes(a.wbsCode, b.wbsCode))
       .map(serializeWbsTask);
 
+    const createdTask = sortedTasks.find((t) => t.id === result.createdId) ?? null;
+    if (createdTask) {
+      await emitGovernanceEvent({
+        audit: {
+          workspaceId: auth.activeWorkspace.id,
+          actorId: auth.user.id,
+          action: "TASK_CREATED",
+          entityType: "TASK",
+          entityId: createdTask.id,
+          entityLabel: createdTask.wbsCode,
+          summary: `新增 WBS 节点「${createdTask.wbsCode} ${createdTask.title}」`,
+          metadata: { projectId, type: createdTask.type, assigneeId: createdTask.assigneeId },
+          ...getRequestAuditMeta(req),
+        },
+        ...(createdTask.assigneeId && createdTask.assigneeId !== auth.user.id
+          ? {
+              notification: {
+                recipientIds: [createdTask.assigneeId],
+                type: "TASK_ASSIGNED" as const,
+                title: `${auth.user.name} 向你指派了任务「${createdTask.title}」`,
+                body: `WBS 编号 ${createdTask.wbsCode}，请及时确认排期与交付目标。`,
+                linkUrl: `/projects/${projectId}`,
+                entityType: "TASK",
+                entityId: createdTask.id,
+              },
+            }
+          : {}),
+      });
+    }
+
     return NextResponse.json(
       {
-        task: sortedTasks.find((t) => t.id === result.createdId) ?? null,
+        task: createdTask,
         tasks: sortedTasks,
         projectProgress: result.projectProgress,
       },

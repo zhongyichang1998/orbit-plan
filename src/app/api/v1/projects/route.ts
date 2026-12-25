@@ -6,6 +6,7 @@ import { requireApiAuth } from "@/lib/auth";
 import { parseOptionalDate, serializeProject } from "@/lib/serializers";
 import { buildTemplateTasks } from "@/lib/project-templates";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
+import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
 
@@ -212,6 +213,30 @@ export async function POST(req: NextRequest) {
           tasks: { select: { type: true, status: true } },
         },
       });
+    });
+
+    await emitGovernanceEvent({
+      audit: {
+        workspaceId: auth.activeWorkspace.id,
+        actorId: auth.user.id,
+        action: "PROJECT_CREATED",
+        entityType: "PROJECT",
+        entityId: project.id,
+        entityLabel: project.code,
+        summary: `创建项目「${project.name}」（模板：${parsed.data.template}）`,
+        metadata: { code: project.code, template: parsed.data.template, status: project.status },
+        ...getRequestAuditMeta(req),
+      },
+      webhook: {
+        event: "project.created",
+        data: {
+          projectId: project.id,
+          code: project.code,
+          name: project.name,
+          status: project.status,
+          template: parsed.data.template,
+        },
+      },
     });
 
     return NextResponse.json({ project: serializeProject(project) }, { status: 201 });

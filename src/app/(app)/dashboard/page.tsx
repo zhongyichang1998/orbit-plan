@@ -12,6 +12,7 @@ import {
   Gauge,
   ListTodo,
   PieChart,
+  ShieldCheck,
   TrendingUp,
 } from "lucide-react";
 import { getAuthContext } from "@/lib/auth";
@@ -169,13 +170,22 @@ export default async function DashboardPage() {
             实时汇总当前工作空间的项目健康度、整体进度、资源负载与待审批工时
           </p>
         </div>
-        <Link
-          href="/projects"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] shadow-sm transition-opacity hover:opacity-90"
-        >
-          进入项目管理
-          <ArrowRight className="h-4 w-4" />
-        </Link>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Link
+            href="/governance"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]"
+          >
+            <ShieldCheck className="h-4 w-4 text-[var(--primary)]" />
+            治理与审计
+          </Link>
+          <Link
+            href="/projects"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] shadow-sm transition-opacity hover:opacity-90"
+          >
+            进入项目管理
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
       </div>
 
       {/* KPI Summary */}

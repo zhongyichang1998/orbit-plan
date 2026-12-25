@@ -3,6 +3,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { parseOptionalDate, serializeStatusReport } from "@/lib/serializers";
+import {
+  emitGovernanceEvent,
+  getRequestAuditMeta,
+  getWorkspaceManagerUserIds,
+} from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +64,7 @@ export async function POST(
   const { projectId } = await context.params;
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true, progress: true, ragStatus: true },
+    select: { id: true, code: true, name: true, progress: true, ragStatus: true },
   });
   if (!project) {
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
@@ -105,6 +110,46 @@ export async function POST(
       }
 
       return report;
+    });
+
+    const pmoIds = await getWorkspaceManagerUserIds(auth.activeWorkspace.id, "PMO");
+    await emitGovernanceEvent({
+      audit: {
+        workspaceId: auth.activeWorkspace.id,
+        actorId: auth.user.id,
+        action: "REPORT_PUBLISHED",
+        entityType: "REPORT",
+        entityId: created.id,
+        entityLabel: `${project.code} · ${created.periodLabel}`,
+        summary: `发布项目「${project.name}」${created.periodLabel} 周报（健康度：${created.overallRag}）`,
+        metadata: {
+          projectId,
+          projectCode: project.code,
+          overallRag: created.overallRag,
+          progressSnapshot: created.progressSnapshot,
+        },
+        ...getRequestAuditMeta(req),
+      },
+      notification: {
+        recipientIds: pmoIds,
+        type: "REPORT_PUBLISHED",
+        title: `${auth.user.name} 发布了 ${project.code} ${created.periodLabel} 周报`,
+        body: created.summary.slice(0, 120),
+        linkUrl: `/projects/${projectId}`,
+        entityType: "REPORT",
+        entityId: created.id,
+      },
+      webhook: {
+        event: "report.published",
+        data: {
+          projectId,
+          projectCode: project.code,
+          periodLabel: created.periodLabel,
+          overallRag: created.overallRag,
+          progressSnapshot: created.progressSnapshot,
+          summary: created.summary,
+        },
+      },
     });
 
     return NextResponse.json(

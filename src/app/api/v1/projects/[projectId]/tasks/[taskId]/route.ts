@@ -5,6 +5,7 @@ import { requireApiAuth } from "@/lib/auth";
 import { parseOptionalDate, serializeWbsTask } from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
 import { recalculateProjectRollups, wouldCreateCycle } from "@/lib/wbs-rollup";
+import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
 
@@ -144,8 +145,66 @@ export async function PATCH(
       .sort((a, b) => compareWbsCodes(a.wbsCode, b.wbsCode))
       .map(serializeWbsTask);
 
+    const updatedTask = sortedTasks.find((t) => t.id === taskId) ?? null;
+    if (updatedTask) {
+      const assigneeChanged =
+        parsed.data.assigneeId !== undefined &&
+        updatedTask.assigneeId &&
+        updatedTask.assigneeId !== existing.assigneeId;
+      const justCompleted = existing.status !== "DONE" && updatedTask.status === "DONE";
+
+      if (assigneeChanged || justCompleted) {
+        await emitGovernanceEvent({
+          audit: {
+            workspaceId: auth.activeWorkspace.id,
+            actorId: auth.user.id,
+            action: justCompleted ? "TASK_COMPLETED" : "TASK_UPDATED",
+            entityType: "TASK",
+            entityId: updatedTask.id,
+            entityLabel: updatedTask.wbsCode,
+            summary: justCompleted
+              ? `完成任务「${updatedTask.wbsCode} ${updatedTask.title}」`
+              : `更新任务「${updatedTask.wbsCode} ${updatedTask.title}」指派人`,
+            metadata: {
+              projectId,
+              status: updatedTask.status,
+              assigneeId: updatedTask.assigneeId,
+            },
+            ...getRequestAuditMeta(req),
+          },
+          ...(assigneeChanged && updatedTask.assigneeId
+            ? {
+                notification: {
+                  recipientIds: [updatedTask.assigneeId],
+                  type: "TASK_ASSIGNED" as const,
+                  title: `${auth.user.name} 将任务「${updatedTask.title}」指派给了你`,
+                  body: `WBS 编号 ${updatedTask.wbsCode}，当前进度 ${updatedTask.progress}%。`,
+                  linkUrl: `/projects/${projectId}`,
+                  entityType: "TASK",
+                  entityId: updatedTask.id,
+                },
+              }
+            : {}),
+          ...(justCompleted
+            ? {
+                webhook: {
+                  event: "task.completed",
+                  data: {
+                    projectId,
+                    taskId: updatedTask.id,
+                    wbsCode: updatedTask.wbsCode,
+                    title: updatedTask.title,
+                    projectProgress: result.projectProgress,
+                  },
+                },
+              }
+            : {}),
+        });
+      }
+    }
+
     return NextResponse.json({
-      task: sortedTasks.find((t) => t.id === taskId) ?? null,
+      task: updatedTask,
       tasks: sortedTasks,
       projectProgress: result.projectProgress,
     });

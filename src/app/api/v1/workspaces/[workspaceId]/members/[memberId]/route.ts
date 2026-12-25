@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { canManageWorkspace } from "@/lib/permissions";
+import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +68,39 @@ export async function PATCH(
       },
     });
 
+    await emitGovernanceEvent({
+      audit: {
+        workspaceId,
+        actorId: auth.user.id,
+        action: "MEMBER_ROLE_UPDATED",
+        entityType: "MEMBER",
+        entityId: updated.userId,
+        entityLabel: updated.user.email,
+        summary: `将成员 ${updated.user.name} 角色从 ${target.role} 变更为 ${updated.role}`,
+        metadata: { email: updated.user.email, previousRole: target.role, nextRole: updated.role },
+        ...getRequestAuditMeta(req),
+      },
+      notification: {
+        recipientIds: [updated.userId],
+        type: "MEMBER_CHANGED",
+        title: `你的工作空间权限已调整为 ${updated.role}`,
+        body: `操作人：${auth.user.name}（原角色：${target.role}）`,
+        linkUrl: "/settings",
+        entityType: "MEMBER",
+        entityId: updated.id,
+      },
+      webhook: {
+        event: "member.changed",
+        data: {
+          action: "ROLE_UPDATED",
+          userId: updated.userId,
+          email: updated.user.email,
+          previousRole: target.role,
+          role: updated.role,
+        },
+      },
+    });
+
     return NextResponse.json({
       member: {
         id: updated.id,
@@ -84,7 +118,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ workspaceId: string; memberId: string }> }
 ) {
   const { auth, response } = await requireApiAuth();
@@ -105,6 +139,7 @@ export async function DELETE(
   try {
     const target = await prisma.workspaceMember.findFirst({
       where: { id: memberId, workspaceId },
+      include: { user: { select: { email: true, name: true } } },
     });
     if (!target) {
       return NextResponse.json({ error: "未找到该成员" }, { status: 404 });
@@ -123,6 +158,30 @@ export async function DELETE(
     }
 
     await prisma.workspaceMember.delete({ where: { id: memberId } });
+
+    await emitGovernanceEvent({
+      audit: {
+        workspaceId,
+        actorId: auth.user.id,
+        action: "MEMBER_REMOVED",
+        entityType: "MEMBER",
+        entityId: target.userId,
+        entityLabel: target.user.email,
+        summary: `将成员 ${target.user.name}（${target.user.email}）移出工作空间`,
+        metadata: { email: target.user.email, role: target.role },
+        ...getRequestAuditMeta(req),
+      },
+      webhook: {
+        event: "member.changed",
+        data: {
+          action: "REMOVED",
+          userId: target.userId,
+          email: target.user.email,
+          role: target.role,
+        },
+      },
+    });
+
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("Delete member error:", error);
