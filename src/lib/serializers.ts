@@ -1,13 +1,23 @@
 import type {
   BaselineSnapshotDTO,
+  BudgetCategory,
+  BudgetLineDTO,
+  BudgetType,
+  CostEntryDTO,
   DeliverableDTO,
   DeliverableStatus,
+  DemandRequestDTO,
+  DemandStatus,
   DepartmentDTO,
   DependencyType,
+  EvmSnapshotDTO,
   ImpactLevel,
   JobRoleDTO,
   PersonalTodoDTO,
+  PortfolioDTO,
+  PortfolioStatus,
   Priority,
+  ProgramDTO,
   ProjectBaselineDTO,
   ProjectDTO,
   ProjectStatus,
@@ -34,6 +44,10 @@ export function toIsoOrNull(value: Date | null | undefined): string | null {
 export function serializeProject(project: {
   id: string;
   workspaceId: string;
+  portfolioId?: string | null;
+  programId?: string | null;
+  portfolio?: { id: string; code: string; name: string } | null;
+  program?: { id: string; code: string; name: string } | null;
   code: string;
   name: string;
   description: string | null;
@@ -54,6 +68,10 @@ export function serializeProject(project: {
   return {
     id: project.id,
     workspaceId: project.workspaceId,
+    portfolioId: project.portfolioId ?? null,
+    programId: project.programId ?? null,
+    portfolio: project.portfolio ?? null,
+    program: project.program ?? null,
     code: project.code,
     name: project.name,
     description: project.description,
@@ -526,6 +544,243 @@ export function serializeTimesheet(ts: {
     })),
     createdAt: ts.createdAt.toISOString(),
     updatedAt: ts.updatedAt.toISOString(),
+  };
+}
+
+export function serializePortfolio(p: {
+  id: string;
+  workspaceId: string;
+  code: string;
+  name: string;
+  description: string | null;
+  strategicTheme: string | null;
+  status: string;
+  ragStatus: string;
+  ownerId: string | null;
+  owner?: { id: string; name: string; email: string } | null;
+  fiscalYear: number;
+  budgetCap: number;
+  createdAt: Date;
+  updatedAt: Date;
+  _count?: { programs: number; projects: number };
+}): PortfolioDTO {
+  return {
+    id: p.id,
+    workspaceId: p.workspaceId,
+    code: p.code,
+    name: p.name,
+    description: p.description,
+    strategicTheme: p.strategicTheme,
+    status: p.status as PortfolioStatus,
+    ragStatus: p.ragStatus as RagStatus,
+    ownerId: p.ownerId,
+    owner: p.owner ?? null,
+    fiscalYear: p.fiscalYear,
+    budgetCap: p.budgetCap,
+    programCount: p._count?.programs ?? 0,
+    projectCount: p._count?.projects ?? 0,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+  };
+}
+
+export function serializeProgram(p: {
+  id: string;
+  workspaceId: string;
+  portfolioId: string | null;
+  portfolio?: { id: string; code: string; name: string } | null;
+  code: string;
+  name: string;
+  description: string | null;
+  status: string;
+  ragStatus: string;
+  managerId: string | null;
+  manager?: { id: string; name: string; email: string } | null;
+  budgetCap: number;
+  startDate: Date | null;
+  endDate: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  _count?: { projects: number };
+}): ProgramDTO {
+  return {
+    id: p.id,
+    workspaceId: p.workspaceId,
+    portfolioId: p.portfolioId,
+    portfolio: p.portfolio ?? null,
+    code: p.code,
+    name: p.name,
+    description: p.description,
+    status: p.status as PortfolioStatus,
+    ragStatus: p.ragStatus as RagStatus,
+    managerId: p.managerId,
+    manager: p.manager ?? null,
+    budgetCap: p.budgetCap,
+    startDate: toIsoOrNull(p.startDate),
+    endDate: toIsoOrNull(p.endDate),
+    projectCount: p._count?.projects ?? 0,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+  };
+}
+
+export function serializeDemandRequest(d: {
+  id: string;
+  workspaceId: string;
+  code: string;
+  title: string;
+  description: string | null;
+  businessCase: string | null;
+  status: string;
+  priority: string;
+  requesterId: string | null;
+  requester?: { id: string; name: string; email: string } | null;
+  reviewerId: string | null;
+  reviewer?: { id: string; name: string; email: string } | null;
+  portfolioId: string | null;
+  portfolio?: { id: string; code: string; name: string } | null;
+  programId: string | null;
+  program?: { id: string; code: string; name: string } | null;
+  estimatedBudget: number;
+  expectedBenefit: number;
+  strategicScore: number;
+  valueScore: number;
+  urgencyScore: number;
+  riskScore: number;
+  weightedScore: number;
+  reviewNotes: string | null;
+  convertedProjectId: string | null;
+  convertedProject?: { id: string; code: string; name: string } | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): DemandRequestDTO {
+  return {
+    id: d.id,
+    workspaceId: d.workspaceId,
+    code: d.code,
+    title: d.title,
+    description: d.description,
+    businessCase: d.businessCase,
+    status: d.status as DemandStatus,
+    priority: d.priority as Priority,
+    requesterId: d.requesterId,
+    requester: d.requester ?? null,
+    reviewerId: d.reviewerId,
+    reviewer: d.reviewer ?? null,
+    portfolioId: d.portfolioId,
+    portfolio: d.portfolio ?? null,
+    programId: d.programId,
+    program: d.program ?? null,
+    estimatedBudget: d.estimatedBudget,
+    expectedBenefit: d.expectedBenefit,
+    strategicScore: d.strategicScore,
+    valueScore: d.valueScore,
+    urgencyScore: d.urgencyScore,
+    riskScore: d.riskScore,
+    weightedScore: d.weightedScore,
+    reviewNotes: d.reviewNotes,
+    convertedProjectId: d.convertedProjectId,
+    convertedProject: d.convertedProject ?? null,
+    createdAt: d.createdAt.toISOString(),
+    updatedAt: d.updatedAt.toISOString(),
+  };
+}
+
+export function serializeBudgetLine(b: {
+  id: string;
+  projectId: string;
+  name: string;
+  type: string;
+  category: string;
+  plannedAmount: number;
+  notes: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): BudgetLineDTO {
+  return {
+    id: b.id,
+    projectId: b.projectId,
+    name: b.name,
+    type: b.type as BudgetType,
+    category: b.category as BudgetCategory,
+    plannedAmount: b.plannedAmount,
+    notes: b.notes,
+    createdAt: b.createdAt.toISOString(),
+    updatedAt: b.updatedAt.toISOString(),
+  };
+}
+
+export function serializeCostEntry(c: {
+  id: string;
+  projectId: string;
+  budgetLineId: string | null;
+  budgetLine?: { id: string; name: string } | null;
+  title: string;
+  type: string;
+  category: string;
+  amount: number;
+  incurredDate: Date;
+  vendor: string | null;
+  notes: string | null;
+  recordedById: string | null;
+  recordedBy?: { id: string; name: string; email: string } | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): CostEntryDTO {
+  return {
+    id: c.id,
+    projectId: c.projectId,
+    budgetLineId: c.budgetLineId,
+    budgetLine: c.budgetLine ?? null,
+    title: c.title,
+    type: c.type as BudgetType,
+    category: c.category as BudgetCategory,
+    amount: c.amount,
+    incurredDate: c.incurredDate.toISOString(),
+    vendor: c.vendor,
+    notes: c.notes,
+    recordedById: c.recordedById,
+    recordedBy: c.recordedBy ?? null,
+    createdAt: c.createdAt.toISOString(),
+    updatedAt: c.updatedAt.toISOString(),
+  };
+}
+
+export function serializeEvmSnapshot(s: {
+  id: string;
+  projectId: string;
+  snapshotDate: Date;
+  label: string;
+  bac: number;
+  pv: number;
+  ev: number;
+  ac: number;
+  cpi: number;
+  spi: number;
+  eac: number;
+  vac: number;
+  notes: string | null;
+  createdById: string | null;
+  createdBy?: { id: string; name: string; email: string } | null;
+  createdAt: Date;
+}): EvmSnapshotDTO {
+  return {
+    id: s.id,
+    projectId: s.projectId,
+    snapshotDate: s.snapshotDate.toISOString(),
+    label: s.label,
+    bac: s.bac,
+    pv: s.pv,
+    ev: s.ev,
+    ac: s.ac,
+    cpi: s.cpi,
+    spi: s.spi,
+    eac: s.eac,
+    vac: s.vac,
+    notes: s.notes,
+    createdById: s.createdById,
+    createdBy: s.createdBy ?? null,
+    createdAt: s.createdAt.toISOString(),
   };
 }
 

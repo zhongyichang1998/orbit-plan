@@ -84,13 +84,13 @@
         "code": "Phase 4",
         "title": "PPM & Financial Cost Control",
         "description": "Demand intake and scoring, Portfolio → Program → Project rollups, budgets, EVM, and executive dashboard.",
-        "status": "next"
+        "status": "completed"
       },
       {
         "code": "Phase 5",
         "title": "Production Hardening & Launch",
         "description": "Audit logs, Excel/CSV import/export, notifications/webhooks, tuning, and custom domain launch.",
-        "status": "planned"
+        "status": "next"
       }
     ]
   },

@@ -10,6 +10,7 @@ import {
   serializeStatusReport,
   serializeWbsTask,
 } from "@/lib/serializers";
+import { loadProjectFinanceBundle } from "@/lib/project-finance";
 import { computeTaskEffortSummary } from "@/lib/timesheet";
 import { compareWbsCodes } from "@/lib/wbs";
 import { ProjectWorkspace } from "@/components/projects/project-workspace";
@@ -31,6 +32,8 @@ export default async function ProjectDetailPage({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     include: {
       owner: { select: { id: true, name: true, email: true } },
+      portfolio: { select: { id: true, code: true, name: true } },
+      program: { select: { id: true, code: true, name: true } },
       tasks: {
         include: { assignee: { select: { id: true, name: true, email: true } } },
       },
@@ -39,52 +42,61 @@ export default async function ProjectDetailPage({
 
   if (!project) notFound();
 
-  const [members, dependencies, baselines, raidItems, deliverables, reports, timesheetEntries] =
-    await Promise.all([
-      prisma.workspaceMember.findMany({
-        where: { workspaceId: auth.activeWorkspace.id },
-        include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
-        orderBy: { joinedAt: "asc" },
-      }),
-      prisma.taskDependency.findMany({
-        where: { projectId },
-        orderBy: { createdAt: "asc" },
-      }),
-      prisma.projectBaseline.findMany({
-        where: { projectId },
-        include: {
-          createdBy: { select: { id: true, name: true, email: true } },
-          snapshots: true,
-        },
-        orderBy: { createdAt: "desc" },
-      }),
-      prisma.raidItem.findMany({
-        where: { projectId },
-        include: { owner: { select: { id: true, name: true, email: true } } },
-        orderBy: { createdAt: "desc" },
-      }),
-      prisma.deliverable.findMany({
-        where: { projectId },
-        include: {
-          task: { select: { id: true, wbsCode: true, title: true } },
-          owner: { select: { id: true, name: true, email: true } },
-        },
-        orderBy: [{ dueDate: "asc" }, { createdAt: "desc" }],
-      }),
-      prisma.statusReport.findMany({
-        where: { projectId },
-        include: { author: { select: { id: true, name: true, email: true } } },
-        orderBy: [{ reportDate: "desc" }, { createdAt: "desc" }],
-      }),
-      prisma.timesheetEntry.findMany({
-        where: { projectId },
-        select: {
-          taskId: true,
-          hours: true,
-          timesheet: { select: { status: true } },
-        },
-      }),
-    ]);
+  const [
+    members,
+    dependencies,
+    baselines,
+    raidItems,
+    deliverables,
+    reports,
+    timesheetEntries,
+    financeBundle,
+  ] = await Promise.all([
+    prisma.workspaceMember.findMany({
+      where: { workspaceId: auth.activeWorkspace.id },
+      include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+      orderBy: { joinedAt: "asc" },
+    }),
+    prisma.taskDependency.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.projectBaseline.findMany({
+      where: { projectId },
+      include: {
+        createdBy: { select: { id: true, name: true, email: true } },
+        snapshots: true,
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.raidItem.findMany({
+      where: { projectId },
+      include: { owner: { select: { id: true, name: true, email: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.deliverable.findMany({
+      where: { projectId },
+      include: {
+        task: { select: { id: true, wbsCode: true, title: true } },
+        owner: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: [{ dueDate: "asc" }, { createdAt: "desc" }],
+    }),
+    prisma.statusReport.findMany({
+      where: { projectId },
+      include: { author: { select: { id: true, name: true, email: true } } },
+      orderBy: [{ reportDate: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.timesheetEntry.findMany({
+      where: { projectId },
+      select: {
+        taskId: true,
+        hours: true,
+        timesheet: { select: { status: true } },
+      },
+    }),
+    loadProjectFinanceBundle(auth.activeWorkspace.id, projectId),
+  ]);
 
   const sortedTasks = [...project.tasks]
     .sort((a, b) => compareWbsCodes(a.wbsCode, b.wbsCode))
@@ -118,6 +130,7 @@ export default async function ProjectDetailPage({
       initialDeliverables={deliverables.map(serializeDeliverable)}
       initialReports={reports.map(serializeStatusReport)}
       effortSummary={effortSummary}
+      financeBundle={financeBundle!}
       members={members.map((m) => ({
         id: m.id,
         workspaceId: m.workspaceId,

@@ -53,6 +53,6 @@ User (统一账号 + scrypt 密码哈希)
 - **Phase 0**：`User`、`Workspace`、`WorkspaceMember`。
 - **Phase 1**：`Session`、`Project`、`WbsTask`、`PersonalTodo` 及状态/健康度/优先级/任务类型枚举。
 - **Phase 2**：`TaskDependency`、`ProjectBaseline`、`BaselineTaskSnapshot`、`RaidItem`、`Deliverable`、`StatusReport`，配套纯算法模块 `src/lib/cpm.ts` 与 `src/lib/baseline.ts`。
-- **Phase 3（当前）**：`Department`、`JobRole`、`ResourceProfile`、`ResourceAllocation`、`Timesheet`、`TimesheetEntry`，配套纯算法模块 `src/lib/resource-capacity.ts` 与 `src/lib/timesheet.ts`（UTC 周一归一化、工作日折算与审批状态机）。
-- **Phase 4**：`DemandRequest`、`Portfolio`、`Program`、`BudgetLine`、`CostEntry`、`EvmSnapshot`。
+- **Phase 3**：`Department`、`JobRole`、`ResourceProfile`、`ResourceAllocation`、`Timesheet`、`TimesheetEntry`，配套纯算法模块 `src/lib/resource-capacity.ts` 与 `src/lib/timesheet.ts`（UTC 周一归一化、工作日折算与审批状态机）。
+- **Phase 4（当前）**：`Portfolio`、`Program`、`DemandRequest`、`BudgetLine`、`CostEntry`、`EvmSnapshot`，配套纯算法模块 `src/lib/evm.ts`、`src/lib/ppm.ts` 与服务端汇总模块 `src/lib/project-finance.ts`（四维打分、三级防双计聚合、CAPEX/OPEX 与实时工时联动 EVM 核算）。
 - **Phase 5**：`AuditLog`、`Notification`、`WebhookEndpoint`。

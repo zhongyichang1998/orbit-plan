@@ -99,6 +99,10 @@ export interface ProjectOwnerDTO {
 export interface ProjectDTO {
   id: string;
   workspaceId: string;
+  portfolioId?: string | null;
+  programId?: string | null;
+  portfolio?: { id: string; code: string; name: string } | null;
+  program?: { id: string; code: string; name: string } | null;
   code: string;
   name: string;
   description: string | null;
@@ -622,6 +626,307 @@ export const TIMESHEET_STATUS_STYLES: Record<TimesheetStatus, string> = {
   SUBMITTED: "bg-amber-50 text-amber-700 border-amber-200",
   APPROVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
   REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
+};
+
+export type PortfolioStatus = "ACTIVE" | "ON_HOLD" | "ARCHIVED";
+
+export type DemandStatus =
+  | "DRAFT"
+  | "SUBMITTED"
+  | "REVIEWING"
+  | "APPROVED"
+  | "REJECTED"
+  | "CONVERTED";
+
+export type DemandAction = "SUBMIT" | "START_REVIEW" | "APPROVE" | "REJECT" | "CONVERT";
+
+export type BudgetType = "CAPEX" | "OPEX";
+
+export type BudgetCategory =
+  | "LABOR"
+  | "HARDWARE"
+  | "SOFTWARE"
+  | "VENDOR"
+  | "TRAVEL"
+  | "OTHER";
+
+export type EvmHealth = "HEALTHY" | "WATCH" | "CRITICAL";
+
+export interface PortfolioDTO {
+  id: string;
+  workspaceId: string;
+  code: string;
+  name: string;
+  description: string | null;
+  strategicTheme: string | null;
+  status: PortfolioStatus;
+  ragStatus: RagStatus;
+  ownerId: string | null;
+  owner?: ProjectOwnerDTO | null;
+  fiscalYear: number;
+  budgetCap: number;
+  programCount?: number;
+  projectCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProgramDTO {
+  id: string;
+  workspaceId: string;
+  portfolioId: string | null;
+  portfolio?: { id: string; code: string; name: string } | null;
+  code: string;
+  name: string;
+  description: string | null;
+  status: PortfolioStatus;
+  ragStatus: RagStatus;
+  managerId: string | null;
+  manager?: ProjectOwnerDTO | null;
+  budgetCap: number;
+  startDate: string | null;
+  endDate: string | null;
+  projectCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DemandRequestDTO {
+  id: string;
+  workspaceId: string;
+  code: string;
+  title: string;
+  description: string | null;
+  businessCase: string | null;
+  status: DemandStatus;
+  priority: Priority;
+  requesterId: string | null;
+  requester?: ProjectOwnerDTO | null;
+  reviewerId: string | null;
+  reviewer?: ProjectOwnerDTO | null;
+  portfolioId: string | null;
+  portfolio?: { id: string; code: string; name: string } | null;
+  programId: string | null;
+  program?: { id: string; code: string; name: string } | null;
+  estimatedBudget: number;
+  expectedBenefit: number;
+  strategicScore: number;
+  valueScore: number;
+  urgencyScore: number;
+  riskScore: number;
+  weightedScore: number;
+  reviewNotes: string | null;
+  convertedProjectId: string | null;
+  convertedProject?: { id: string; code: string; name: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BudgetLineDTO {
+  id: string;
+  projectId: string;
+  name: string;
+  type: BudgetType;
+  category: BudgetCategory;
+  plannedAmount: number;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CostEntryDTO {
+  id: string;
+  projectId: string;
+  budgetLineId: string | null;
+  budgetLine?: { id: string; name: string } | null;
+  title: string;
+  type: BudgetType;
+  category: BudgetCategory;
+  amount: number;
+  incurredDate: string;
+  vendor: string | null;
+  notes: string | null;
+  recordedById: string | null;
+  recordedBy?: ProjectOwnerDTO | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EvmSnapshotDTO {
+  id: string;
+  projectId: string;
+  snapshotDate: string;
+  label: string;
+  bac: number;
+  pv: number;
+  ev: number;
+  ac: number;
+  cpi: number;
+  spi: number;
+  eac: number;
+  vac: number;
+  notes: string | null;
+  createdById: string | null;
+  createdBy?: ProjectOwnerDTO | null;
+  createdAt: string;
+}
+
+export interface EvmCategoryBreakdownDTO {
+  category: BudgetCategory;
+  planned: number;
+  actual: number;
+  burnPct: number;
+}
+
+export interface EvmMetricsDTO {
+  bac: number;
+  capexPlanned: number;
+  opexPlanned: number;
+  capexActual: number;
+  opexActual: number;
+  approvedLaborCost: number;
+  pendingLaborCost: number;
+  manualCostTotal: number;
+  schedulePlannedPct: number;
+  pv: number;
+  ev: number;
+  ac: number;
+  cv: number;
+  sv: number;
+  cpi: number;
+  spi: number;
+  eac: number;
+  etc: number;
+  vac: number;
+  tcpi: number | null;
+  budgetBurnPct: number;
+  health: EvmHealth;
+  byCategory: EvmCategoryBreakdownDTO[];
+}
+
+export interface ProjectFinancialSummaryDTO {
+  project: ProjectDTO;
+  evm: EvmMetricsDTO;
+  highRaidCount: number;
+}
+
+export interface ProgramRollupDTO {
+  program: ProgramDTO;
+  projectCount: number;
+  avgProgress: number;
+  bac: number;
+  pv: number;
+  ev: number;
+  ac: number;
+  cpi: number;
+  spi: number;
+  health: EvmHealth;
+  capexPlanned: number;
+  opexPlanned: number;
+  capexActual: number;
+  opexActual: number;
+  highRaidCount: number;
+  projects: ProjectFinancialSummaryDTO[];
+}
+
+export interface PortfolioRollupDTO {
+  portfolio: PortfolioDTO;
+  programCount: number;
+  projectCount: number;
+  avgProgress: number;
+  bac: number;
+  pv: number;
+  ev: number;
+  ac: number;
+  cpi: number;
+  spi: number;
+  health: EvmHealth;
+  capexPlanned: number;
+  opexPlanned: number;
+  capexActual: number;
+  opexActual: number;
+  highRaidCount: number;
+  programs: ProgramRollupDTO[];
+  directProjects: ProjectFinancialSummaryDTO[];
+}
+
+export interface ExecutiveSummaryDTO {
+  portfolioCount: number;
+  programCount: number;
+  projectCount: number;
+  activeProjectCount: number;
+  totalBac: number;
+  totalPv: number;
+  totalEv: number;
+  totalAc: number;
+  overallCpi: number;
+  overallSpi: number;
+  overallHealth: EvmHealth;
+  capexPlanned: number;
+  opexPlanned: number;
+  capexActual: number;
+  opexActual: number;
+  ragCounts: Record<RagStatus, number>;
+  pendingDemandCount: number;
+  highRaidCount: number;
+  portfolios: PortfolioRollupDTO[];
+  unassignedProjects: ProjectFinancialSummaryDTO[];
+}
+
+export const PORTFOLIO_STATUS_LABELS: Record<PortfolioStatus, string> = {
+  ACTIVE: "运行中",
+  ON_HOLD: "已暂停",
+  ARCHIVED: "已归档",
+};
+
+export const PORTFOLIO_STATUS_STYLES: Record<PortfolioStatus, string> = {
+  ACTIVE: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  ON_HOLD: "bg-amber-50 text-amber-700 border-amber-200",
+  ARCHIVED: "bg-zinc-100 text-zinc-500 border-zinc-200",
+};
+
+export const DEMAND_STATUS_LABELS: Record<DemandStatus, string> = {
+  DRAFT: "草稿",
+  SUBMITTED: "待评审",
+  REVIEWING: "评审中",
+  APPROVED: "已批准",
+  REJECTED: "已驳回",
+  CONVERTED: "已立项",
+};
+
+export const DEMAND_STATUS_STYLES: Record<DemandStatus, string> = {
+  DRAFT: "bg-slate-100 text-slate-700 border-slate-200",
+  SUBMITTED: "bg-sky-50 text-sky-700 border-sky-200",
+  REVIEWING: "bg-amber-50 text-amber-700 border-amber-200",
+  APPROVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
+  CONVERTED: "bg-indigo-50 text-indigo-700 border-indigo-200",
+};
+
+export const BUDGET_TYPE_LABELS: Record<BudgetType, string> = {
+  CAPEX: "资本性支出 (CAPEX)",
+  OPEX: "运营性支出 (OPEX)",
+};
+
+export const BUDGET_CATEGORY_LABELS: Record<BudgetCategory, string> = {
+  LABOR: "人力成本",
+  HARDWARE: "硬件设施",
+  SOFTWARE: "软件订阅",
+  VENDOR: "外包/供应商",
+  TRAVEL: "差旅会议",
+  OTHER: "其他费用",
+};
+
+export const EVM_HEALTH_LABELS: Record<EvmHealth, string> = {
+  HEALTHY: "受控健康",
+  WATCH: "需关注",
+  CRITICAL: "偏差预警",
+};
+
+export const EVM_HEALTH_STYLES: Record<EvmHealth, string> = {
+  HEALTHY: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  WATCH: "bg-amber-50 text-amber-700 border-amber-200",
+  CRITICAL: "bg-rose-50 text-rose-700 border-rose-200",
 };
 
 export function getInitials(name: string): string {

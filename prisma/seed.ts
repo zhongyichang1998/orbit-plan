@@ -1,7 +1,11 @@
 import {
+  BudgetCategory,
+  BudgetType,
   DeliverableStatus,
+  DemandStatus,
   DependencyType,
   ImpactLevel,
+  PortfolioStatus,
   PrismaClient,
   Priority,
   ProjectStatus,
@@ -18,6 +22,7 @@ import { addDays, startOfDay } from "date-fns";
 import { hashPassword } from "../src/lib/password";
 import { recalculateProjectRollups } from "../src/lib/wbs-rollup";
 import { normalizeWeekStart } from "../src/lib/timesheet";
+import { computeDemandWeightedScore } from "../src/lib/ppm";
 
 const prisma = new PrismaClient();
 
@@ -1527,7 +1532,476 @@ async function main() {
     ],
   });
 
-  console.log("Phase 3 seed completed:", {
+  // 17. Seed Phase 4 Portfolios & Programs
+  const ptfCore = await prisma.portfolio.upsert({
+    where: { workspaceId_code: { workspaceId: enterpriseWs.id, code: "PTF-2026-CORE" } },
+    update: {
+      name: "核心技术架构升级组合",
+      description: "围绕云原生、高可用底座与交易弹性扩容的年度战略投资组合。",
+      strategicTheme: "技术自主与韧性架构",
+      status: PortfolioStatus.ACTIVE,
+      ragStatus: RagStatus.GREEN,
+      ownerId: pmoUser.id,
+      fiscalYear: 2026,
+      budgetCap: 3000000,
+    },
+    create: {
+      id: "seed-ptf-core",
+      workspaceId: enterpriseWs.id,
+      code: "PTF-2026-CORE",
+      name: "核心技术架构升级组合",
+      description: "围绕云原生、高可用底座与交易弹性扩容的年度战略投资组合。",
+      strategicTheme: "技术自主与韧性架构",
+      status: PortfolioStatus.ACTIVE,
+      ragStatus: RagStatus.GREEN,
+      ownerId: pmoUser.id,
+      fiscalYear: 2026,
+      budgetCap: 3000000,
+    },
+  });
+
+  const ptfComp = await prisma.portfolio.upsert({
+    where: { workspaceId_code: { workspaceId: enterpriseWs.id, code: "PTF-2026-COMP" } },
+    update: {
+      name: "数据智能与合规治理组合",
+      description: "聚焦集团经营分析中台建设及信息安全等保三级合规交付。",
+      strategicTheme: "数据驱动与安全合规",
+      status: PortfolioStatus.ACTIVE,
+      ragStatus: RagStatus.AMBER,
+      ownerId: demoUser.id,
+      fiscalYear: 2026,
+      budgetCap: 1800000,
+    },
+    create: {
+      id: "seed-ptf-comp",
+      workspaceId: enterpriseWs.id,
+      code: "PTF-2026-COMP",
+      name: "数据智能与合规治理组合",
+      description: "聚焦集团经营分析中台建设及信息安全等保三级合规交付。",
+      strategicTheme: "数据驱动与安全合规",
+      status: PortfolioStatus.ACTIVE,
+      ragStatus: RagStatus.AMBER,
+      ownerId: demoUser.id,
+      fiscalYear: 2026,
+      budgetCap: 1800000,
+    },
+  });
+
+  const prgCloud = await prisma.program.upsert({
+    where: { workspaceId_code: { workspaceId: enterpriseWs.id, code: "PRG-2026-CLOUD" } },
+    update: {
+      portfolioId: ptfCore.id,
+      name: "云原生与高可用项目群",
+      description: "统筹核心交易系统拆分、容器平台扩容与容灾演练专项。",
+      status: PortfolioStatus.ACTIVE,
+      ragStatus: RagStatus.GREEN,
+      managerId: pmUser.id,
+      budgetCap: 1500000,
+      startDate: d(-30),
+      endDate: d(90),
+    },
+    create: {
+      id: "seed-prg-cloud",
+      workspaceId: enterpriseWs.id,
+      portfolioId: ptfCore.id,
+      code: "PRG-2026-CLOUD",
+      name: "云原生与高可用项目群",
+      description: "统筹核心交易系统拆分、容器平台扩容与容灾演练专项。",
+      status: PortfolioStatus.ACTIVE,
+      ragStatus: RagStatus.GREEN,
+      managerId: pmUser.id,
+      budgetCap: 1500000,
+      startDate: d(-30),
+      endDate: d(90),
+    },
+  });
+
+  const prgData = await prisma.program.upsert({
+    where: { workspaceId_code: { workspaceId: enterpriseWs.id, code: "PRG-2026-DATA" } },
+    update: {
+      portfolioId: ptfComp.id,
+      name: "数据底座与合规项目群",
+      description: "覆盖集团数据中台二期指标体系与年度等保测评改造。",
+      status: PortfolioStatus.ACTIVE,
+      ragStatus: RagStatus.AMBER,
+      managerId: pmoUser.id,
+      budgetCap: 1200000,
+      startDate: d(-20),
+      endDate: d(120),
+    },
+    create: {
+      id: "seed-prg-data",
+      workspaceId: enterpriseWs.id,
+      portfolioId: ptfComp.id,
+      code: "PRG-2026-DATA",
+      name: "数据底座与合规项目群",
+      description: "覆盖集团数据中台二期指标体系与年度等保测评改造。",
+      status: PortfolioStatus.ACTIVE,
+      ragStatus: RagStatus.AMBER,
+      managerId: pmoUser.id,
+      budgetCap: 1200000,
+      startDate: d(-20),
+      endDate: d(120),
+    },
+  });
+
+  // Link seeded enterprise projects to portfolios & programs
+  await prisma.project.update({
+    where: { id: prj1.id },
+    data: { portfolioId: ptfCore.id, programId: prgCloud.id },
+  });
+  await prisma.project.update({
+    where: { id: prj2.id },
+    data: { portfolioId: ptfComp.id, programId: prgData.id },
+  });
+  await prisma.project.update({
+    where: { id: prj3.id },
+    data: { portfolioId: ptfComp.id, programId: prgData.id },
+  });
+
+  // 18. Seed Demand Requests (4 items)
+  const demandsData = [
+    {
+      code: "DMD-001",
+      title: "AI 智能客服知识库与工单分流平台",
+      description: "构建企业级 RAG 知识检索，自动化处理 60% 常见客户咨询与故障定级。",
+      businessCase: "预计年化节省人工客服成本 ¥680,000，平均响应时长从 45 分钟降至 3 分钟。",
+      status: DemandStatus.REVIEWING,
+      priority: Priority.HIGH,
+      requesterId: pmUser.id,
+      reviewerId: pmoUser.id,
+      portfolioId: ptfCore.id,
+      programId: prgCloud.id,
+      estimatedBudget: 450000,
+      expectedBenefit: 980000,
+      strategicScore: 5,
+      valueScore: 5,
+      urgencyScore: 4,
+      riskScore: 3,
+      reviewNotes: "正在评估大模型私有化推理 GPU 预算与数据脱敏方案。",
+    },
+    {
+      code: "DMD-002",
+      title: "供应链供应商协同门户升级",
+      description: "打通采购订单、对账发票与交付进度线上化闭环。",
+      businessCase: "缩短采购结算周期 40%，降低手工对账错漏率。",
+      status: DemandStatus.APPROVED,
+      priority: Priority.HIGH,
+      requesterId: demoUser.id,
+      reviewerId: pmoUser.id,
+      portfolioId: ptfComp.id,
+      programId: prgData.id,
+      estimatedBudget: 360000,
+      expectedBenefit: 820000,
+      strategicScore: 4,
+      valueScore: 5,
+      urgencyScore: 4,
+      riskScore: 2,
+      reviewNotes: "立项委员会全票通过，可随时一键转化为正式项目。",
+    },
+    {
+      code: "DMD-003",
+      title: "移动端项目审批与周报快填小程序",
+      description: "支持管理层在飞书/企微端完成工时审批、立项评审与红黄灯周报速览。",
+      businessCase: "提升工时填报按时率与管理层审批效率。",
+      status: DemandStatus.SUBMITTED,
+      priority: Priority.MEDIUM,
+      requesterId: devUser.id,
+      reviewerId: null,
+      portfolioId: ptfCore.id,
+      programId: prgCloud.id,
+      estimatedBudget: 220000,
+      expectedBenefit: 410000,
+      strategicScore: 4,
+      valueScore: 3,
+      urgencyScore: 3,
+      riskScore: 2,
+      reviewNotes: null,
+    },
+    {
+      code: "DMD-004",
+      title: "旧版离线 BI 报表导出引擎重构",
+      description: "重写遗留 Kettle 脚本及定时导出服务。",
+      businessCase: "因数据中台二期已涵盖实时看板能力，ROI 偏低。",
+      status: DemandStatus.REJECTED,
+      priority: Priority.LOW,
+      requesterId: devUser.id,
+      reviewerId: pmoUser.id,
+      portfolioId: ptfComp.id,
+      programId: prgData.id,
+      estimatedBudget: 280000,
+      expectedBenefit: 190000,
+      strategicScore: 2,
+      valueScore: 2,
+      urgencyScore: 2,
+      riskScore: 4,
+      reviewNotes: "与集团数据中台二期建设范围重叠，建议待二期上线后直接下线旧引擎。",
+    },
+  ];
+
+  for (const dm of demandsData) {
+    const weightedScore = computeDemandWeightedScore({
+      strategicScore: dm.strategicScore,
+      valueScore: dm.valueScore,
+      urgencyScore: dm.urgencyScore,
+      riskScore: dm.riskScore,
+    });
+    await prisma.demandRequest.upsert({
+      where: { workspaceId_code: { workspaceId: enterpriseWs.id, code: dm.code } },
+      update: { ...dm, weightedScore },
+      create: {
+        workspaceId: enterpriseWs.id,
+        ...dm,
+        weightedScore,
+      },
+    });
+  }
+
+  // 19. Seed Budget Lines (7 items across PRJ-2026-001/002/003)
+  const budgetLinesData = [
+    {
+      id: "seed-bgt-p1-hw",
+      projectId: prj1.id,
+      name: "K8s 生产与压测节点扩容",
+      type: BudgetType.CAPEX,
+      category: BudgetCategory.HARDWARE,
+      plannedAmount: 200000,
+      notes: "含双可用区云主机与负载均衡资源",
+    },
+    {
+      id: "seed-bgt-p1-sw",
+      projectId: prj1.id,
+      name: "APM 可观测性与网关企业授权",
+      type: BudgetType.CAPEX,
+      category: BudgetCategory.SOFTWARE,
+      plannedAmount: 150000,
+      notes: "年度许可证采购",
+    },
+    {
+      id: "seed-bgt-p1-labor",
+      projectId: prj1.id,
+      name: "核心研发与架构人力预算",
+      type: BudgetType.OPEX,
+      category: BudgetCategory.LABOR,
+      plannedAmount: 500000,
+      notes: "关联工时审批自动归集实际人力成本",
+    },
+    {
+      id: "seed-bgt-p2-sw",
+      projectId: prj2.id,
+      name: "湖仓一体存储与计算订阅",
+      type: BudgetType.CAPEX,
+      category: BudgetCategory.SOFTWARE,
+      plannedAmount: 180000,
+      notes: "年度 SaaS 计算包",
+    },
+    {
+      id: "seed-bgt-p2-labor",
+      projectId: prj2.id,
+      name: "数据工程与开发人力预算",
+      type: BudgetType.OPEX,
+      category: BudgetCategory.LABOR,
+      plannedAmount: 400000,
+      notes: "含指标口径梳理与 API 联调",
+    },
+    {
+      id: "seed-bgt-p3-vendor",
+      projectId: prj3.id,
+      name: "第三方等保测评机构服务费",
+      type: BudgetType.OPEX,
+      category: BudgetCategory.VENDOR,
+      plannedAmount: 200000,
+      notes: "含渗透测试与整改复测",
+    },
+    {
+      id: "seed-bgt-p3-labor",
+      projectId: prj3.id,
+      name: "安全整改内部人力预算",
+      type: BudgetType.OPEX,
+      category: BudgetCategory.LABOR,
+      plannedAmount: 120000,
+      notes: "内部配合与基线加固",
+    },
+  ];
+
+  for (const bl of budgetLinesData) {
+    await prisma.budgetLine.upsert({
+      where: { id: bl.id },
+      update: bl,
+      create: bl,
+    });
+  }
+
+  // 20. Seed Manual Cost Entries (5 items across PRJ-2026-001/002)
+  const costEntriesData = [
+    {
+      id: "seed-cost-p1-1",
+      projectId: prj1.id,
+      budgetLineId: "seed-bgt-p1-hw",
+      title: "第一批云原生容器节点采购",
+      type: BudgetType.CAPEX,
+      category: BudgetCategory.HARDWARE,
+      amount: 160000,
+      incurredDate: d(-14),
+      vendor: "星云云计算",
+      notes: "已完成资源交付与验收",
+      recordedById: pmUser.id,
+    },
+    {
+      id: "seed-cost-p1-2",
+      projectId: prj1.id,
+      budgetLineId: "seed-bgt-p1-sw",
+      title: "链路追踪 APM 企业版首期款",
+      type: BudgetType.CAPEX,
+      category: BudgetCategory.SOFTWARE,
+      amount: 120000,
+      incurredDate: d(-9),
+      vendor: "观星科技",
+      notes: "合同编号 SW-2026-018",
+      recordedById: pmoUser.id,
+    },
+    {
+      id: "seed-cost-p1-3",
+      projectId: prj1.id,
+      budgetLineId: "seed-bgt-p1-labor",
+      title: "外部数据库专家双写评审咨询",
+      type: BudgetType.OPEX,
+      category: BudgetCategory.VENDOR,
+      amount: 45000,
+      incurredDate: d(-5),
+      vendor: "极客数据库咨询",
+      notes: "一次性架构评估报告",
+      recordedById: pmUser.id,
+    },
+    {
+      id: "seed-cost-p2-1",
+      projectId: prj2.id,
+      budgetLineId: "seed-bgt-p2-sw",
+      title: "湖仓计算资源超额扩容账单",
+      type: BudgetType.CAPEX,
+      category: BudgetCategory.SOFTWARE,
+      amount: 145000,
+      incurredDate: d(-10),
+      vendor: "星云云计算",
+      notes: "因历史 ERP 全量清洗产生额外弹性开销",
+      recordedById: demoUser.id,
+    },
+    {
+      id: "seed-cost-p2-2",
+      projectId: prj2.id,
+      budgetLineId: "seed-bgt-p2-labor",
+      title: "ETL 数据清洗外包驻场结算",
+      type: BudgetType.OPEX,
+      category: BudgetCategory.VENDOR,
+      amount: 78000,
+      incurredDate: d(-4),
+      vendor: "数海软件服务",
+      notes: "阶段性里程碑延期导致驻场延期加付",
+      recordedById: demoUser.id,
+    },
+  ];
+
+  for (const ce of costEntriesData) {
+    await prisma.costEntry.upsert({
+      where: { id: ce.id },
+      update: ce,
+      create: ce,
+    });
+  }
+
+  // 21. Seed Historical EVM Snapshots (5 items: 3 for PRJ-2026-001, 2 for PRJ-2026-002)
+  const evmSnapshotsData = [
+    {
+      id: "seed-evm-p1-w49",
+      projectId: prj1.id,
+      snapshotDate: d(-21),
+      label: "W49 周快照",
+      bac: 850000,
+      pv: 170000,
+      ev: 153000,
+      ac: 145000,
+      cpi: 1.055,
+      spi: 0.9,
+      eac: 805687.2,
+      vac: 44312.8,
+      notes: "项目启动阶段采购节奏平稳",
+      createdById: pmUser.id,
+    },
+    {
+      id: "seed-evm-p1-w50",
+      projectId: prj1.id,
+      snapshotDate: d(-14),
+      label: "W50 周快照",
+      bac: 850000,
+      pv: 340000,
+      ev: 340000,
+      ac: 280000,
+      cpi: 1.214,
+      spi: 1,
+      eac: 700164.74,
+      vac: 149835.26,
+      notes: "架构评审提前签核，进度回归基线",
+      createdById: pmUser.id,
+    },
+    {
+      id: "seed-evm-p1-w51",
+      projectId: prj1.id,
+      snapshotDate: d(-7),
+      label: "W51 周快照",
+      bac: 850000,
+      pv: 476000,
+      ev: 467500,
+      ac: 325000,
+      cpi: 1.438,
+      spi: 0.982,
+      eac: 591098.75,
+      vac: 258901.25,
+      notes: "核心服务拆分高效推进，成本余量充足",
+      createdById: pmUser.id,
+    },
+    {
+      id: "seed-evm-p2-w50",
+      projectId: prj2.id,
+      snapshotDate: d(-14),
+      label: "W50 周快照",
+      bac: 580000,
+      pv: 174000,
+      ev: 116000,
+      ac: 145000,
+      cpi: 0.8,
+      spi: 0.667,
+      eac: 725000,
+      vac: -145000,
+      notes: "子公司数据口径差异引起初步成本超支",
+      createdById: pmoUser.id,
+    },
+    {
+      id: "seed-evm-p2-w51",
+      projectId: prj2.id,
+      snapshotDate: d(-7),
+      label: "W51 周快照",
+      bac: 580000,
+      pv: 261000,
+      ev: 162400,
+      ac: 223000,
+      cpi: 0.728,
+      spi: 0.622,
+      eac: 796703.3,
+      vac: -216703.3,
+      notes: "外包清洗工作量增加，已纳入 PMO 重点督办",
+      createdById: pmoUser.id,
+    },
+  ];
+
+  for (const snap of evmSnapshotsData) {
+    await prisma.evmSnapshot.upsert({
+      where: { id: snap.id },
+      update: snap,
+      create: snap,
+    });
+  }
+
+  console.log("Phase 4 seed completed:", {
     users: [demoUser.email, pmoUser.email, pmUser.email, devUser.email],
     workspaces: [personalWs.slug, enterpriseWs.slug],
     todos: todos.length,
@@ -1540,6 +2014,12 @@ async function main() {
     jobRoles: 4,
     allocations: allocations.length,
     timesheets: 3,
+    portfolios: 2,
+    programs: 2,
+    demands: demandsData.length,
+    budgetLines: budgetLinesData.length,
+    costEntries: costEntriesData.length,
+    evmSnapshots: evmSnapshotsData.length,
     projectProgress: progressMap,
   });
 }

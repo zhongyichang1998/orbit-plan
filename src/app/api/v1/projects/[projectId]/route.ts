@@ -20,6 +20,8 @@ const updateProjectSchema = z.object({
   ownerId: z.string().nullable().optional(),
   startDate: z.string().nullable().optional(),
   endDate: z.string().nullable().optional(),
+  portfolioId: z.string().nullable().optional(),
+  programId: z.string().nullable().optional(),
 });
 
 export async function GET(
@@ -34,6 +36,8 @@ export async function GET(
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     include: {
       owner: { select: { id: true, name: true, email: true } },
+      portfolio: { select: { id: true, code: true, name: true } },
+      program: { select: { id: true, code: true, name: true } },
       tasks: {
         include: {
           assignee: { select: { id: true, name: true, email: true } },
@@ -114,6 +118,32 @@ export async function PATCH(
       }
     }
 
+    let portfolioUpdate: string | null | undefined = parsed.data.portfolioId;
+    const programUpdate: string | null | undefined = parsed.data.programId;
+
+    if (programUpdate) {
+      const program = await prisma.program.findFirst({
+        where: { id: programUpdate, workspaceId: auth.activeWorkspace.id },
+        select: { id: true, portfolioId: true },
+      });
+      if (!program) {
+        return NextResponse.json({ error: "所选项目群不存在或不属于当前空间" }, { status: 400 });
+      }
+      if (portfolioUpdate === undefined && program.portfolioId) {
+        portfolioUpdate = program.portfolioId;
+      }
+    }
+
+    if (portfolioUpdate) {
+      const portfolio = await prisma.portfolio.findFirst({
+        where: { id: portfolioUpdate, workspaceId: auth.activeWorkspace.id },
+        select: { id: true },
+      });
+      if (!portfolio) {
+        return NextResponse.json({ error: "所选项目组合不存在或不属于当前空间" }, { status: 400 });
+      }
+    }
+
     const startDate = parseOptionalDate(parsed.data.startDate);
     const endDate = parseOptionalDate(parsed.data.endDate);
 
@@ -126,11 +156,15 @@ export async function PATCH(
         ...(parsed.data.ragStatus !== undefined ? { ragStatus: parsed.data.ragStatus } : {}),
         ...(parsed.data.priority !== undefined ? { priority: parsed.data.priority } : {}),
         ...(parsed.data.ownerId !== undefined ? { ownerId: parsed.data.ownerId } : {}),
+        ...(portfolioUpdate !== undefined ? { portfolioId: portfolioUpdate || null } : {}),
+        ...(programUpdate !== undefined ? { programId: programUpdate || null } : {}),
         ...(startDate !== undefined ? { startDate } : {}),
         ...(endDate !== undefined ? { endDate } : {}),
       },
       include: {
         owner: { select: { id: true, name: true, email: true } },
+        portfolio: { select: { id: true, code: true, name: true } },
+        program: { select: { id: true, code: true, name: true } },
         tasks: { select: { type: true, status: true } },
       },
     });

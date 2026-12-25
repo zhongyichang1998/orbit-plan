@@ -84,13 +84,13 @@
         "code": "Phase 4",
         "title": "项目组合管理（PPM）与财务成本",
         "description": "需求池与立项打分评审、Portfolio → Program → Project 三级聚合、预算成本核算、EVM 与高管驾驶舱。",
-        "status": "next"
+        "status": "completed"
       },
       {
         "code": "Phase 5",
         "title": "生产化加固与正式上线扩展",
         "description": "全链路审计日志、Excel/CSV 导入导出、邮件/Webhook 通知、性能优化与自定义域名上线。",
-        "status": "planned"
+        "status": "next"
       }
     ]
   },

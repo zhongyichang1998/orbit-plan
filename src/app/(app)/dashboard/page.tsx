@@ -11,10 +11,12 @@ import {
   FolderKanban,
   Gauge,
   ListTodo,
+  PieChart,
   TrendingUp,
 } from "lucide-react";
 import { getAuthContext } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { loadWorkspacePpmOverview } from "@/lib/project-finance";
 import { buildWeekBuckets, computeCapacityHeatmap } from "@/lib/resource-capacity";
 import {
   serializeAllocation,
@@ -56,6 +58,7 @@ export default async function DashboardPage() {
     membersRaw,
     profilesRaw,
     allocationsRaw,
+    ppmOverview,
   ] = await Promise.all([
     prisma.project.findMany({
       where: { workspaceId },
@@ -129,6 +132,7 @@ export default async function DashboardPage() {
         user: { select: { id: true, name: true, email: true } },
       },
     }),
+    loadWorkspacePpmOverview(workspaceId),
   ]);
 
   const projects = projectsRaw.map(serializeProject);
@@ -232,8 +236,8 @@ export default async function DashboardPage() {
         </Card>
       </div>
 
-      {/* Resource & Timesheet Snapshot */}
-      <div className="grid gap-4 md:grid-cols-2">
+      {/* Resource, Timesheet & PPM Snapshot */}
+      <div className="grid gap-4 md:grid-cols-3">
         <Link
           href="/resources"
           className="group flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-colors hover:border-indigo-200 hover:bg-indigo-50/20"
@@ -298,6 +302,43 @@ export default async function DashboardPage() {
                   )
                 ) : (
                   <span>按自然周录入项目与任务工时并提交审核</span>
+                )}
+              </div>
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 text-[var(--muted-foreground)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--primary)]" />
+        </Link>
+
+        <Link
+          href="/portfolios"
+          className="group flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-colors hover:border-indigo-200 hover:bg-indigo-50/20"
+        >
+          <div className="flex items-center gap-3.5">
+            <div
+              className={cn(
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                ppmOverview.summary.overallHealth === "CRITICAL"
+                  ? "bg-rose-50 text-rose-600"
+                  : ppmOverview.summary.overallHealth === "WATCH"
+                    ? "bg-amber-50 text-amber-600"
+                    : "bg-indigo-50 text-indigo-600"
+              )}
+            >
+              <PieChart className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-[var(--foreground)] group-hover:text-[var(--primary)]">
+                项目组合与 EVM 概览
+              </div>
+              <div className="mt-0.5 text-xs tabular-nums text-[var(--muted-foreground)]">
+                CPI {ppmOverview.summary.overallCpi.toFixed(2)} · SPI{" "}
+                {ppmOverview.summary.overallSpi.toFixed(2)} ·{" "}
+                {ppmOverview.summary.pendingDemandCount > 0 ? (
+                  <span className="font-medium text-amber-700">
+                    {ppmOverview.summary.pendingDemandCount} 项待评审需求
+                  </span>
+                ) : (
+                  <span>{ppmOverview.summary.portfolioCount} 个活跃组合</span>
                 )}
               </div>
             </div>
