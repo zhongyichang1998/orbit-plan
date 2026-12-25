@@ -18,6 +18,7 @@ import {
   TASK_STATUS_STYLES,
   type BaselineTaskVarianceDTO,
   type TaskDependencyDTO,
+  type TaskEffortMetricDTO,
   type TaskStatus,
   type WbsTaskDTO,
 } from "@/types/domain";
@@ -31,6 +32,8 @@ interface WbsTreeViewProps {
   criticalTaskIds: Set<string>;
   showCriticalPath: boolean;
   baselineByTaskId: Record<string, BaselineTaskVarianceDTO> | null;
+  effortByTaskId?: Record<string, TaskEffortMetricDTO> | null;
+  showEffortColumn?: boolean;
   collapsedIds: Set<string>;
   canEdit: boolean;
   onToggleCollapse: (taskId: string) => void;
@@ -45,6 +48,8 @@ export function WbsTreeView({
   criticalTaskIds,
   showCriticalPath,
   baselineByTaskId,
+  effortByTaskId = null,
+  showEffortColumn = false,
   collapsedIds,
   canEdit,
   onToggleCollapse,
@@ -105,6 +110,9 @@ export function WbsTreeView({
             <th className="w-32 px-3 py-3 font-medium">状态</th>
             <th className="w-32 px-3 py-3 font-medium">进度</th>
             <th className="w-40 px-3 py-3 font-medium">计划周期</th>
+            {showEffortColumn ? (
+              <th className="w-24 px-3 py-3 font-medium">工时(实/计)</th>
+            ) : null}
             {baselineByTaskId ? (
               <th className="w-20 px-3 py-3 font-medium">基线偏差</th>
             ) : null}
@@ -251,6 +259,29 @@ export function WbsTreeView({
                     ? " (节点)"
                     : ` – ${task.endDate ? format(new Date(task.endDate), "MM/dd") : "—"}`}
                 </td>
+                {showEffortColumn ? (
+                  <td className="px-3 py-2.5 text-xs tabular-nums">
+                    {(() => {
+                      const metric = effortByTaskId?.[task.id];
+                      if (!metric || (metric.totalLoggedHours === 0 && metric.estimatedHours === 0)) {
+                        return <span className="text-slate-300">—</span>;
+                      }
+                      const overburn =
+                        metric.estimatedHours > 0 &&
+                        metric.totalLoggedHours > metric.estimatedHours;
+                      return (
+                        <span
+                          className={cn(
+                            overburn ? "font-medium text-rose-600" : "text-slate-600"
+                          )}
+                          title={`已批 ${metric.approvedHours}h / 待批或草稿 ${metric.pendingHours}h / 计划 ${metric.estimatedHours}h`}
+                        >
+                          {metric.totalLoggedHours}h/{metric.estimatedHours}h
+                        </span>
+                      );
+                    })()}
+                  </td>
+                ) : null}
                 {baselineByTaskId ? (
                   <td className="px-3 py-2.5 text-xs">
                     {!variance || variance.varianceStatus === "UNBASELINED" ? (

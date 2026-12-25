@@ -10,12 +10,14 @@ import {
   RaidType,
   TaskStatus,
   TaskType,
+  TimesheetStatus,
   WorkspaceRole,
   WorkspaceType,
 } from "@prisma/client";
 import { addDays, startOfDay } from "date-fns";
 import { hashPassword } from "../src/lib/password";
 import { recalculateProjectRollups } from "../src/lib/wbs-rollup";
+import { normalizeWeekStart } from "../src/lib/timesheet";
 
 const prisma = new PrismaClient();
 
@@ -1207,7 +1209,325 @@ async function main() {
     });
   }
 
-  console.log("Phase 2 seed completed:", {
+  // 13. Seed Phase 3 Departments & Job Roles
+  const deptEng = await prisma.department.upsert({
+    where: { workspaceId_name: { workspaceId: enterpriseWs.id, name: "核心研发部" } },
+    update: { code: "ENG", description: "负责交易核心、网关与基础架构研发" },
+    create: {
+      workspaceId: enterpriseWs.id,
+      name: "核心研发部",
+      code: "ENG",
+      description: "负责交易核心、网关与基础架构研发",
+    },
+  });
+  const deptData = await prisma.department.upsert({
+    where: { workspaceId_name: { workspaceId: enterpriseWs.id, name: "数据智能部" } },
+    update: { code: "DATA", description: "负责数据中台、实时湖仓与指标服务" },
+    create: {
+      workspaceId: enterpriseWs.id,
+      name: "数据智能部",
+      code: "DATA",
+      description: "负责数据中台、实时湖仓与指标服务",
+    },
+  });
+  const deptPmo = await prisma.department.upsert({
+    where: { workspaceId_name: { workspaceId: enterpriseWs.id, name: "项目管理办公室 (PMO)" } },
+    update: { code: "PMO", description: "负责战略组合治理、风险审计与标准流程" },
+    create: {
+      workspaceId: enterpriseWs.id,
+      name: "项目管理办公室 (PMO)",
+      code: "PMO",
+      description: "负责战略组合治理、风险审计与标准流程",
+    },
+  });
+
+  const roleArch = await prisma.jobRole.upsert({
+    where: { workspaceId_name: { workspaceId: enterpriseWs.id, name: "首席架构师" } },
+    update: { hourlyRate: 600, currency: "CNY" },
+    create: { workspaceId: enterpriseWs.id, name: "首席架构师", hourlyRate: 600, currency: "CNY" },
+  });
+  const rolePmo = await prisma.jobRole.upsert({
+    where: { workspaceId_name: { workspaceId: enterpriseWs.id, name: "PMO 总监" } },
+    update: { hourlyRate: 550, currency: "CNY" },
+    create: { workspaceId: enterpriseWs.id, name: "PMO 总监", hourlyRate: 550, currency: "CNY" },
+  });
+  const rolePm = await prisma.jobRole.upsert({
+    where: { workspaceId_name: { workspaceId: enterpriseWs.id, name: "高级项目经理" } },
+    update: { hourlyRate: 480, currency: "CNY" },
+    create: { workspaceId: enterpriseWs.id, name: "高级项目经理", hourlyRate: 480, currency: "CNY" },
+  });
+  const roleDev = await prisma.jobRole.upsert({
+    where: { workspaceId_name: { workspaceId: enterpriseWs.id, name: "高级研发工程师" } },
+    update: { hourlyRate: 380, currency: "CNY" },
+    create: { workspaceId: enterpriseWs.id, name: "高级研发工程师", hourlyRate: 380, currency: "CNY" },
+  });
+
+  // 14. Seed Resource Profiles
+  const profiles = [
+    {
+      userId: demoUser.id,
+      departmentId: deptEng.id,
+      jobRoleId: roleArch.id,
+      title: "交易核心技术负责人",
+      weeklyCapacityHours: 40,
+      hourlyRateOverride: null,
+      skills: ["微服务", "云原生", "架构治理"],
+    },
+    {
+      userId: pmoUser.id,
+      departmentId: deptPmo.id,
+      jobRoleId: rolePmo.id,
+      title: "企业级 PMO 总监",
+      weeklyCapacityHours: 40,
+      hourlyRateOverride: null,
+      skills: ["PPM", "风险管控", "敏捷转型"],
+    },
+    {
+      userId: pmUser.id,
+      departmentId: deptEng.id,
+      jobRoleId: rolePm.id,
+      title: "交付经理",
+      weeklyCapacityHours: 40,
+      hourlyRateOverride: null,
+      skills: ["WBS", "关键路径", "交付管理"],
+    },
+    {
+      userId: devUser.id,
+      departmentId: deptData.id,
+      jobRoleId: roleDev.id,
+      title: "核心全栈/数据工程师",
+      weeklyCapacityHours: 40,
+      hourlyRateOverride: null,
+      skills: ["TypeScript", "Go", "PostgreSQL", "CDC"],
+    },
+  ];
+
+  for (const prof of profiles) {
+    await prisma.resourceProfile.upsert({
+      where: { workspaceId_userId: { workspaceId: enterpriseWs.id, userId: prof.userId } },
+      update: {
+        departmentId: prof.departmentId,
+        jobRoleId: prof.jobRoleId,
+        title: prof.title,
+        weeklyCapacityHours: prof.weeklyCapacityHours,
+        hourlyRateOverride: prof.hourlyRateOverride,
+        skills: prof.skills,
+        active: true,
+      },
+      create: { workspaceId: enterpriseWs.id, ...prof, active: true },
+    });
+  }
+
+  // 15. Seed Resource Allocations (devUser intentionally overloaded at 32+16=48h/week = 120%)
+  const thisMon = normalizeWeekStart(new Date());
+  const addUtcDays = (base: Date, days: number) => new Date(base.getTime() + days * 86400000);
+
+  const allocations = [
+    {
+      id: "seed-alloc-demo-p1",
+      projectId: prj1.id,
+      userId: demoUser.id,
+      startDate: addUtcDays(thisMon, -7),
+      endDate: addUtcDays(thisMon, 27),
+      allocatedHoursPerWeek: 24,
+      roleLabel: "首席架构师",
+      notes: "负责双写方案与核心架构签核",
+    },
+    {
+      id: "seed-alloc-demo-p2",
+      projectId: prj2.id,
+      userId: demoUser.id,
+      startDate: addUtcDays(thisMon, 0),
+      endDate: addUtcDays(thisMon, 34),
+      allocatedHoursPerWeek: 12,
+      roleLabel: "方案顾问",
+      notes: "支撑驾驶舱聚合 API 评审",
+    },
+    {
+      id: "seed-alloc-pmo-p2",
+      projectId: prj2.id,
+      userId: pmoUser.id,
+      startDate: addUtcDays(thisMon, -7),
+      endDate: addUtcDays(thisMon, 20),
+      allocatedHoursPerWeek: 16,
+      roleLabel: "PMO 督导",
+      notes: "统筹跨子公司指标口径对齐",
+    },
+    {
+      id: "seed-alloc-pmo-p3",
+      projectId: prj3.id,
+      userId: pmoUser.id,
+      startDate: addUtcDays(thisMon, 7),
+      endDate: addUtcDays(thisMon, 34),
+      allocatedHoursPerWeek: 16,
+      roleLabel: "合规负责人",
+      notes: "推进等保三级测评筹备",
+    },
+    {
+      id: "seed-alloc-pm-p1",
+      projectId: prj1.id,
+      userId: pmUser.id,
+      startDate: addUtcDays(thisMon, -7),
+      endDate: addUtcDays(thisMon, 34),
+      allocatedHoursPerWeek: 32,
+      roleLabel: "项目经理",
+      notes: "全程把控 WBS 关键路径与里程碑",
+    },
+    {
+      id: "seed-alloc-dev-p1",
+      projectId: prj1.id,
+      userId: devUser.id,
+      startDate: addUtcDays(thisMon, -7),
+      endDate: addUtcDays(thisMon, 20),
+      allocatedHoursPerWeek: 32,
+      roleLabel: "核心研发",
+      notes: "订单幂等与网关配置开发",
+    },
+    {
+      id: "seed-alloc-dev-p2",
+      projectId: prj2.id,
+      userId: devUser.id,
+      startDate: addUtcDays(thisMon, 0),
+      endDate: addUtcDays(thisMon, 20),
+      allocatedHoursPerWeek: 16,
+      roleLabel: "数据工程",
+      notes: "主数据血缘采集与 CDC 管道（导致超负荷 120%）",
+    },
+  ];
+
+  for (const a of allocations) {
+    await prisma.resourceAllocation.upsert({
+      where: { id: a.id },
+      update: {
+        projectId: a.projectId,
+        userId: a.userId,
+        startDate: a.startDate,
+        endDate: a.endDate,
+        allocatedHoursPerWeek: a.allocatedHoursPerWeek,
+        roleLabel: a.roleLabel,
+        notes: a.notes,
+      },
+      create: { workspaceId: enterpriseWs.id, ...a },
+    });
+  }
+
+  // 16. Seed Weekly Timesheets (last week APPROVED, this week SUBMITTED & DRAFT)
+  const lastMon = addUtcDays(thisMon, -7);
+
+  const tsLastDemo = await prisma.timesheet.upsert({
+    where: {
+      workspaceId_userId_weekStart: {
+        workspaceId: enterpriseWs.id,
+        userId: demoUser.id,
+        weekStart: lastMon,
+      },
+    },
+    update: {
+      status: TimesheetStatus.APPROVED,
+      totalHours: 40,
+      submittedAt: addUtcDays(lastMon, 4),
+      reviewedById: pmoUser.id,
+      reviewedAt: addUtcDays(lastMon, 5),
+      reviewComment: "工时填报准确，已批准计入项目成本。",
+    },
+    create: {
+      workspaceId: enterpriseWs.id,
+      userId: demoUser.id,
+      weekStart: lastMon,
+      status: TimesheetStatus.APPROVED,
+      totalHours: 40,
+      submittedAt: addUtcDays(lastMon, 4),
+      reviewedById: pmoUser.id,
+      reviewedAt: addUtcDays(lastMon, 5),
+      reviewComment: "工时填报准确，已批准计入项目成本。",
+    },
+  });
+
+  await prisma.timesheetEntry.deleteMany({ where: { timesheetId: tsLastDemo.id } });
+  await prisma.timesheetEntry.createMany({
+    data: [0, 1, 2, 3, 4].map((offset) => ({
+      timesheetId: tsLastDemo.id,
+      projectId: offset < 3 ? prj1.id : prj2.id,
+      taskId: offset < 3 ? "seed-p1-1-1" : "seed-p2-1-1",
+      workDate: addUtcDays(lastMon, offset),
+      hours: 8,
+      billable: true,
+      notes: offset < 3 ? "微服务领域边界梳理" : "指标字典评审与定稿",
+    })),
+  });
+
+  const tsThisDev = await prisma.timesheet.upsert({
+    where: {
+      workspaceId_userId_weekStart: {
+        workspaceId: enterpriseWs.id,
+        userId: devUser.id,
+        weekStart: thisMon,
+      },
+    },
+    update: {
+      status: TimesheetStatus.SUBMITTED,
+      totalHours: 42,
+      submittedAt: addUtcDays(thisMon, 4),
+      reviewedById: null,
+      reviewedAt: null,
+      reviewComment: null,
+    },
+    create: {
+      workspaceId: enterpriseWs.id,
+      userId: devUser.id,
+      weekStart: thisMon,
+      status: TimesheetStatus.SUBMITTED,
+      totalHours: 42,
+      submittedAt: addUtcDays(thisMon, 4),
+    },
+  });
+
+  await prisma.timesheetEntry.deleteMany({ where: { timesheetId: tsThisDev.id } });
+  await prisma.timesheetEntry.createMany({
+    data: [
+      { timesheetId: tsThisDev.id, projectId: prj1.id, taskId: "seed-p1-2-1-1", workDate: addUtcDays(thisMon, 0), hours: 8, billable: true },
+      { timesheetId: tsThisDev.id, projectId: prj1.id, taskId: "seed-p1-2-1-1", workDate: addUtcDays(thisMon, 1), hours: 8, billable: true },
+      { timesheetId: tsThisDev.id, projectId: prj1.id, taskId: "seed-p1-2-2", workDate: addUtcDays(thisMon, 2), hours: 9, billable: true },
+      { timesheetId: tsThisDev.id, projectId: prj1.id, taskId: "seed-p1-2-2", workDate: addUtcDays(thisMon, 3), hours: 9, billable: true },
+      { timesheetId: tsThisDev.id, projectId: prj2.id, taskId: "seed-p2-1-2", workDate: addUtcDays(thisMon, 4), hours: 8, billable: true },
+    ],
+  });
+
+  const tsThisDemo = await prisma.timesheet.upsert({
+    where: {
+      workspaceId_userId_weekStart: {
+        workspaceId: enterpriseWs.id,
+        userId: demoUser.id,
+        weekStart: thisMon,
+      },
+    },
+    update: {
+      status: TimesheetStatus.DRAFT,
+      totalHours: 24,
+      submittedAt: null,
+      reviewedById: null,
+      reviewedAt: null,
+      reviewComment: null,
+    },
+    create: {
+      workspaceId: enterpriseWs.id,
+      userId: demoUser.id,
+      weekStart: thisMon,
+      status: TimesheetStatus.DRAFT,
+      totalHours: 24,
+    },
+  });
+
+  await prisma.timesheetEntry.deleteMany({ where: { timesheetId: tsThisDemo.id } });
+  await prisma.timesheetEntry.createMany({
+    data: [
+      { timesheetId: tsThisDemo.id, projectId: prj1.id, taskId: "seed-p1-2-1-2", workDate: addUtcDays(thisMon, 0), hours: 8, billable: true },
+      { timesheetId: tsThisDemo.id, projectId: prj1.id, taskId: "seed-p1-2-1-2", workDate: addUtcDays(thisMon, 1), hours: 8, billable: true },
+      { timesheetId: tsThisDemo.id, projectId: prj2.id, taskId: "seed-p2-2-2", workDate: addUtcDays(thisMon, 2), hours: 8, billable: true },
+    ],
+  });
+
+  console.log("Phase 3 seed completed:", {
     users: [demoUser.email, pmoUser.email, pmUser.email, devUser.email],
     workspaces: [personalWs.slug, enterpriseWs.slug],
     todos: todos.length,
@@ -1216,6 +1536,10 @@ async function main() {
     raidItems: raidItems.length,
     deliverables: deliverables.length,
     statusReports: reports.length,
+    departments: 3,
+    jobRoles: 4,
+    allocations: allocations.length,
+    timesheets: 3,
     projectProgress: progressMap,
   });
 }

@@ -442,6 +442,188 @@ export const TEMPLATE_LABELS: Record<ProjectTemplate, { label: string; descripti
   WATERFALL: { label: "瀑布实施模板", description: "预设启动、需求、设计、研发、测试与验收阶段" },
 };
 
+export type TimesheetStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
+
+export type TimesheetAction = "SUBMIT" | "RECALL" | "APPROVE" | "REJECT";
+
+export type UtilizationLevel = "EMPTY" | "UNDER" | "OPTIMAL" | "OVERLOADED";
+
+export interface DepartmentDTO {
+  id: string;
+  workspaceId: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  memberCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface JobRoleDTO {
+  id: string;
+  workspaceId: string;
+  name: string;
+  hourlyRate: number;
+  currency: string;
+  description: string | null;
+  memberCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ResourceProfileDTO {
+  id: string | null;
+  workspaceId: string;
+  userId: string;
+  departmentId: string | null;
+  department: { id: string; name: string; code: string | null } | null;
+  jobRoleId: string | null;
+  jobRole: { id: string; name: string; hourlyRate: number; currency: string } | null;
+  title: string | null;
+  weeklyCapacityHours: number;
+  hourlyRateOverride: number | null;
+  effectiveHourlyRate: number;
+  skills: string[];
+  active: boolean;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    avatarUrl: string | null;
+  };
+}
+
+export interface ResourceAllocationDTO {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  userId: string;
+  startDate: string;
+  endDate: string;
+  allocatedHoursPerWeek: number;
+  roleLabel: string | null;
+  notes: string | null;
+  project?: { id: string; code: string; name: string; status: ProjectStatus };
+  user?: { id: string; name: string; email: string };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TimesheetEntryDTO {
+  id: string;
+  timesheetId: string;
+  projectId: string;
+  taskId: string | null;
+  workDate: string;
+  hours: number;
+  billable: boolean;
+  notes: string | null;
+  project?: { id: string; code: string; name: string };
+  task?: { id: string; wbsCode: string; title: string } | null;
+}
+
+export interface TimesheetDTO {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  weekStart: string;
+  status: TimesheetStatus;
+  totalHours: number;
+  submittedAt: string | null;
+  reviewedById: string | null;
+  reviewedBy?: { id: string; name: string; email: string } | null;
+  reviewedAt: string | null;
+  reviewComment: string | null;
+  user?: { id: string; name: string; email: string };
+  entries: TimesheetEntryDTO[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CapacityWeekBucketDTO {
+  weekStart: string;
+  weekEnd: string;
+  label: string;
+  isCurrentWeek: boolean;
+}
+
+export interface CapacityAllocationBreakdownDTO {
+  allocationId: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  hours: number;
+  roleLabel: string | null;
+}
+
+export interface CapacityCellDTO {
+  weekStart: string;
+  allocatedHours: number;
+  capacityHours: number;
+  utilizationPct: number;
+  level: UtilizationLevel;
+  items: CapacityAllocationBreakdownDTO[];
+}
+
+export interface ResourceHeatmapRowDTO {
+  userId: string;
+  userName: string;
+  email: string;
+  departmentId: string | null;
+  departmentName: string | null;
+  jobRoleName: string | null;
+  weeklyCapacityHours: number;
+  effectiveHourlyRate: number;
+  avgUtilizationPct: number;
+  overloadedWeeks: number;
+  cells: CapacityCellDTO[];
+}
+
+export interface CapacityHeatmapResultDTO {
+  weeks: CapacityWeekBucketDTO[];
+  rows: ResourceHeatmapRowDTO[];
+  summary: {
+    totalResources: number;
+    totalCapacityHours: number;
+    totalAllocatedHours: number;
+    avgUtilizationPct: number;
+    overloadedCellCount: number;
+    overloadedResourceCount: number;
+  };
+}
+
+export interface TaskEffortMetricDTO {
+  taskId: string;
+  estimatedHours: number;
+  approvedHours: number;
+  pendingHours: number;
+  totalLoggedHours: number;
+  varianceHours: number;
+  burnRatePct: number;
+}
+
+export interface TaskEffortSummaryDTO {
+  byTaskId: Record<string, TaskEffortMetricDTO>;
+  totalEstimatedHours: number;
+  totalLoggedHours: number;
+  approvedHours: number;
+  pendingHours: number;
+}
+
+export const TIMESHEET_STATUS_LABELS: Record<TimesheetStatus, string> = {
+  DRAFT: "草稿",
+  SUBMITTED: "待审批",
+  APPROVED: "已批准",
+  REJECTED: "已驳回",
+};
+
+export const TIMESHEET_STATUS_STYLES: Record<TimesheetStatus, string> = {
+  DRAFT: "bg-slate-100 text-slate-700 border-slate-200",
+  SUBMITTED: "bg-amber-50 text-amber-700 border-amber-200",
+  APPROVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
+};
+
 export function getInitials(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return "OP";
