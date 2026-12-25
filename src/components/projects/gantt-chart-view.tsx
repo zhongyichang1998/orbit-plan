@@ -3,12 +3,14 @@
 import * as React from "react";
 import { format } from "date-fns";
 import {
+  BookmarkPlus,
   CheckSquare,
   ChevronDown,
   ChevronRight,
   Crosshair,
   Diamond,
   FolderOpen,
+  GitBranch,
 } from "lucide-react";
 import {
   barWidthPx,
@@ -20,10 +22,17 @@ import {
   type GanttZoom,
 } from "@/lib/gantt";
 import { cn } from "@/lib/utils";
-import type { WbsTaskDTO } from "@/types/domain";
+import type {
+  BaselineTaskVarianceDTO,
+  CpmResultDTO,
+  ProjectBaselineDTO,
+  TaskDependencyDTO,
+  WbsTaskDTO,
+} from "@/types/domain";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 
-const ROW_HEIGHT = 40;
+const ROW_HEIGHT = 44;
 
 interface DragState {
   taskId: string;
@@ -38,10 +47,20 @@ interface DragState {
 
 interface GanttChartViewProps {
   tasks: WbsTaskDTO[];
+  dependencies: TaskDependencyDTO[];
+  cpm: CpmResultDTO;
+  showCriticalPath: boolean;
+  onToggleCriticalPath: () => void;
+  baselines: ProjectBaselineDTO[];
+  selectedBaselineId: string | null;
+  onSelectBaseline: (baselineId: string | null) => void;
+  onOpenSaveBaseline: () => void;
+  baselineByTaskId: Record<string, BaselineTaskVarianceDTO> | null;
   projectStart: string | null;
   projectEnd: string | null;
   collapsedIds: Set<string>;
   canEdit: boolean;
+  canManageBaseline: boolean;
   onToggleCollapse: (taskId: string) => void;
   onSelectTask: (task: WbsTaskDTO) => void;
   onUpdateDates: (taskId: string, startDate: Date, endDate: Date) => Promise<void>;
@@ -49,10 +68,20 @@ interface GanttChartViewProps {
 
 export function GanttChartView({
   tasks,
+  dependencies,
+  cpm,
+  showCriticalPath,
+  onToggleCriticalPath,
+  baselines,
+  selectedBaselineId,
+  onSelectBaseline,
+  onOpenSaveBaseline,
+  baselineByTaskId,
   projectStart,
   projectEnd,
   collapsedIds,
   canEdit,
+  canManageBaseline,
   onToggleCollapse,
   onSelectTask,
   onUpdateDates,
@@ -62,6 +91,9 @@ export function GanttChartView({
   const scrollRef = React.useRef<HTMLDivElement>(null);
 
   const pxPerDay = COLUMN_WIDTH_BY_ZOOM[zoom];
+  const criticalTaskSet = React.useMemo(() => new Set(cpm.criticalTaskIds), [cpm]);
+  const criticalDepSet = React.useMemo(() => new Set(cpm.criticalDependencyIds), [cpm]);
+  const violatedDepSet = React.useMemo(() => new Set(cpm.violatedDependencyIds), [cpm]);
 
   const parentSet = React.useMemo(() => {
     const set = new Set<string>();
@@ -167,10 +199,12 @@ export function GanttChartView({
           : shiftDateByDays(snapshot.origEnd, snapshot.deltaDays);
       } else if (snapshot.mode === "resize-left") {
         const candidate = shiftDateByDays(snapshot.origStart, snapshot.deltaDays);
-        nextStart = candidate.getTime() <= snapshot.origEnd.getTime() ? candidate : snapshot.origEnd;
+        nextStart =
+          candidate.getTime() <= snapshot.origEnd.getTime() ? candidate : snapshot.origEnd;
       } else if (snapshot.mode === "resize-right") {
         const candidate = shiftDateByDays(snapshot.origEnd, snapshot.deltaDays);
-        nextEnd = candidate.getTime() >= snapshot.origStart.getTime() ? candidate : snapshot.origStart;
+        nextEnd =
+          candidate.getTime() >= snapshot.origStart.getTime() ? candidate : snapshot.origStart;
       }
 
       await onUpdateDates(snapshot.taskId, nextStart, nextEnd);
@@ -184,31 +218,66 @@ export function GanttChartView({
     };
   }, [dragState, pxPerDay, byId, onSelectTask, onUpdateDates]);
 
-  const computeEffectiveDates = (task: WbsTaskDTO): { start: Date; end: Date } | null => {
-    if (!task.startDate) return null;
-    const baseStart = new Date(task.startDate);
-    const baseEnd = task.endDate ? new Date(task.endDate) : baseStart;
-    if (!dragState || dragState.taskId !== task.id) {
-      return { start: baseStart, end: baseEnd };
-    }
-    if (dragState.mode === "move" || dragState.isMilestone) {
-      const s = shiftDateByDays(dragState.origStart, dragState.deltaDays);
-      const e = dragState.isMilestone ? s : shiftDateByDays(dragState.origEnd, dragState.deltaDays);
-      return { start: s, end: e };
-    }
-    if (dragState.mode === "resize-left") {
-      const c = shiftDateByDays(dragState.origStart, dragState.deltaDays);
+  const computeEffectiveDates = React.useCallback(
+    (task: WbsTaskDTO): { start: Date; end: Date } | null => {
+      if (!task.startDate) return null;
+      const baseStart = new Date(task.startDate);
+      const baseEnd = task.endDate ? new Date(task.endDate) : baseStart;
+      if (!dragState || dragState.taskId !== task.id) {
+        return { start: baseStart, end: baseEnd };
+      }
+      if (dragState.mode === "move" || dragState.isMilestone) {
+        const s = shiftDateByDays(dragState.origStart, dragState.deltaDays);
+        const e = dragState.isMilestone ? s : shiftDateByDays(dragState.origEnd, dragState.deltaDays);
+        return { start: s, end: e };
+      }
+      if (dragState.mode === "resize-left") {
+        const c = shiftDateByDays(dragState.origStart, dragState.deltaDays);
+        return {
+          start: c.getTime() <= dragState.origEnd.getTime() ? c : dragState.origEnd,
+          end: dragState.origEnd,
+        };
+      }
+      const c = shiftDateByDays(dragState.origEnd, dragState.deltaDays);
       return {
-        start: c.getTime() <= dragState.origEnd.getTime() ? c : dragState.origEnd,
-        end: dragState.origEnd,
+        start: dragState.origStart,
+        end: c.getTime() >= dragState.origStart.getTime() ? c : dragState.origStart,
       };
-    }
-    const c = shiftDateByDays(dragState.origEnd, dragState.deltaDays);
-    return {
-      start: dragState.origStart,
-      end: c.getTime() >= dragState.origStart.getTime() ? c : dragState.origStart,
-    };
-  };
+    },
+    [dragState]
+  );
+
+  // Precompute bar geometry for dependency SVG arrows
+  const barGeometryMap = React.useMemo(() => {
+    const map = new Map<
+      string,
+      { left: number; right: number; centerY: number; isMilestone: boolean }
+    >();
+    visibleTasks.forEach((task, idx) => {
+      const effective = computeEffectiveDates(task);
+      if (!effective) return;
+      const left = dateToOffsetPx(effective.start, range.rangeStart, pxPerDay);
+      const isMilestone = task.type === "MILESTONE";
+      if (isMilestone) {
+        const cx = left + pxPerDay / 2;
+        map.set(task.id, {
+          left: cx - 8,
+          right: cx + 8,
+          centerY: idx * ROW_HEIGHT + 20,
+          isMilestone: true,
+        });
+      } else {
+        const width = barWidthPx(effective.start, effective.end, pxPerDay);
+        map.set(task.id, {
+          left,
+          right: left + width,
+          centerY: idx * ROW_HEIGHT + 19,
+          isMilestone: false,
+        });
+      }
+    });
+    return map;
+  }, [visibleTasks, computeEffectiveDates, range.rangeStart, pxPerDay]);
 
   if (tasks.length === 0) {
     return (
@@ -221,10 +290,49 @@ export function GanttChartView({
   return (
     <div className="space-y-3">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs text-[var(--muted-foreground)]">
-          提示：拖拽任务条可整体调整排期，拖拽左右边缘可伸缩工期，点击任务打开详情抽屉
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleCriticalPath}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors",
+              showCriticalPath
+                ? "border-rose-300 bg-rose-50 text-rose-700"
+                : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--muted)]"
+            )}
+          >
+            <GitBranch className="h-3.5 w-3.5" />
+            关键路径
+            {cpm.criticalTaskIds.length > 0 ? (
+              <span className="rounded bg-white/80 px-1.5 py-0.2 text-[10px] tabular-nums">
+                {cpm.totalDurationDays}天
+              </span>
+            ) : null}
+          </button>
+
+          <Select
+            aria-label="选择对比基线"
+            value={selectedBaselineId ?? ""}
+            onChange={(e) => onSelectBaseline(e.target.value || null)}
+            className="h-8 w-44 text-xs"
+          >
+            <option value="">基线对比：关闭</option>
+            {baselines.map((b) => (
+              <option key={b.id} value={b.id}>
+                基线：{b.name}
+              </option>
+            ))}
+          </Select>
+
+          {canManageBaseline ? (
+            <Button type="button" variant="outline" size="sm" onClick={onOpenSaveBaseline}>
+              <BookmarkPlus className="h-3.5 w-3.5" />
+              保存基线
+            </Button>
+          ) : null}
         </div>
+
         <div className="flex items-center gap-2">
           <div className="flex rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5">
             {(
@@ -259,7 +367,7 @@ export function GanttChartView({
       {/* Split-pane synchronized Gantt */}
       <div className="flex overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
         {/* Left Sticky WBS List */}
-        <div className="w-[240px] shrink-0 border-r border-[var(--border)] bg-[var(--card)] sm:w-[270px]">
+        <div className="w-[240px] shrink-0 border-r border-[var(--border)] bg-[var(--card)] sm:w-[275px]">
           <div className="flex h-14 items-center border-b border-[var(--border)] bg-slate-50/90 px-3 text-xs font-semibold text-[var(--muted-foreground)]">
             WBS 任务结构
           </div>
@@ -270,6 +378,7 @@ export function GanttChartView({
               const isCollapsed = collapsedIds.has(task.id);
               const isPhase = task.type === "PHASE";
               const isMilestone = task.type === "MILESTONE";
+              const isCritical = showCriticalPath && criticalTaskSet.has(task.id);
 
               return (
                 <div
@@ -299,7 +408,14 @@ export function GanttChartView({
                   {isPhase ? (
                     <FolderOpen className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
                   ) : isMilestone ? (
-                    <Diamond className="h-3 w-3 shrink-0 fill-amber-100 text-amber-600" />
+                    <Diamond
+                      className={cn(
+                        "h-3 w-3 shrink-0",
+                        isCritical
+                          ? "fill-rose-100 text-rose-600"
+                          : "fill-amber-100 text-amber-600"
+                      )}
+                    />
                   ) : (
                     <CheckSquare className="h-3 w-3 shrink-0 text-slate-400" />
                   )}
@@ -310,7 +426,10 @@ export function GanttChartView({
                   <button
                     type="button"
                     onClick={() => onSelectTask(task)}
-                    className="truncate text-left text-[var(--foreground)] hover:text-[var(--primary)]"
+                    className={cn(
+                      "truncate text-left hover:text-[var(--primary)]",
+                      isCritical && !isPhase ? "text-rose-700" : "text-[var(--foreground)]"
+                    )}
                     title={task.title}
                   >
                     {task.title}
@@ -325,7 +444,7 @@ export function GanttChartView({
         <div ref={scrollRef} className="relative flex-1 overflow-x-auto select-none">
           <div style={{ width: totalWidth }} className="relative">
             {/* Timeline Header (56px total = 28 + 28) */}
-            <div className="sticky top-0 z-10 h-14 border-b border-[var(--border)] bg-slate-50/90">
+            <div className="sticky top-0 z-20 h-14 border-b border-[var(--border)] bg-slate-50/90">
               <div className="relative h-7 border-b border-[var(--border)]/70">
                 {groups.map((g) => (
                   <div
@@ -351,9 +470,19 @@ export function GanttChartView({
                   </div>
                 ))}
               </div>
+
+              {/* Anchored "今" pill in header bottom edge so it NEVER overlaps row 1 text */}
+              {todayOffset >= 0 && todayOffset <= totalWidth ? (
+                <div
+                  style={{ left: todayOffset + pxPerDay / 2 }}
+                  className="pointer-events-none absolute bottom-0 z-30 -translate-x-1/2 rounded-t bg-rose-500 px-1.5 py-[1px] text-[9px] font-semibold leading-tight text-white shadow-sm"
+                >
+                  今
+                </div>
+              ) : null}
             </div>
 
-            {/* Body Rows & Grid */}
+            {/* Body Rows, Dependency SVG & Today Line */}
             <div
               className="relative"
               style={{ height: visibleTasks.length * ROW_HEIGHT }}
@@ -370,17 +499,95 @@ export function GanttChartView({
                 />
               ))}
 
-              {/* Today Line */}
+              {/* Vertical Today Line */}
               {todayOffset >= 0 && todayOffset <= totalWidth ? (
                 <div
                   style={{ left: todayOffset + pxPerDay / 2 }}
-                  className="pointer-events-none absolute inset-y-0 z-10 w-[2px] bg-rose-500/80"
-                >
-                  <span className="absolute -left-[14px] top-0 rounded-b bg-rose-500 px-1 py-0.5 text-[9px] font-semibold text-white">
-                    今
-                  </span>
-                </div>
+                  className="pointer-events-none absolute inset-y-0 z-10 w-[1.5px] bg-rose-500/75"
+                />
               ) : null}
+
+              {/* SVG Dependency Arrows Overlay */}
+              <svg
+                width={totalWidth}
+                height={visibleTasks.length * ROW_HEIGHT}
+                className="pointer-events-none absolute inset-0 z-10 overflow-visible"
+              >
+                <defs>
+                  <marker
+                    id="dep-arrow-slate"
+                    viewBox="0 0 8 8"
+                    refX="7"
+                    refY="4"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 1 L 7 4 L 0 7 z" fill="#94a3b8" />
+                  </marker>
+                  <marker
+                    id="dep-arrow-rose"
+                    viewBox="0 0 8 8"
+                    refX="7"
+                    refY="4"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 1 L 7 4 L 0 7 z" fill="#e11d48" />
+                  </marker>
+                </defs>
+                {dependencies.map((dep) => {
+                  const from = barGeometryMap.get(dep.predecessorId);
+                  const to = barGeometryMap.get(dep.successorId);
+                  if (!from || !to) return null;
+
+                  const isHighlighted =
+                    (showCriticalPath && criticalDepSet.has(dep.id)) ||
+                    violatedDepSet.has(dep.id);
+                  const stroke = isHighlighted ? "#e11d48" : "#94a3b8";
+                  const marker = isHighlighted ? "url(#dep-arrow-rose)" : "url(#dep-arrow-slate)";
+
+                  const startX =
+                    dep.type === "SS" || dep.type === "SF" ? from.left : from.right;
+                  const endX =
+                    dep.type === "FF" || dep.type === "SF" ? to.right : to.left;
+                  const startY = from.centerY;
+                  const endY = to.centerY;
+
+                  let dPath = "";
+                  if (dep.type === "FS") {
+                    if (endX >= startX + 10) {
+                      const midX = startX + 10;
+                      dPath = `M ${startX} ${startY} L ${midX} ${startY} L ${midX} ${endY} L ${endX} ${endY}`;
+                    } else {
+                      const stubOut = startX + 10;
+                      const midY = startY + (endY > startY ? 18 : -18);
+                      const stubIn = endX - 10;
+                      dPath = `M ${startX} ${startY} L ${stubOut} ${startY} L ${stubOut} ${midY} L ${stubIn} ${midY} L ${stubIn} ${endY} L ${endX} ${endY}`;
+                    }
+                  } else if (dep.type === "SS") {
+                    const leftGutter = Math.min(startX, endX) - 12;
+                    dPath = `M ${startX} ${startY} L ${leftGutter} ${startY} L ${leftGutter} ${endY} L ${endX} ${endY}`;
+                  } else {
+                    const rightGutter = Math.max(startX, endX) + 12;
+                    dPath = `M ${startX} ${startY} L ${rightGutter} ${startY} L ${rightGutter} ${endY} L ${endX} ${endY}`;
+                  }
+
+                  return (
+                    <path
+                      key={dep.id}
+                      d={dPath}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={isHighlighted ? 1.75 : 1.25}
+                      strokeDasharray={violatedDepSet.has(dep.id) ? "4 2" : undefined}
+                      markerEnd={marker}
+                      opacity={isHighlighted ? 0.95 : 0.75}
+                    />
+                  );
+                })}
+              </svg>
 
               {/* Task Rows */}
               {visibleTasks.map((task, idx) => {
@@ -390,12 +597,24 @@ export function GanttChartView({
                 const hasChildren = parentSet.has(task.id);
                 const isDraggingThis = dragState?.taskId === task.id;
                 const locked = !canEdit || (isPhase && hasChildren);
+                const isCritical = showCriticalPath && criticalTaskSet.has(task.id);
+                const variance = baselineByTaskId?.[task.id];
 
                 let barLeft = 0;
                 let barWidth = 0;
                 if (effective) {
                   barLeft = dateToOffsetPx(effective.start, range.rangeStart, pxPerDay);
                   barWidth = barWidthPx(effective.start, effective.end, pxPerDay);
+                }
+
+                // Baseline bar coordinates
+                let baseLeft = 0;
+                let baseWidth = 0;
+                const hasBaselineDates =
+                  Boolean(variance?.baselineStart && variance?.baselineEnd);
+                if (variance?.baselineStart && variance?.baselineEnd) {
+                  baseLeft = dateToOffsetPx(variance.baselineStart, range.rangeStart, pxPerDay);
+                  baseWidth = barWidthPx(variance.baselineStart, variance.baselineEnd, pxPerDay);
                 }
 
                 return (
@@ -407,6 +626,15 @@ export function GanttChartView({
                       isPhase && "bg-slate-50/40"
                     )}
                   >
+                    {/* Baseline Shadow Bar */}
+                    {hasBaselineDates && !isMilestone ? (
+                      <div
+                        style={{ left: baseLeft, width: baseWidth, top: isPhase ? 30 : 34 }}
+                        className="pointer-events-none absolute z-10 h-1.5 rounded-full bg-slate-400/55"
+                        title={`基线：${format(new Date(variance!.baselineStart!), "MM/dd")} – ${format(new Date(variance!.baselineEnd!), "MM/dd")}`}
+                      />
+                    ) : null}
+
                     {effective ? (
                       isMilestone ? (
                         <div
@@ -425,7 +653,9 @@ export function GanttChartView({
                               "h-4 w-4 rotate-45 rounded-[2px] border-2 shadow-sm transition-transform hover:scale-110",
                               task.status === "DONE"
                                 ? "border-emerald-700 bg-emerald-500"
-                                : "border-amber-600 bg-amber-400"
+                                : isCritical
+                                  ? "border-rose-600 bg-rose-500"
+                                  : "border-amber-600 bg-amber-400"
                             )}
                           />
                           <span className="ml-2.5 whitespace-nowrap text-[11px] font-medium text-slate-700">
@@ -444,14 +674,30 @@ export function GanttChartView({
                           onClick={() => {
                             if (locked) onSelectTask(task);
                           }}
-                          className="group absolute z-20 h-3 cursor-pointer rounded-sm bg-slate-700/90"
+                          className={cn(
+                            "group absolute z-20 h-3 cursor-pointer rounded-sm",
+                            task.progress === 100 ? "bg-emerald-600" : "bg-slate-700/90"
+                          )}
                         >
                           <div
                             style={{ width: `${task.progress}%` }}
-                            className="h-full rounded-sm bg-indigo-500 transition-all"
+                            className={cn(
+                              "h-full rounded-sm transition-all",
+                              task.progress === 100 ? "bg-emerald-500" : "bg-indigo-500"
+                            )}
                           />
-                          <span className="absolute -bottom-1.5 left-0 h-1.5 w-1.5 bg-slate-700" />
-                          <span className="absolute -bottom-1.5 right-0 h-1.5 w-1.5 bg-slate-700" />
+                          <span
+                            className={cn(
+                              "absolute -bottom-1.5 left-0 h-1.5 w-1.5",
+                              task.progress === 100 ? "bg-emerald-600" : "bg-slate-700"
+                            )}
+                          />
+                          <span
+                            className={cn(
+                              "absolute -bottom-1.5 right-0 h-1.5 w-1.5",
+                              task.progress === 100 ? "bg-emerald-600" : "bg-slate-700"
+                            )}
+                          />
                           <span className="absolute left-full ml-2 -top-0.5 whitespace-nowrap text-[10px] font-semibold text-slate-600">
                             {task.progress}%
                           </span>
@@ -464,7 +710,9 @@ export function GanttChartView({
                             "group absolute z-20 flex h-6 items-center overflow-hidden rounded-md border shadow-sm",
                             task.status === "DONE"
                               ? "border-emerald-300 bg-emerald-100 text-emerald-900"
-                              : "border-indigo-300 bg-indigo-100 text-indigo-950",
+                              : isCritical
+                                ? "border-rose-400 bg-rose-50 text-rose-950"
+                                : "border-indigo-300 bg-indigo-100 text-indigo-950",
                             locked ? "cursor-pointer" : "cursor-grab active:cursor-grabbing",
                             isDraggingThis && "ring-2 ring-[var(--primary)]/50"
                           )}
@@ -474,7 +722,11 @@ export function GanttChartView({
                             style={{ width: `${task.progress}%` }}
                             className={cn(
                               "pointer-events-none absolute inset-y-0 left-0 transition-all",
-                              task.status === "DONE" ? "bg-emerald-500/80" : "bg-indigo-500/75"
+                              task.status === "DONE"
+                                ? "bg-emerald-500/80"
+                                : isCritical
+                                  ? "bg-rose-500/75"
+                                  : "bg-indigo-500/75"
                             )}
                           />
 
@@ -489,7 +741,11 @@ export function GanttChartView({
                           <span
                             className={cn(
                               "relative z-10 truncate px-2 text-[11px] font-medium",
-                              task.progress > 45 ? "text-white" : "text-slate-800"
+                              task.progress > 45
+                                ? "text-white"
+                                : task.progress === 0
+                                  ? "text-slate-400"
+                                  : "text-slate-800"
                             )}
                           >
                             {barWidth >= 60 ? `${task.progress}%` : ""}
@@ -512,6 +768,28 @@ export function GanttChartView({
                           ) : null}
                         </div>
                       )
+                    ) : null}
+
+                    {/* Variance badge next to task bar */}
+                    {effective &&
+                    !isMilestone &&
+                    !isPhase &&
+                    variance &&
+                    variance.endVarianceDays !== null &&
+                    variance.endVarianceDays !== 0 ? (
+                      <span
+                        style={{ left: barLeft + barWidth + 6, top: 11 }}
+                        className={cn(
+                          "pointer-events-none absolute z-20 whitespace-nowrap rounded px-1 py-[1px] text-[10px] font-semibold tabular-nums",
+                          variance.endVarianceDays > 0
+                            ? "bg-rose-50 text-rose-700"
+                            : "bg-emerald-50 text-emerald-700"
+                        )}
+                      >
+                        {variance.endVarianceDays > 0
+                          ? `+${variance.endVarianceDays}d`
+                          : `${variance.endVarianceDays}d`}
+                      </span>
                     ) : null}
                   </div>
                 );

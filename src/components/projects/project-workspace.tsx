@@ -7,21 +7,32 @@ import { format } from "date-fns";
 import {
   ArrowLeft,
   Calendar,
+  FileCheck2,
+  FileText,
   GanttChartSquare,
   KanbanSquare,
   ListTree,
   Plus,
+  ShieldAlert,
   Trash2,
 } from "lucide-react";
+import { computeBaselineComparison } from "@/lib/baseline";
+import { computeCriticalPath } from "@/lib/cpm";
 import {
   PROJECT_STATUS_LABELS,
   RAG_DOT_STYLES,
   RAG_LABELS,
+  type DeliverableDTO,
+  type DependencyType,
   type MemberDTO,
   type Priority,
+  type ProjectBaselineDTO,
   type ProjectDTO,
   type ProjectStatus,
   type RagStatus,
+  type RaidItemDTO,
+  type StatusReportDTO,
+  type TaskDependencyDTO,
   type TaskStatus,
   type TaskType,
   type WbsTaskDTO,
@@ -37,12 +48,20 @@ import { WbsTreeView } from "@/components/projects/wbs-tree-view";
 import { KanbanBoardView } from "@/components/projects/kanban-board-view";
 import { GanttChartView } from "@/components/projects/gantt-chart-view";
 import { TaskDrawer } from "@/components/projects/task-drawer";
+import { RaidRegisterView } from "@/components/projects/raid-register-view";
+import { DeliverablesView } from "@/components/projects/deliverables-view";
+import { StatusReportsView } from "@/components/projects/status-reports-view";
 
-type WorkspaceTab = "wbs" | "kanban" | "gantt";
+type WorkspaceTab = "wbs" | "kanban" | "gantt" | "raid" | "deliverables" | "reports";
 
 interface ProjectWorkspaceProps {
   initialProject: ProjectDTO;
   initialTasks: WbsTaskDTO[];
+  initialDependencies: TaskDependencyDTO[];
+  initialBaselines: ProjectBaselineDTO[];
+  initialRaidItems: RaidItemDTO[];
+  initialDeliverables: DeliverableDTO[];
+  initialReports: StatusReportDTO[];
   members: MemberDTO[];
   currentUserId: string;
   canEditTask: boolean;
@@ -53,6 +72,11 @@ interface ProjectWorkspaceProps {
 export function ProjectWorkspace({
   initialProject,
   initialTasks,
+  initialDependencies,
+  initialBaselines,
+  initialRaidItems,
+  initialDeliverables,
+  initialReports,
   members,
   currentUserId,
   canEditTask,
@@ -62,9 +86,19 @@ export function ProjectWorkspace({
   const router = useRouter();
   const [project, setProject] = React.useState<ProjectDTO>(initialProject);
   const [tasks, setTasks] = React.useState<WbsTaskDTO[]>(initialTasks);
+  const [dependencies, setDependencies] = React.useState<TaskDependencyDTO[]>(initialDependencies);
+  const [baselines, setBaselines] = React.useState<ProjectBaselineDTO[]>(initialBaselines);
+  const [raidItems, setRaidItems] = React.useState<RaidItemDTO[]>(initialRaidItems);
+  const [deliverables, setDeliverables] = React.useState<DeliverableDTO[]>(initialDeliverables);
+  const [reports, setReports] = React.useState<StatusReportDTO[]>(initialReports);
+
   const [activeTab, setActiveTab] = React.useState<WorkspaceTab>("wbs");
   const [collapsedIds, setCollapsedIds] = React.useState<Set<string>>(() => new Set());
   const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(null);
+  const [showCriticalPath, setShowCriticalPath] = React.useState<boolean>(true);
+  const [selectedBaselineId, setSelectedBaselineId] = React.useState<string | null>(
+    () => initialBaselines.find((b) => b.isActive)?.id ?? initialBaselines[0]?.id ?? null
+  );
   const [feedback, setFeedback] = React.useState<string | null>(null);
 
   // Create Task Modal
@@ -82,9 +116,44 @@ export function ProjectWorkspace({
   const [newHours, setNewHours] = React.useState("16");
   const [creating, setCreating] = React.useState(false);
 
+  // Save Baseline Modal
+  const [baselineModalOpen, setBaselineModalOpen] = React.useState(false);
+  const [baselineName, setBaselineName] = React.useState("");
+  const [baselineDesc, setBaselineDesc] = React.useState("");
+  const [savingBaseline, setSavingBaseline] = React.useState(false);
+
   const selectedTask = React.useMemo(
     () => (selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null),
     [selectedTaskId, tasks]
+  );
+
+  // Live CPM & Baseline computations
+  const cpm = React.useMemo(
+    () => computeCriticalPath(tasks, dependencies),
+    [tasks, dependencies]
+  );
+  const criticalTaskSet = React.useMemo(() => new Set(cpm.criticalTaskIds), [cpm]);
+
+  const activeBaseline = React.useMemo(
+    () =>
+      selectedBaselineId
+        ? baselines.find((b) => b.id === selectedBaselineId) ?? null
+        : null,
+    [selectedBaselineId, baselines]
+  );
+
+  const baselineComparison = React.useMemo(
+    () =>
+      activeBaseline
+        ? computeBaselineComparison(tasks, activeBaseline.snapshots)
+        : null,
+    [activeBaseline, tasks]
+  );
+
+  const openRaidCount = React.useMemo(
+    () =>
+      raidItems.filter((i) => i.status === "OPEN" || i.status === "IN_PROGRESS").length,
+    [raidItems]
   );
 
   const toggleCollapse = (taskId: string) => {
@@ -124,7 +193,9 @@ export function ProjectWorkspace({
   };
 
   const handleDeleteProject = async () => {
-    const confirmed = window.confirm(`确定删除项目「${project.name}」及其所有 WBS 任务吗？此操作不可撤销。`);
+    const confirmed = window.confirm(
+      `确定删除项目「${project.name}」及其所有 WBS 任务与治理记录吗？此操作不可撤销。`
+    );
     if (!confirmed) return;
     const res = await fetch(`/api/v1/projects/${project.id}`, { method: "DELETE" });
     if (res.ok) {
@@ -152,7 +223,6 @@ export function ProjectWorkspace({
   };
 
   const handleUpdateStatus = async (taskId: string, status: TaskStatus) => {
-    // Optimistic update for responsive Kanban drag
     setTasks((prev) =>
       prev.map((t) =>
         t.id === taskId
@@ -185,6 +255,68 @@ export function ProjectWorkspace({
       return;
     }
     applyServerTaskResult(data);
+    setDependencies((prev) =>
+      prev.filter((d) => d.predecessorId !== taskId && d.successorId !== taskId)
+    );
+  };
+
+  const handleAddDependency = async (
+    predecessorId: string,
+    successorId: string,
+    type: DependencyType,
+    lagDays: number
+  ): Promise<string | null> => {
+    const res = await fetch(`/api/v1/projects/${project.id}/dependencies`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ predecessorId, successorId, type, lagDays }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      return data.error ?? "添加依赖失败";
+    }
+    setDependencies(data.dependencies as TaskDependencyDTO[]);
+    return null;
+  };
+
+  const handleDeleteDependency = async (dependencyId: string) => {
+    const res = await fetch(`/api/v1/projects/${project.id}/dependencies/${dependencyId}`, {
+      method: "DELETE",
+    });
+    const data = await res.json();
+    if (res.ok && Array.isArray(data.dependencies)) {
+      setDependencies(data.dependencies as TaskDependencyDTO[]);
+    }
+  };
+
+  const handleSaveBaseline = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingBaseline(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/v1/projects/${project.id}/baselines`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: baselineName.trim(),
+          description: baselineDesc.trim() || null,
+          setActive: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback(data.error ?? "保存基线失败");
+        return;
+      }
+      const nextBaselines = data.baselines as ProjectBaselineDTO[];
+      setBaselines(nextBaselines);
+      setSelectedBaselineId((data.baseline as ProjectBaselineDTO).id);
+      setBaselineModalOpen(false);
+      setBaselineName("");
+      setBaselineDesc("");
+    } finally {
+      setSavingBaseline(false);
+    }
   };
 
   const openCreateModal = (parentId = "") => {
@@ -277,6 +409,13 @@ export function ProjectWorkspace({
               </span>
               <span>负责人：{project.owner?.name ?? "未指派"}</span>
               <span>节点数：{tasks.length}</span>
+              <span>依赖数：{dependencies.length}</span>
+              {baselineComparison && baselineComparison.summary.delayedCount > 0 ? (
+                <span className="rounded bg-rose-50 px-1.5 py-0.5 font-medium text-rose-700">
+                  基线延期 {baselineComparison.summary.delayedCount} 项（最大 +
+                  {baselineComparison.summary.maxDelayDays}天）
+                </span>
+              ) : null}
             </div>
           </div>
 
@@ -341,7 +480,7 @@ export function ProjectWorkspace({
           </div>
         </div>
 
-        <div className="mt-4 flex flex-col gap-3 border-t border-[var(--border)] pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-4 flex flex-col gap-3 border-t border-[var(--border)] pt-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex flex-1 items-center gap-3">
             <span className="shrink-0 text-xs font-medium text-[var(--muted-foreground)]">
               整体加权进度
@@ -352,13 +491,16 @@ export function ProjectWorkspace({
             </span>
           </div>
 
-          {/* Synchronized View Switcher */}
-          <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-1">
+          {/* 6-Tab Synchronized Switcher */}
+          <div className="inline-flex flex-wrap rounded-lg border border-[var(--border)] bg-[var(--background)] p-1">
             {(
               [
-                { id: "wbs", label: "WBS 树表", icon: ListTree },
-                { id: "kanban", label: "看板视图", icon: KanbanSquare },
-                { id: "gantt", label: "甘特图", icon: GanttChartSquare },
+                { id: "wbs", label: "WBS 树表", icon: ListTree, badge: 0 },
+                { id: "kanban", label: "看板视图", icon: KanbanSquare, badge: 0 },
+                { id: "gantt", label: "甘特图", icon: GanttChartSquare, badge: 0 },
+                { id: "raid", label: "RAID 台账", icon: ShieldAlert, badge: openRaidCount },
+                { id: "deliverables", label: "交付物", icon: FileCheck2, badge: deliverables.length },
+                { id: "reports", label: "周报", icon: FileText, badge: reports.length },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -375,7 +517,19 @@ export function ProjectWorkspace({
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  {tab.label}
+                  <span>{tab.label}</span>
+                  {tab.badge > 0 ? (
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 py-0.2 text-[10px] tabular-nums",
+                        tab.id === "raid"
+                          ? "bg-rose-100 text-rose-700"
+                          : "bg-slate-200/80 text-slate-600"
+                      )}
+                    >
+                      {tab.badge}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -389,10 +543,14 @@ export function ProjectWorkspace({
         </div>
       ) : null}
 
-      {/* Synchronized Views */}
+      {/* Views */}
       {activeTab === "wbs" ? (
         <WbsTreeView
           tasks={tasks}
+          dependencies={dependencies}
+          criticalTaskIds={criticalTaskSet}
+          showCriticalPath={showCriticalPath}
+          baselineByTaskId={baselineComparison?.byTaskId ?? null}
           collapsedIds={collapsedIds}
           canEdit={canEditTask}
           onToggleCollapse={toggleCollapse}
@@ -403,22 +561,109 @@ export function ProjectWorkspace({
       ) : activeTab === "kanban" ? (
         <KanbanBoardView
           tasks={tasks}
+          criticalTaskIds={criticalTaskSet}
+          showCriticalPath={showCriticalPath}
           canEdit={canEditTask}
           onSelectTask={(t) => setSelectedTaskId(t.id)}
           onUpdateStatus={handleUpdateStatus}
         />
-      ) : (
+      ) : activeTab === "gantt" ? (
         <GanttChartView
           tasks={tasks}
+          dependencies={dependencies}
+          cpm={cpm}
+          showCriticalPath={showCriticalPath}
+          onToggleCriticalPath={() => setShowCriticalPath((prev) => !prev)}
+          baselines={baselines}
+          selectedBaselineId={selectedBaselineId}
+          onSelectBaseline={setSelectedBaselineId}
+          onOpenSaveBaseline={() => {
+            setBaselineName(`V${baselines.length + 1}.0 计划基线`);
+            setBaselineDesc("");
+            setBaselineModalOpen(true);
+          }}
+          baselineByTaskId={baselineComparison?.byTaskId ?? null}
           projectStart={project.startDate}
           projectEnd={project.endDate}
           collapsedIds={collapsedIds}
           canEdit={canEditTask}
+          canManageBaseline={canEditProject}
           onToggleCollapse={toggleCollapse}
           onSelectTask={(t) => setSelectedTaskId(t.id)}
           onUpdateDates={handleUpdateDates}
         />
+      ) : activeTab === "raid" ? (
+        <RaidRegisterView
+          projectId={project.id}
+          items={raidItems}
+          members={members}
+          currentUserId={currentUserId}
+          canEdit={canEditTask}
+          canDeleteAny={canEditProject}
+          onItemsChange={setRaidItems}
+        />
+      ) : activeTab === "deliverables" ? (
+        <DeliverablesView
+          projectId={project.id}
+          deliverables={deliverables}
+          tasks={tasks}
+          members={members}
+          currentUserId={currentUserId}
+          canEdit={canEditTask}
+          canApprove={canEditProject}
+          onDeliverablesChange={setDeliverables}
+        />
+      ) : (
+        <StatusReportsView
+          project={project}
+          tasks={tasks}
+          raidItems={raidItems}
+          reports={reports}
+          canCreate={canEditProject}
+          onReportsChange={(nextReports, syncedRag) => {
+            setReports(nextReports);
+            if (syncedRag) {
+              setProject((prev) => ({ ...prev, ragStatus: syncedRag }));
+            }
+          }}
+        />
       )}
+
+      {/* Save Baseline Dialog */}
+      <Dialog
+        open={baselineModalOpen}
+        onClose={() => setBaselineModalOpen(false)}
+        title="保存计划基线快照"
+        description={`将当前 ${tasks.length} 个 WBS 节点的排期与进度固化为对比基线`}
+      >
+        <form onSubmit={handleSaveBaseline} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">基线名称</label>
+            <Input
+              value={baselineName}
+              onChange={(e) => setBaselineName(e.target.value)}
+              placeholder="例如：V1.0 立项基线"
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">备注说明（可选）</label>
+            <Textarea
+              value={baselineDesc}
+              onChange={(e) => setBaselineDesc(e.target.value)}
+              placeholder="记录本次基线锁定的变更背景或评审结论"
+            />
+          </div>
+          <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <Button type="button" variant="outline" onClick={() => setBaselineModalOpen(false)}>
+              取消
+            </Button>
+            <Button type="submit" disabled={savingBaseline}>
+              {savingBaseline ? "保存中…" : "保存并设为当前对比基线"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
 
       {/* Create WBS Node Modal */}
       <Dialog
@@ -547,15 +792,18 @@ export function ProjectWorkspace({
         </form>
       </Dialog>
 
-      {/* Task Detail Drawer */}
+      {/* Task Detail Drawer with Dependencies */}
       <TaskDrawer
         task={selectedTask}
         allTasks={tasks}
+        dependencies={dependencies}
         members={members}
         canEdit={canEditTask}
         onClose={() => setSelectedTaskId(null)}
         onSave={handleUpdateTask}
         onDelete={handleDeleteTask}
+        onAddDependency={handleAddDependency}
+        onDeleteDependency={handleDeleteDependency}
       />
     </div>
   );

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { format } from "date-fns";
 import { zhCN } from "date-fns/locale";
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Diamond,
@@ -12,12 +13,15 @@ import {
 } from "lucide-react";
 import { getAuthContext } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { serializeProject, serializeWbsTask } from "@/lib/serializers";
+import { serializeProject, serializeRaidItem, serializeWbsTask } from "@/lib/serializers";
 import {
+  IMPACT_LABELS,
+  IMPACT_STYLES,
   PROJECT_STATUS_LABELS,
   PROJECT_STATUS_STYLES,
   RAG_DOT_STYLES,
   RAG_LABELS,
+  RAID_TYPE_LABELS,
   TASK_STATUS_LABELS,
   TASK_STATUS_STYLES,
 } from "@/types/domain";
@@ -33,46 +37,60 @@ export default async function DashboardPage() {
 
   const workspaceId = auth.activeWorkspace.id;
 
-  const [projectsRaw, allTasksCount, upcomingMilestonesRaw, myTasksRaw] = await Promise.all([
-    prisma.project.findMany({
-      where: { workspaceId },
-      include: {
-        owner: { select: { id: true, name: true, email: true } },
-        tasks: { select: { type: true, status: true } },
-      },
-      orderBy: [{ updatedAt: "desc" }],
-    }),
-    prisma.wbsTask.count({
-      where: { project: { workspaceId }, type: { not: "PHASE" } },
-    }),
-    prisma.wbsTask.findMany({
-      where: {
-        project: { workspaceId },
-        type: "MILESTONE",
-        status: { not: "DONE" },
-      },
-      include: {
-        assignee: { select: { id: true, name: true, email: true } },
-        project: { select: { id: true, code: true, name: true } },
-      },
-      orderBy: { endDate: "asc" },
-      take: 6,
-    }),
-    prisma.wbsTask.findMany({
-      where: {
-        project: { workspaceId },
-        assigneeId: auth.user.id,
-        type: { not: "PHASE" },
-        status: { not: "DONE" },
-      },
-      include: {
-        assignee: { select: { id: true, name: true, email: true } },
-        project: { select: { id: true, code: true, name: true } },
-      },
-      orderBy: { endDate: "asc" },
-      take: 6,
-    }),
-  ]);
+  const [projectsRaw, allTasksCount, upcomingMilestonesRaw, myTasksRaw, highRaidRaw] =
+    await Promise.all([
+      prisma.project.findMany({
+        where: { workspaceId },
+        include: {
+          owner: { select: { id: true, name: true, email: true } },
+          tasks: { select: { type: true, status: true } },
+        },
+        orderBy: [{ updatedAt: "desc" }],
+      }),
+      prisma.wbsTask.count({
+        where: { project: { workspaceId }, type: { not: "PHASE" } },
+      }),
+      prisma.wbsTask.findMany({
+        where: {
+          project: { workspaceId },
+          type: "MILESTONE",
+          status: { not: "DONE" },
+        },
+        include: {
+          assignee: { select: { id: true, name: true, email: true } },
+          project: { select: { id: true, code: true, name: true } },
+        },
+        orderBy: { endDate: "asc" },
+        take: 6,
+      }),
+      prisma.wbsTask.findMany({
+        where: {
+          project: { workspaceId },
+          assigneeId: auth.user.id,
+          type: { not: "PHASE" },
+          status: { not: "DONE" },
+        },
+        include: {
+          assignee: { select: { id: true, name: true, email: true } },
+          project: { select: { id: true, code: true, name: true } },
+        },
+        orderBy: { endDate: "asc" },
+        take: 6,
+      }),
+      prisma.raidItem.findMany({
+        where: {
+          project: { workspaceId },
+          status: { in: ["OPEN", "IN_PROGRESS"] },
+          severity: { in: ["HIGH", "CRITICAL"] },
+        },
+        include: {
+          owner: { select: { id: true, name: true, email: true } },
+          project: { select: { id: true, code: true, name: true } },
+        },
+        orderBy: [{ severity: "desc" }, { dueDate: "asc" }],
+        take: 6,
+      }),
+    ]);
 
   const projects = projectsRaw.map(serializeProject);
   const activeProjects = projects.filter((p) => p.status === "ACTIVE");
@@ -82,6 +100,7 @@ export default async function DashboardPage() {
       : 0;
   const upcomingMilestones = upcomingMilestonesRaw.map(serializeWbsTask);
   const myTasks = myTasksRaw.map(serializeWbsTask);
+  const highRaidItems = highRaidRaw.map(serializeRaidItem);
 
   return (
     <div className="space-y-6">
@@ -91,7 +110,7 @@ export default async function DashboardPage() {
             {auth.activeWorkspace.name} · 工作台
           </h1>
           <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-            实时汇总当前工作空间的项目健康度、整体进度与关键里程碑
+            实时汇总当前工作空间的项目健康度、整体进度、关键里程碑与高优风险预警
           </p>
         </div>
         <Link
@@ -166,7 +185,7 @@ export default async function DashboardPage() {
         <CardHeader className="flex flex-row items-center justify-between pb-3">
           <div>
             <CardTitle className="text-base">项目进度总览</CardTitle>
-            <CardDescription>点击任一项目进入 WBS 树表、看板与甘特图工作台</CardDescription>
+            <CardDescription>点击任一项目进入 WBS 树表、看板、甘特图与治理台账</CardDescription>
           </div>
           <Link href="/projects" className="text-xs font-medium text-[var(--primary)] hover:underline">
             查看全部
@@ -240,6 +259,51 @@ export default async function DashboardPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* High Priority RAID Warning Panel */}
+      {highRaidItems.length > 0 ? (
+        <Card className="border-rose-200/80 bg-rose-50/20">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-rose-600" />
+              <CardTitle className="text-base text-rose-900">
+                高优风险与问题预警（{highRaidItems.length}）
+              </CardTitle>
+            </div>
+            <CardDescription>跨项目聚合待处理或跟进中的高/严重等级 RAID 记录</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-2.5 md:grid-cols-2">
+            {highRaidItems.map((item) => (
+              <Link
+                key={item.id}
+                href={`/projects/${item.projectId}`}
+                className="flex items-start justify-between gap-3 rounded-lg border border-rose-200/70 bg-white px-3.5 py-2.5 transition-colors hover:bg-rose-50/40"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
+                    <span className="font-mono font-medium text-rose-700">{item.code}</span>
+                    <span>·</span>
+                    <span>{RAID_TYPE_LABELS[item.type]}</span>
+                    <span>·</span>
+                    <span className="truncate">{item.project?.name}</span>
+                  </div>
+                  <div className="mt-1 truncate text-sm font-medium text-[var(--foreground)]">
+                    {item.title}
+                  </div>
+                </div>
+                <span
+                  className={cn(
+                    "shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                    IMPACT_STYLES[item.severity]
+                  )}
+                >
+                  {IMPACT_LABELS[item.severity]}
+                </span>
+              </Link>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Milestones & My Tasks */}
       <div className="grid gap-6 lg:grid-cols-2">

@@ -56,20 +56,62 @@ enum TaskStatus {
   DONE
 }
 
+enum DependencyType {
+  FS
+  SS
+  FF
+  SF
+}
+
+enum RaidType {
+  RISK
+  ASSUMPTION
+  ISSUE
+  DECISION
+  CHANGE
+}
+
+enum RaidStatus {
+  OPEN
+  IN_PROGRESS
+  MITIGATED
+  RESOLVED
+  CLOSED
+}
+
+enum ImpactLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum DeliverableStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
 model User {
-  id              String            @id @default(cuid())
-  email           String            @unique
-  name            String
-  passwordHash    String?
-  avatarUrl       String?
-  locale          String            @default("zh-CN")
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @updatedAt
-  memberships     WorkspaceMember[]
-  sessions        Session[]
-  ownedProjects   Project[]         @relation("ProjectOwner")
-  assignedTasks   WbsTask[]         @relation("TaskAssignee")
-  personalTodos   PersonalTodo[]
+  id                String            @id @default(cuid())
+  email             String            @unique
+  name              String
+  passwordHash      String?
+  avatarUrl         String?
+  locale            String            @default("zh-CN")
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  memberships       WorkspaceMember[]
+  sessions          Session[]
+  ownedProjects     Project[]         @relation("ProjectOwner")
+  assignedTasks     WbsTask[]         @relation("TaskAssignee")
+  personalTodos     PersonalTodo[]
+  createdBaselines  ProjectBaseline[]
+  ownedRaidItems    RaidItem[]
+  ownedDeliverables Deliverable[]
+  authoredReports   StatusReport[]
 }
 
 model Session {
@@ -115,56 +157,184 @@ model WorkspaceMember {
 }
 
 model Project {
-  id            String         @id @default(cuid())
+  id            String            @id @default(cuid())
   workspaceId   String
   code          String
   name          String
   description   String?
-  status        ProjectStatus  @default(PLANNING)
-  ragStatus     RagStatus      @default(GREEN)
-  priority      Priority       @default(MEDIUM)
+  status        ProjectStatus     @default(PLANNING)
+  ragStatus     RagStatus         @default(GREEN)
+  priority      Priority          @default(MEDIUM)
   ownerId       String?
   startDate     DateTime?
   endDate       DateTime?
-  progress      Int            @default(0)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  progress      Int               @default(0)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
 
-  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  owner         User?          @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  owner         User?             @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   tasks         WbsTask[]
   personalTodos PersonalTodo[]
+  dependencies  TaskDependency[]
+  baselines     ProjectBaseline[]
+  raidItems     RaidItem[]
+  deliverables  Deliverable[]
+  statusReports StatusReport[]
 
   @@unique([workspaceId, code])
   @@index([workspaceId, status])
 }
 
 model WbsTask {
-  id             String     @id @default(cuid())
-  projectId      String
-  parentId       String?
-  wbsCode        String
-  sortOrder      Int        @default(0)
-  title          String
-  description    String?
-  type           TaskType   @default(TASK)
-  status         TaskStatus @default(TODO)
-  priority       Priority   @default(MEDIUM)
-  assigneeId     String?
-  startDate      DateTime?
-  endDate        DateTime?
-  estimatedHours Float?     @default(8)
-  progress       Int        @default(0)
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  id               String           @id @default(cuid())
+  projectId        String
+  parentId         String?
+  wbsCode          String
+  sortOrder        Int              @default(0)
+  title            String
+  description      String?
+  type             TaskType         @default(TASK)
+  status           TaskStatus       @default(TODO)
+  priority         Priority         @default(MEDIUM)
+  assigneeId       String?
+  startDate        DateTime?
+  endDate          DateTime?
+  estimatedHours   Float?           @default(8)
+  progress         Int              @default(0)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
-  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  parent   WbsTask?  @relation("WbsHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
-  children WbsTask[] @relation("WbsHierarchy")
-  assignee User?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  project          Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent           WbsTask?         @relation("WbsHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children         WbsTask[]        @relation("WbsHierarchy")
+  assignee         User?            @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  successorLinks   TaskDependency[] @relation("TaskPredecessors")
+  predecessorLinks TaskDependency[] @relation("TaskSuccessors")
+  deliverables     Deliverable[]
 
   @@index([projectId, parentId, sortOrder])
   @@index([assigneeId])
+}
+
+model TaskDependency {
+  id            String         @id @default(cuid())
+  projectId     String
+  predecessorId String
+  successorId   String
+  type          DependencyType @default(FS)
+  lagDays       Int            @default(0)
+  createdAt     DateTime       @default(now())
+
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  predecessor WbsTask @relation("TaskPredecessors", fields: [predecessorId], references: [id], onDelete: Cascade)
+  successor   WbsTask @relation("TaskSuccessors", fields: [successorId], references: [id], onDelete: Cascade)
+
+  @@unique([predecessorId, successorId])
+  @@index([projectId])
+}
+
+model ProjectBaseline {
+  id          String                 @id @default(cuid())
+  projectId   String
+  name        String
+  description String?
+  isActive    Boolean                @default(true)
+  createdById String?
+  createdAt   DateTime               @default(now())
+
+  project   Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User?                  @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  snapshots BaselineTaskSnapshot[]
+
+  @@index([projectId, createdAt])
+}
+
+model BaselineTaskSnapshot {
+  id             String    @id @default(cuid())
+  baselineId     String
+  taskId         String
+  wbsCode        String
+  title          String
+  startDate      DateTime?
+  endDate        DateTime?
+  progress       Int       @default(0)
+  estimatedHours Float?
+
+  baseline ProjectBaseline @relation(fields: [baselineId], references: [id], onDelete: Cascade)
+
+  @@unique([baselineId, taskId])
+  @@index([baselineId])
+}
+
+model RaidItem {
+  id             String       @id @default(cuid())
+  projectId      String
+  code           String
+  type           RaidType
+  title          String
+  description    String?
+  status         RaidStatus   @default(OPEN)
+  severity       ImpactLevel  @default(MEDIUM)
+  probability    ImpactLevel?
+  mitigationPlan String?
+  ownerId        String?
+  dueDate        DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  owner   User?   @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, code])
+  @@index([projectId, type, status])
+}
+
+model Deliverable {
+  id          String            @id @default(cuid())
+  projectId   String
+  taskId      String?
+  name        String
+  category    String            @default("文档")
+  version     String            @default("v1.0")
+  status      DeliverableStatus @default(NOT_STARTED)
+  ownerId     String?
+  dueDate     DateTime?
+  submittedAt DateTime?
+  artifactUrl String?
+  notes       String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  project Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task    WbsTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  owner   User?    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, status])
+}
+
+model StatusReport {
+  id               String    @id @default(cuid())
+  projectId        String
+  periodLabel      String
+  reportDate       DateTime  @default(now())
+  overallRag       RagStatus @default(GREEN)
+  scheduleRag      RagStatus @default(GREEN)
+  scopeRag         RagStatus @default(GREEN)
+  riskRag          RagStatus @default(GREEN)
+  progressSnapshot Int       @default(0)
+  summary          String
+  accomplishments  String?
+  nextWeekPlan     String?
+  blockers         String?
+  authorId         String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author  User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, reportDate])
 }
 
 model PersonalTodo {

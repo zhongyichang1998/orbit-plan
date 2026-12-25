@@ -275,7 +275,6 @@ export function AppShell({ auth, children }: AppShellProps) {
             </div>
             <div className="space-y-1 px-2">
               {[
-                { name: "关键路径 / 基线 / RAID", phase: "P2" },
                 { name: "资源池与工时审批", phase: "P3" },
                 { name: "项目组合与 EVM", phase: "P4" },
               ].map((planned) => (

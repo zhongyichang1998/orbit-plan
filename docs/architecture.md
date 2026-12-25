@@ -51,8 +51,8 @@ User (统一账号 + scrypt 密码哈希)
 ## 5. 数据库演进路线（Prisma Migrations）
 
 - **Phase 0**：`User`、`Workspace`、`WorkspaceMember`。
-- **Phase 1（当前）**：`Session`、`Project`、`WbsTask`、`PersonalTodo` 及状态/健康度/优先级/任务类型枚举。
-- **Phase 2**：`TaskDependency`、`ProjectBaseline`、`BaselineSnapshot`、`RaidItem`、`Deliverable`、`StatusReport`。
+- **Phase 1**：`Session`、`Project`、`WbsTask`、`PersonalTodo` 及状态/健康度/优先级/任务类型枚举。
+- **Phase 2（当前）**：`TaskDependency`、`ProjectBaseline`、`BaselineTaskSnapshot`、`RaidItem`、`Deliverable`、`StatusReport`，配套纯算法模块 `src/lib/cpm.ts` 与 `src/lib/baseline.ts`。
 - **Phase 3**：`Department`、`JobRole`、`ResourceAllocation`、`Timesheet`、`TimesheetEntry`。
 - **Phase 4**：`DemandRequest`、`Portfolio`、`Program`、`BudgetLine`、`CostEntry`、`EvmSnapshot`。
 - **Phase 5**：`AuditLog`、`Notification`、`WebhookEndpoint`。

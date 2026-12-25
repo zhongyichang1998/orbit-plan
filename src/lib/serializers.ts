@@ -1,9 +1,20 @@
 import type {
+  BaselineSnapshotDTO,
+  DeliverableDTO,
+  DeliverableStatus,
+  DependencyType,
+  ImpactLevel,
   PersonalTodoDTO,
   Priority,
+  ProjectBaselineDTO,
   ProjectDTO,
   ProjectStatus,
   RagStatus,
+  RaidItemDTO,
+  RaidStatus,
+  RaidType,
+  StatusReportDTO,
+  TaskDependencyDTO,
   TaskStatus,
   TaskType,
   WbsTaskDTO,
@@ -96,6 +107,200 @@ export function serializeWbsTask(task: {
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString(),
     project: task.project,
+  };
+}
+
+export function serializeDependency(dep: {
+  id: string;
+  projectId: string;
+  predecessorId: string;
+  successorId: string;
+  type: string;
+  lagDays: number;
+  createdAt: Date;
+}): TaskDependencyDTO {
+  return {
+    id: dep.id,
+    projectId: dep.projectId,
+    predecessorId: dep.predecessorId,
+    successorId: dep.successorId,
+    type: dep.type as DependencyType,
+    lagDays: dep.lagDays,
+    createdAt: dep.createdAt.toISOString(),
+  };
+}
+
+export function serializeBaselineSnapshot(s: {
+  id: string;
+  baselineId: string;
+  taskId: string;
+  wbsCode: string;
+  title: string;
+  startDate: Date | null;
+  endDate: Date | null;
+  progress: number;
+  estimatedHours: number | null;
+}): BaselineSnapshotDTO {
+  return {
+    id: s.id,
+    baselineId: s.baselineId,
+    taskId: s.taskId,
+    wbsCode: s.wbsCode,
+    title: s.title,
+    startDate: toIsoOrNull(s.startDate),
+    endDate: toIsoOrNull(s.endDate),
+    progress: s.progress,
+    estimatedHours: s.estimatedHours,
+  };
+}
+
+export function serializeBaseline(b: {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  createdById: string | null;
+  createdBy?: { id: string; name: string; email: string } | null;
+  createdAt: Date;
+  snapshots?: Array<{
+    id: string;
+    baselineId: string;
+    taskId: string;
+    wbsCode: string;
+    title: string;
+    startDate: Date | null;
+    endDate: Date | null;
+    progress: number;
+    estimatedHours: number | null;
+  }>;
+}): ProjectBaselineDTO {
+  return {
+    id: b.id,
+    projectId: b.projectId,
+    name: b.name,
+    description: b.description,
+    isActive: b.isActive,
+    createdById: b.createdById,
+    createdBy: b.createdBy ?? null,
+    createdAt: b.createdAt.toISOString(),
+    snapshots: (b.snapshots ?? []).map(serializeBaselineSnapshot),
+  };
+}
+
+export function serializeRaidItem(item: {
+  id: string;
+  projectId: string;
+  code: string;
+  type: string;
+  title: string;
+  description: string | null;
+  status: string;
+  severity: string;
+  probability: string | null;
+  mitigationPlan: string | null;
+  ownerId: string | null;
+  owner?: { id: string; name: string; email: string } | null;
+  dueDate: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  project?: { id: string; code: string; name: string };
+}): RaidItemDTO {
+  return {
+    id: item.id,
+    projectId: item.projectId,
+    code: item.code,
+    type: item.type as RaidType,
+    title: item.title,
+    description: item.description,
+    status: item.status as RaidStatus,
+    severity: item.severity as ImpactLevel,
+    probability: (item.probability as ImpactLevel | null) ?? null,
+    mitigationPlan: item.mitigationPlan,
+    ownerId: item.ownerId,
+    owner: item.owner ?? null,
+    dueDate: toIsoOrNull(item.dueDate),
+    createdAt: item.createdAt.toISOString(),
+    updatedAt: item.updatedAt.toISOString(),
+    project: item.project,
+  };
+}
+
+export function serializeDeliverable(item: {
+  id: string;
+  projectId: string;
+  taskId: string | null;
+  task?: { id: string; wbsCode: string; title: string } | null;
+  name: string;
+  category: string;
+  version: string;
+  status: string;
+  ownerId: string | null;
+  owner?: { id: string; name: string; email: string } | null;
+  dueDate: Date | null;
+  submittedAt: Date | null;
+  artifactUrl: string | null;
+  notes: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): DeliverableDTO {
+  return {
+    id: item.id,
+    projectId: item.projectId,
+    taskId: item.taskId,
+    task: item.task ?? null,
+    name: item.name,
+    category: item.category,
+    version: item.version,
+    status: item.status as DeliverableStatus,
+    ownerId: item.ownerId,
+    owner: item.owner ?? null,
+    dueDate: toIsoOrNull(item.dueDate),
+    submittedAt: toIsoOrNull(item.submittedAt),
+    artifactUrl: item.artifactUrl,
+    notes: item.notes,
+    createdAt: item.createdAt.toISOString(),
+    updatedAt: item.updatedAt.toISOString(),
+  };
+}
+
+export function serializeStatusReport(report: {
+  id: string;
+  projectId: string;
+  periodLabel: string;
+  reportDate: Date;
+  overallRag: string;
+  scheduleRag: string;
+  scopeRag: string;
+  riskRag: string;
+  progressSnapshot: number;
+  summary: string;
+  accomplishments: string | null;
+  nextWeekPlan: string | null;
+  blockers: string | null;
+  authorId: string | null;
+  author?: { id: string; name: string; email: string } | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): StatusReportDTO {
+  return {
+    id: report.id,
+    projectId: report.projectId,
+    periodLabel: report.periodLabel,
+    reportDate: report.reportDate.toISOString(),
+    overallRag: report.overallRag as RagStatus,
+    scheduleRag: report.scheduleRag as RagStatus,
+    scopeRag: report.scopeRag as RagStatus,
+    riskRag: report.riskRag as RagStatus,
+    progressSnapshot: report.progressSnapshot,
+    summary: report.summary,
+    accomplishments: report.accomplishments,
+    nextWeekPlan: report.nextWeekPlan,
+    blockers: report.blockers,
+    authorId: report.authorId,
+    author: report.author ?? null,
+    createdAt: report.createdAt.toISOString(),
+    updatedAt: report.updatedAt.toISOString(),
   };
 }
 

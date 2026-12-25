@@ -1,0 +1,123 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { requireApiAuth } from "@/lib/auth";
+import { parseOptionalDate, serializeStatusReport } from "@/lib/serializers";
+
+export const dynamic = "force-dynamic";
+
+const createReportSchema = z.object({
+  periodLabel: z.string().trim().min(1, "请输入报告周期").max(80),
+  reportDate: z.string().nullable().optional(),
+  overallRag: z.enum(["GREEN", "AMBER", "RED"]).default("GREEN"),
+  scheduleRag: z.enum(["GREEN", "AMBER", "RED"]).default("GREEN"),
+  scopeRag: z.enum(["GREEN", "AMBER", "RED"]).default("GREEN"),
+  riskRag: z.enum(["GREEN", "AMBER", "RED"]).default("GREEN"),
+  summary: z.string().trim().min(1, "请输入本周总体概述").max(2000),
+  accomplishments: z.string().trim().max(4000).nullable().optional(),
+  nextWeekPlan: z.string().trim().max(4000).nullable().optional(),
+  blockers: z.string().trim().max(4000).nullable().optional(),
+  syncProjectRag: z.boolean().optional().default(true),
+});
+
+export async function GET(
+  _req: NextRequest,
+  context: { params: Promise<{ projectId: string }> }
+) {
+  const { auth, response } = await requireApiAuth();
+  if (response) return response;
+
+  const { projectId } = await context.params;
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
+    select: { id: true },
+  });
+  if (!project) {
+    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  }
+
+  const reports = await prisma.statusReport.findMany({
+    where: { projectId },
+    include: { author: { select: { id: true, name: true, email: true } } },
+    orderBy: [{ reportDate: "desc" }, { createdAt: "desc" }],
+  });
+
+  return NextResponse.json({ reports: reports.map(serializeStatusReport) });
+}
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ projectId: string }> }
+) {
+  const { auth, response } = await requireApiAuth();
+  if (response) return response;
+
+  if (!auth.permissions.canCreateProject) {
+    return NextResponse.json({ error: "仅项目经理及以上角色可发布项目周报" }, { status: 403 });
+  }
+
+  const { projectId } = await context.params;
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
+    select: { id: true, progress: true, ragStatus: true },
+  });
+  if (!project) {
+    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  }
+
+  try {
+    const body = await req.json();
+    const parsed = createReportSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "参数校验失败" },
+        { status: 400 }
+      );
+    }
+
+    const reportDate = parseOptionalDate(parsed.data.reportDate) ?? new Date();
+
+    const created = await prisma.$transaction(async (tx) => {
+      const report = await tx.statusReport.create({
+        data: {
+          projectId,
+          periodLabel: parsed.data.periodLabel,
+          reportDate,
+          overallRag: parsed.data.overallRag,
+          scheduleRag: parsed.data.scheduleRag,
+          scopeRag: parsed.data.scopeRag,
+          riskRag: parsed.data.riskRag,
+          progressSnapshot: project.progress,
+          summary: parsed.data.summary,
+          accomplishments: parsed.data.accomplishments ?? null,
+          nextWeekPlan: parsed.data.nextWeekPlan ?? null,
+          blockers: parsed.data.blockers ?? null,
+          authorId: auth.user.id,
+        },
+        include: { author: { select: { id: true, name: true, email: true } } },
+      });
+
+      if (parsed.data.syncProjectRag) {
+        await tx.project.update({
+          where: { id: projectId },
+          data: { ragStatus: parsed.data.overallRag },
+        });
+      }
+
+      return report;
+    });
+
+    return NextResponse.json(
+      {
+        report: serializeStatusReport(created),
+        projectRagStatus: parsed.data.syncProjectRag
+          ? parsed.data.overallRag
+          : project.ragStatus,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("Create status report error:", error);
+    return NextResponse.json({ error: "发布周报失败" }, { status: 500 });
+  }
+}

@@ -72,13 +72,13 @@
         "code": "Phase 2",
         "title": "企业项目管理深化",
         "description": "任务依赖关系（FS/SS/FF/SF）、关键路径自动计算、计划基线对比、RAID 台账、交付物清单与周报。",
-        "status": "next"
+        "status": "completed"
       },
       {
         "code": "Phase 3",
         "title": "资源池与工时管理（Timesheet）",
         "description": "部门与岗位角色费率、按周填报与审批流、人员产能负载热力图与资源冲突预警。",
-        "status": "planned"
+        "status": "next"
       },
       {
         "code": "Phase 4",

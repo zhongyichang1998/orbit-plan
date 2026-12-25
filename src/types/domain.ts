@@ -25,6 +25,21 @@ export type TaskStatus = "TODO" | "IN_PROGRESS" | "IN_REVIEW" | "DONE";
 
 export type ProjectTemplate = "BLANK" | "AGILE" | "WATERFALL";
 
+export type DependencyType = "FS" | "SS" | "FF" | "SF";
+
+export type RaidType = "RISK" | "ASSUMPTION" | "ISSUE" | "DECISION" | "CHANGE";
+
+export type RaidStatus = "OPEN" | "IN_PROGRESS" | "MITIGATED" | "RESOLVED" | "CLOSED";
+
+export type ImpactLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+
+export type DeliverableStatus =
+  | "NOT_STARTED"
+  | "IN_PROGRESS"
+  | "SUBMITTED"
+  | "APPROVED"
+  | "REJECTED";
+
 export interface WorkspacePermissionSet {
   canManageWorkspace: boolean;
   canManagePortfolio: boolean;
@@ -128,6 +143,135 @@ export interface WbsTaskDTO {
   };
 }
 
+export interface TaskDependencyDTO {
+  id: string;
+  projectId: string;
+  predecessorId: string;
+  successorId: string;
+  type: DependencyType;
+  lagDays: number;
+  createdAt: string;
+}
+
+export interface BaselineSnapshotDTO {
+  id: string;
+  baselineId: string;
+  taskId: string;
+  wbsCode: string;
+  title: string;
+  startDate: string | null;
+  endDate: string | null;
+  progress: number;
+  estimatedHours: number | null;
+}
+
+export interface ProjectBaselineDTO {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  createdById: string | null;
+  createdBy: ProjectOwnerDTO | null;
+  createdAt: string;
+  snapshots: BaselineSnapshotDTO[];
+}
+
+export interface RaidItemDTO {
+  id: string;
+  projectId: string;
+  code: string;
+  type: RaidType;
+  title: string;
+  description: string | null;
+  status: RaidStatus;
+  severity: ImpactLevel;
+  probability: ImpactLevel | null;
+  mitigationPlan: string | null;
+  ownerId: string | null;
+  owner: ProjectOwnerDTO | null;
+  dueDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+  project?: {
+    id: string;
+    code: string;
+    name: string;
+  };
+}
+
+export interface DeliverableDTO {
+  id: string;
+  projectId: string;
+  taskId: string | null;
+  task: { id: string; wbsCode: string; title: string } | null;
+  name: string;
+  category: string;
+  version: string;
+  status: DeliverableStatus;
+  ownerId: string | null;
+  owner: ProjectOwnerDTO | null;
+  dueDate: string | null;
+  submittedAt: string | null;
+  artifactUrl: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StatusReportDTO {
+  id: string;
+  projectId: string;
+  periodLabel: string;
+  reportDate: string;
+  overallRag: RagStatus;
+  scheduleRag: RagStatus;
+  scopeRag: RagStatus;
+  riskRag: RagStatus;
+  progressSnapshot: number;
+  summary: string;
+  accomplishments: string | null;
+  nextWeekPlan: string | null;
+  blockers: string | null;
+  authorId: string | null;
+  author: ProjectOwnerDTO | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CpmTaskMetricDTO {
+  taskId: string;
+  durationDays: number;
+  earlyStart: number;
+  earlyFinish: number;
+  lateStart: number;
+  lateFinish: number;
+  totalFloat: number;
+  isCritical: boolean;
+}
+
+export interface CpmResultDTO {
+  criticalTaskIds: string[];
+  criticalDependencyIds: string[];
+  violatedDependencyIds: string[];
+  totalDurationDays: number;
+  metricsByTaskId: Record<string, CpmTaskMetricDTO>;
+  hasCycle: boolean;
+}
+
+export type BaselineVarianceStatus = "ON_TRACK" | "DELAYED" | "AHEAD" | "UNBASELINED";
+
+export interface BaselineTaskVarianceDTO {
+  taskId: string;
+  baselineStart: string | null;
+  baselineEnd: string | null;
+  baselineProgress: number;
+  startVarianceDays: number | null;
+  endVarianceDays: number | null;
+  progressVariance: number;
+  varianceStatus: BaselineVarianceStatus;
+}
+
 export interface PersonalTodoDTO {
   id: string;
   workspaceId: string;
@@ -221,6 +365,75 @@ export const TASK_STATUS_STYLES: Record<TaskStatus, string> = {
   IN_PROGRESS: "bg-blue-50 text-blue-700 border-blue-200",
   IN_REVIEW: "bg-amber-50 text-amber-700 border-amber-200",
   DONE: "bg-emerald-50 text-emerald-700 border-emerald-200",
+};
+
+export const DEPENDENCY_TYPE_LABELS: Record<DependencyType, string> = {
+  FS: "完成→开始 (FS)",
+  SS: "开始→开始 (SS)",
+  FF: "完成→完成 (FF)",
+  SF: "开始→完成 (SF)",
+};
+
+export const RAID_TYPE_LABELS: Record<RaidType, string> = {
+  RISK: "风险",
+  ASSUMPTION: "假设",
+  ISSUE: "问题",
+  DECISION: "决策",
+  CHANGE: "变更",
+};
+
+export const RAID_TYPE_STYLES: Record<RaidType, string> = {
+  RISK: "bg-rose-50 text-rose-700 border-rose-200",
+  ASSUMPTION: "bg-sky-50 text-sky-700 border-sky-200",
+  ISSUE: "bg-orange-50 text-orange-700 border-orange-200",
+  DECISION: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  CHANGE: "bg-violet-50 text-violet-700 border-violet-200",
+};
+
+export const RAID_STATUS_LABELS: Record<RaidStatus, string> = {
+  OPEN: "待处理",
+  IN_PROGRESS: "跟进中",
+  MITIGATED: "已缓解",
+  RESOLVED: "已解决",
+  CLOSED: "已关闭",
+};
+
+export const RAID_STATUS_STYLES: Record<RaidStatus, string> = {
+  OPEN: "bg-rose-50 text-rose-700 border-rose-200",
+  IN_PROGRESS: "bg-blue-50 text-blue-700 border-blue-200",
+  MITIGATED: "bg-amber-50 text-amber-700 border-amber-200",
+  RESOLVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  CLOSED: "bg-slate-100 text-slate-600 border-slate-200",
+};
+
+export const IMPACT_LABELS: Record<ImpactLevel, string> = {
+  LOW: "低",
+  MEDIUM: "中",
+  HIGH: "高",
+  CRITICAL: "严重",
+};
+
+export const IMPACT_STYLES: Record<ImpactLevel, string> = {
+  LOW: "bg-slate-100 text-slate-600 border-slate-200",
+  MEDIUM: "bg-blue-50 text-blue-700 border-blue-200",
+  HIGH: "bg-amber-50 text-amber-700 border-amber-200",
+  CRITICAL: "bg-rose-50 text-rose-700 border-rose-200",
+};
+
+export const DELIVERABLE_STATUS_LABELS: Record<DeliverableStatus, string> = {
+  NOT_STARTED: "未开始",
+  IN_PROGRESS: "编制中",
+  SUBMITTED: "待评审",
+  APPROVED: "已批准",
+  REJECTED: "已驳回",
+};
+
+export const DELIVERABLE_STATUS_STYLES: Record<DeliverableStatus, string> = {
+  NOT_STARTED: "bg-slate-100 text-slate-600 border-slate-200",
+  IN_PROGRESS: "bg-blue-50 text-blue-700 border-blue-200",
+  SUBMITTED: "bg-amber-50 text-amber-700 border-amber-200",
+  APPROVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
 };
 
 export const TEMPLATE_LABELS: Record<ProjectTemplate, { label: string; description: string }> = {

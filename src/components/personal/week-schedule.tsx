@@ -225,9 +225,11 @@ export function WeekSchedule({ initialTodos, assignedTasks }: WeekScheduleProps)
                     href={`/projects/${task.projectId}`}
                     className="block rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-1.5 text-xs text-indigo-800 transition-colors hover:bg-indigo-100/70"
                   >
-                    <div className="flex items-center gap-1 text-[10px] font-medium text-indigo-600">
-                      <FolderKanban className="h-3 w-3" />
-                      {task.project?.code ?? "项目"} · {task.wbsCode}
+                    <div className="flex min-w-0 items-center gap-1 text-[10px] font-medium text-indigo-600">
+                      <FolderKanban className="h-3 w-3 shrink-0" />
+                      <span className="min-w-0 truncate whitespace-nowrap">
+                        {task.project?.code ?? "项目"} · {task.wbsCode}
+                      </span>
                     </div>
                     <div className="mt-0.5 line-clamp-2 font-medium">{task.title}</div>
                   </Link>

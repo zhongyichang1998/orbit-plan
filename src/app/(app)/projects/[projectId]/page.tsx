@@ -1,7 +1,15 @@
 import { notFound, redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { serializeProject, serializeWbsTask } from "@/lib/serializers";
+import {
+  serializeBaseline,
+  serializeDeliverable,
+  serializeDependency,
+  serializeProject,
+  serializeRaidItem,
+  serializeStatusReport,
+  serializeWbsTask,
+} from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
 import { ProjectWorkspace } from "@/components/projects/project-workspace";
 
@@ -29,11 +37,44 @@ export default async function ProjectDetailPage({
 
   if (!project) notFound();
 
-  const members = await prisma.workspaceMember.findMany({
-    where: { workspaceId: auth.activeWorkspace.id },
-    include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
-    orderBy: { joinedAt: "asc" },
-  });
+  const [members, dependencies, baselines, raidItems, deliverables, reports] =
+    await Promise.all([
+      prisma.workspaceMember.findMany({
+        where: { workspaceId: auth.activeWorkspace.id },
+        include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+        orderBy: { joinedAt: "asc" },
+      }),
+      prisma.taskDependency.findMany({
+        where: { projectId },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.projectBaseline.findMany({
+        where: { projectId },
+        include: {
+          createdBy: { select: { id: true, name: true, email: true } },
+          snapshots: true,
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.raidItem.findMany({
+        where: { projectId },
+        include: { owner: { select: { id: true, name: true, email: true } } },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.deliverable.findMany({
+        where: { projectId },
+        include: {
+          task: { select: { id: true, wbsCode: true, title: true } },
+          owner: { select: { id: true, name: true, email: true } },
+        },
+        orderBy: [{ dueDate: "asc" }, { createdAt: "desc" }],
+      }),
+      prisma.statusReport.findMany({
+        where: { projectId },
+        include: { author: { select: { id: true, name: true, email: true } } },
+        orderBy: [{ reportDate: "desc" }, { createdAt: "desc" }],
+      }),
+    ]);
 
   const sortedTasks = [...project.tasks]
     .sort((a, b) => compareWbsCodes(a.wbsCode, b.wbsCode))
@@ -47,6 +88,11 @@ export default async function ProjectDetailPage({
     <ProjectWorkspace
       initialProject={serializeProject(project)}
       initialTasks={sortedTasks}
+      initialDependencies={dependencies.map(serializeDependency)}
+      initialBaselines={baselines.map(serializeBaseline)}
+      initialRaidItems={raidItems.map(serializeRaidItem)}
+      initialDeliverables={deliverables.map(serializeDeliverable)}
+      initialReports={reports.map(serializeStatusReport)}
       members={members.map((m) => ({
         id: m.id,
         workspaceId: m.workspaceId,
