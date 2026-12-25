@@ -1,0 +1,205 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { requireApiAuth } from "@/lib/auth";
+import { parseOptionalDate, serializeWbsTask } from "@/lib/serializers";
+import { compareWbsCodes } from "@/lib/wbs";
+import { recalculateProjectRollups, wouldCreateCycle } from "@/lib/wbs-rollup";
+
+export const dynamic = "force-dynamic";
+
+const updateTaskSchema = z.object({
+  parentId: z.string().nullable().optional(),
+  title: z.string().trim().min(1, "任务名称不能为空").max(200).optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  type: z.enum(["PHASE", "TASK", "MILESTONE"]).optional(),
+  status: z.enum(["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"]).optional(),
+  priority: z.enum(["URGENT", "HIGH", "MEDIUM", "LOW"]).optional(),
+  assigneeId: z.string().nullable().optional(),
+  startDate: z.string().nullable().optional(),
+  endDate: z.string().nullable().optional(),
+  estimatedHours: z.number().min(0).max(5000).nullable().optional(),
+  progress: z.number().int().min(0).max(100).optional(),
+  sortOrder: z.number().int().min(1).optional(),
+});
+
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ projectId: string; taskId: string }> }
+) {
+  const { auth, response } = await requireApiAuth();
+  if (response) return response;
+
+  if (!auth.permissions.canEditTask) {
+    return NextResponse.json({ error: "当前只读角色无权编辑任务" }, { status: 403 });
+  }
+
+  const { projectId, taskId } = await context.params;
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
+    select: { id: true },
+  });
+  if (!project) {
+    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  }
+
+  const existing = await prisma.wbsTask.findFirst({
+    where: { id: taskId, projectId },
+  });
+  if (!existing) {
+    return NextResponse.json({ error: "任务不存在" }, { status: 404 });
+  }
+
+  try {
+    const body = await req.json();
+    const parsed = updateTaskSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "参数校验失败" },
+        { status: 400 }
+      );
+    }
+
+    if (parsed.data.parentId !== undefined && parsed.data.parentId !== null) {
+      const allTasks = await prisma.wbsTask.findMany({
+        where: { projectId },
+        select: { id: true, parentId: true },
+      });
+      if (!allTasks.some((t) => t.id === parsed.data.parentId)) {
+        return NextResponse.json({ error: "目标父级节点不存在" }, { status: 400 });
+      }
+      if (wouldCreateCycle(allTasks, taskId, parsed.data.parentId)) {
+        return NextResponse.json({ error: "不能将任务移动至自身或子任务下" }, { status: 400 });
+      }
+    }
+
+    if (parsed.data.assigneeId) {
+      const member = await prisma.workspaceMember.findUnique({
+        where: {
+          workspaceId_userId: {
+            workspaceId: auth.activeWorkspace.id,
+            userId: parsed.data.assigneeId,
+          },
+        },
+        select: { userId: true },
+      });
+      if (!member) {
+        return NextResponse.json({ error: "所选负责人不是当前空间成员" }, { status: 400 });
+      }
+    }
+
+    const startDate = parseOptionalDate(parsed.data.startDate);
+    const endDate = parseOptionalDate(parsed.data.endDate);
+    const nextType = parsed.data.type ?? existing.type;
+
+    let nextProgress = parsed.data.progress;
+    if (nextProgress === undefined && parsed.data.status !== undefined) {
+      if (parsed.data.status === "DONE") nextProgress = 100;
+      else if (parsed.data.status === "TODO") nextProgress = 0;
+      else if (parsed.data.status === "IN_PROGRESS" && existing.progress === 0) nextProgress = 25;
+      else if (parsed.data.status === "IN_REVIEW" && existing.progress < 80) nextProgress = 80;
+    }
+
+    const resolvedStart = startDate !== undefined ? startDate : existing.startDate;
+    let resolvedEnd = endDate !== undefined ? endDate : existing.endDate;
+    if (nextType === "MILESTONE" && resolvedStart) {
+      resolvedEnd = resolvedStart;
+    } else if (resolvedStart && resolvedEnd && resolvedEnd.getTime() < resolvedStart.getTime()) {
+      resolvedEnd = resolvedStart;
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.wbsTask.update({
+        where: { id: taskId },
+        data: {
+          ...(parsed.data.parentId !== undefined ? { parentId: parsed.data.parentId } : {}),
+          ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+          ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
+          ...(parsed.data.type !== undefined ? { type: parsed.data.type } : {}),
+          ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
+          ...(parsed.data.priority !== undefined ? { priority: parsed.data.priority } : {}),
+          ...(parsed.data.assigneeId !== undefined ? { assigneeId: parsed.data.assigneeId } : {}),
+          ...(startDate !== undefined ? { startDate: resolvedStart } : {}),
+          ...(startDate !== undefined || endDate !== undefined || nextType === "MILESTONE"
+            ? { endDate: resolvedEnd }
+            : {}),
+          ...(parsed.data.estimatedHours !== undefined
+            ? { estimatedHours: parsed.data.estimatedHours }
+            : {}),
+          ...(nextProgress !== undefined ? { progress: nextProgress } : {}),
+          ...(parsed.data.sortOrder !== undefined ? { sortOrder: parsed.data.sortOrder } : {}),
+        },
+      });
+
+      const projectProgress = await recalculateProjectRollups(tx, projectId);
+      const tasks = await tx.wbsTask.findMany({
+        where: { projectId },
+        include: { assignee: { select: { id: true, name: true, email: true } } },
+      });
+
+      return { projectProgress, tasks };
+    });
+
+    const sortedTasks = [...result.tasks]
+      .sort((a, b) => compareWbsCodes(a.wbsCode, b.wbsCode))
+      .map(serializeWbsTask);
+
+    return NextResponse.json({
+      task: sortedTasks.find((t) => t.id === taskId) ?? null,
+      tasks: sortedTasks,
+      projectProgress: result.projectProgress,
+    });
+  } catch (error) {
+    console.error("Update WBS task error:", error);
+    return NextResponse.json({ error: "更新任务失败" }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  _req: NextRequest,
+  context: { params: Promise<{ projectId: string; taskId: string }> }
+) {
+  const { auth, response } = await requireApiAuth();
+  if (response) return response;
+
+  if (!auth.permissions.canEditTask) {
+    return NextResponse.json({ error: "当前只读角色无权删除任务" }, { status: 403 });
+  }
+
+  const { projectId, taskId } = await context.params;
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
+    select: { id: true },
+  });
+  if (!project) {
+    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  }
+
+  const existing = await prisma.wbsTask.findFirst({
+    where: { id: taskId, projectId },
+    select: { id: true },
+  });
+  if (!existing) {
+    return NextResponse.json({ error: "任务不存在" }, { status: 404 });
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.wbsTask.delete({ where: { id: taskId } });
+    const projectProgress = await recalculateProjectRollups(tx, projectId);
+    const tasks = await tx.wbsTask.findMany({
+      where: { projectId },
+      include: { assignee: { select: { id: true, name: true, email: true } } },
+    });
+    return { projectProgress, tasks };
+  });
+
+  const sortedTasks = [...result.tasks]
+    .sort((a, b) => compareWbsCodes(a.wbsCode, b.wbsCode))
+    .map(serializeWbsTask);
+
+  return NextResponse.json({
+    ok: true,
+    tasks: sortedTasks,
+    projectProgress: result.projectProgress,
+  });
+}

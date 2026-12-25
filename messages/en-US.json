@@ -66,13 +66,13 @@
         "code": "Phase 1",
         "title": "MVP Dual Workspaces, Personal Hub & Core PM",
         "description": "Auth, workspace switching, RBAC, personal tasks and calendar, projects, WBS tree, Kanban, and Gantt v1.",
-        "status": "next"
+        "status": "completed"
       },
       {
         "code": "Phase 2",
         "title": "Enterprise PM Governance",
         "description": "Task dependencies (FS/SS/FF/SF), CPM critical path, baseline variance, RAID registers, deliverables, and weekly reports.",
-        "status": "planned"
+        "status": "next"
       },
       {
         "code": "Phase 3",

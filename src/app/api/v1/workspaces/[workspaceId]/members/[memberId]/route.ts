@@ -1,0 +1,131 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { requireApiAuth } from "@/lib/auth";
+import { canManageWorkspace } from "@/lib/permissions";
+
+export const dynamic = "force-dynamic";
+
+const updateMemberSchema = z.object({
+  role: z.enum(["OWNER", "ADMIN", "PMO", "PROJECT_MANAGER", "MEMBER", "VIEWER"]),
+});
+
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ workspaceId: string; memberId: string }> }
+) {
+  const { auth, response } = await requireApiAuth();
+  if (response) return response;
+
+  const { workspaceId, memberId } = await context.params;
+  const selfMembership = await prisma.workspaceMember.findUnique({
+    where: { workspaceId_userId: { workspaceId, userId: auth.user.id } },
+  });
+
+  if (!selfMembership) {
+    return NextResponse.json({ error: "无权访问该工作空间" }, { status: 403 });
+  }
+  if (!canManageWorkspace(selfMembership.role)) {
+    return NextResponse.json({ error: "仅管理员或所有者可修改成员角色" }, { status: 403 });
+  }
+
+  try {
+    const body = await req.json();
+    const parsed = updateMemberSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "参数校验失败" },
+        { status: 400 }
+      );
+    }
+
+    const target = await prisma.workspaceMember.findFirst({
+      where: { id: memberId, workspaceId },
+    });
+    if (!target) {
+      return NextResponse.json({ error: "未找到该成员" }, { status: 404 });
+    }
+
+    if ((target.role === "OWNER" || parsed.data.role === "OWNER") && selfMembership.role !== "OWNER") {
+      return NextResponse.json({ error: "仅所有者可调整 OWNER 角色" }, { status: 403 });
+    }
+
+    if (target.role === "OWNER" && parsed.data.role !== "OWNER") {
+      const ownerCount = await prisma.workspaceMember.count({
+        where: { workspaceId, role: "OWNER" },
+      });
+      if (ownerCount <= 1) {
+        return NextResponse.json({ error: "工作空间至少需要保留一名所有者" }, { status: 400 });
+      }
+    }
+
+    const updated = await prisma.workspaceMember.update({
+      where: { id: memberId },
+      data: { role: parsed.data.role },
+      include: {
+        user: { select: { id: true, name: true, email: true, avatarUrl: true } },
+      },
+    });
+
+    return NextResponse.json({
+      member: {
+        id: updated.id,
+        workspaceId: updated.workspaceId,
+        userId: updated.userId,
+        role: updated.role,
+        joinedAt: updated.joinedAt.toISOString(),
+        user: updated.user,
+      },
+    });
+  } catch (error) {
+    console.error("Update member role error:", error);
+    return NextResponse.json({ error: "更新角色失败" }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  _req: NextRequest,
+  context: { params: Promise<{ workspaceId: string; memberId: string }> }
+) {
+  const { auth, response } = await requireApiAuth();
+  if (response) return response;
+
+  const { workspaceId, memberId } = await context.params;
+  const selfMembership = await prisma.workspaceMember.findUnique({
+    where: { workspaceId_userId: { workspaceId, userId: auth.user.id } },
+  });
+
+  if (!selfMembership) {
+    return NextResponse.json({ error: "无权访问该工作空间" }, { status: 403 });
+  }
+  if (!canManageWorkspace(selfMembership.role)) {
+    return NextResponse.json({ error: "仅管理员或所有者可移除成员" }, { status: 403 });
+  }
+
+  try {
+    const target = await prisma.workspaceMember.findFirst({
+      where: { id: memberId, workspaceId },
+    });
+    if (!target) {
+      return NextResponse.json({ error: "未找到该成员" }, { status: 404 });
+    }
+
+    if (target.role === "OWNER") {
+      if (selfMembership.role !== "OWNER") {
+        return NextResponse.json({ error: "仅所有者可移除 OWNER 成员" }, { status: 403 });
+      }
+      const ownerCount = await prisma.workspaceMember.count({
+        where: { workspaceId, role: "OWNER" },
+      });
+      if (ownerCount <= 1) {
+        return NextResponse.json({ error: "无法移除工作空间最后一名所有者" }, { status: 400 });
+      }
+    }
+
+    await prisma.workspaceMember.delete({ where: { id: memberId } });
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error("Delete member error:", error);
+    return NextResponse.json({ error: "移除成员失败" }, { status: 500 });
+  }
+}

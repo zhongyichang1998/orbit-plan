@@ -66,13 +66,13 @@
         "code": "Phase 1",
         "title": "MVP 双空间底座 + 个人工作台 + 核心项目管理",
         "description": "账号认证、双空间切换、RBAC 权限、个人待办与日历、项目与多级 WBS 树、看板与甘特图初版。",
-        "status": "next"
+        "status": "completed"
       },
       {
         "code": "Phase 2",
         "title": "企业项目管理深化",
         "description": "任务依赖关系（FS/SS/FF/SF）、关键路径自动计算、计划基线对比、RAID 台账、交付物清单与周报。",
-        "status": "planned"
+        "status": "next"
       },
       {
         "code": "Phase 3",
