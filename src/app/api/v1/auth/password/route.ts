@@ -13,7 +13,8 @@ const changePasswordSchema = z.object({
   newPassword: z
     .string()
     .min(8, "新密码长度至少 8 位")
-    .max(128, "新密码长度不能超过 128 位"),
+    .max(128, "新密码长度不能超过 128 位")
+    .refine((v) => v.trim().length >= 8, "新密码不能为纯空格且至少包含 8 个非空字符"),
   revokeOtherSessions: z.boolean().optional().default(false),
 });
 

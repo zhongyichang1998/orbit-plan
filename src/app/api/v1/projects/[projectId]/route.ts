@@ -244,6 +244,8 @@ export async function PATCH(
     let releasedBudgetUpdate: number | undefined;
     let pausedAtUpdate: Date | null | undefined;
     let cancelledAtUpdate: Date | null | undefined;
+    let cancelReasonUpdate: string | null | undefined =
+      parsed.data.cancelReason !== undefined ? parsed.data.cancelReason || null : undefined;
     let ragStatusUpdate = parsed.data.ragStatus;
 
     if (parsed.data.status === "ON_HOLD" && existing.status !== "ON_HOLD") {
@@ -252,6 +254,9 @@ export async function PATCH(
       pausedAtUpdate = null;
     }
 
+    const isReactivatingFromCancelled =
+      existing.status === "CANCELLED" && nextStatus !== "CANCELLED";
+
     if (parsed.data.status === "CANCELLED" && existing.status !== "CANCELLED") {
       const bundle = await loadProjectFinanceBundle(auth.activeWorkspace.id, projectId);
       const bac = bundle?.evm.bac ?? 0;
@@ -259,6 +264,10 @@ export async function PATCH(
       releasedBudgetUpdate = Math.max(0, Math.round((bac - ac) * 100) / 100);
       cancelledAtUpdate = now;
       ragStatusUpdate = "RED";
+    } else if (isReactivatingFromCancelled) {
+      cancelledAtUpdate = null;
+      cancelReasonUpdate = null;
+      releasedBudgetUpdate = 0;
     }
 
     const updated = await prisma.$transaction(async (tx) => {
@@ -284,9 +293,7 @@ export async function PATCH(
           ...(parsed.data.autoLaborCosting !== undefined
             ? { autoLaborCosting: parsed.data.autoLaborCosting }
             : {}),
-          ...(parsed.data.cancelReason !== undefined
-            ? { cancelReason: parsed.data.cancelReason || null }
-            : {}),
+          ...(cancelReasonUpdate !== undefined ? { cancelReason: cancelReasonUpdate } : {}),
           ...(pausedAtUpdate !== undefined ? { pausedAt: pausedAtUpdate } : {}),
           ...(cancelledAtUpdate !== undefined ? { cancelledAt: cancelledAtUpdate } : {}),
           ...(releasedBudgetUpdate !== undefined
@@ -386,9 +393,11 @@ export async function PATCH(
         summary: `${
           isCancelled
             ? `止损终止项目「${hydrated.name}」，释放剩余预算 ¥${(releasedBudgetUpdate ?? 0).toLocaleString("zh-CN")} 并回收未来资源分配`
-            : isResuming && shiftedTaskCount > 0
-              ? `恢复项目「${hydrated.name}」，批量顺延 ${shiftedTaskCount} 项未完成任务排期 +${shiftDays} 天`
-              : `更新项目「${hydrated.name}」（状态：${hydrated.status}，健康度：${hydrated.ragStatus}）`
+            : isReactivatingFromCancelled
+              ? `重启已终止项目「${hydrated.name}」（状态：${hydrated.status}，已清空止损状态字段并保留原止损记录于审计日志）`
+              : isResuming && shiftedTaskCount > 0
+                ? `恢复项目「${hydrated.name}」，批量顺延 ${shiftedTaskCount} 项未完成任务排期 +${shiftDays} 天`
+                : `更新项目「${hydrated.name}」（状态：${hydrated.status}，健康度：${hydrated.ragStatus}）`
         }${rebindCapOverrideReason ? `（超帽特批：${rebindCapOverrideReason}）` : ""}`,
         metadata: {
           code: hydrated.code,
@@ -399,6 +408,13 @@ export async function PATCH(
             ? {
                 releasedBudget: releasedBudgetUpdate ?? 0,
                 cancelReason: hydrated.cancelReason,
+              }
+            : {}),
+          ...(isReactivatingFromCancelled
+            ? {
+                previousCancelledAt: existing.cancelledAt?.toISOString() ?? null,
+                previousCancelReason: existing.cancelReason ?? null,
+                previousReleasedBudget: existing.releasedBudget ?? 0,
               }
             : {}),
           ...(isResuming && shiftedTaskCount > 0
