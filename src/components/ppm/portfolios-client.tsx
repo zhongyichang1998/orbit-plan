@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,7 +12,6 @@ import {
   ChevronRight,
   FileSpreadsheet,
   FolderKanban,
-  Gauge,
   Layers,
   Lightbulb,
   Pencil,
@@ -21,16 +21,13 @@ import {
   Send,
   SlidersHorizontal,
   Trash2,
-  TrendingUp,
-  Wallet,
+  X,
   XCircle,
 } from "lucide-react";
 import { computeDemandRoiPct, computeDemandWeightedScore } from "@/lib/ppm";
 import {
   DEMAND_STATUS_LABELS,
   DEMAND_STATUS_STYLES,
-  EVM_HEALTH_LABELS,
-  EVM_HEALTH_STYLES,
   PORTFOLIO_STATUS_LABELS,
   PORTFOLIO_STATUS_STYLES,
   PRIORITY_LABELS,
@@ -59,11 +56,22 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AnimatedTabs } from "@/components/ui/animated-tabs";
+import { CockpitKpiStrip } from "@/components/ppm/cockpit-kpi-strip";
+import { EvmQuadrantChart } from "@/components/ppm/evm-quadrant-chart";
+import { CapexOpexChart } from "@/components/ppm/capex-opex-chart";
+import {
+  addDaysIso,
+  fmtMoney,
+  fmtWan,
+  formatCapWarnings,
+  ratioTone,
+} from "@/components/ppm/ppm-formatters";
 
 type PpmTab = "cockpit" | "demands" | "manage";
 type DemandFilter = "ALL" | DemandStatus;
@@ -82,238 +90,6 @@ interface PortfoliosClientProps {
   canManagePortfolio: boolean;
 }
 
-function fmtMoney(amount: number): string {
-  return `¥${Math.round(amount).toLocaleString("zh-CN")}`;
-}
-
-function fmtWan(amount: number): string {
-  if (Math.abs(amount) >= 10000) {
-    return `¥${(amount / 10000).toFixed(1)}万`;
-  }
-  return fmtMoney(amount);
-}
-
-function addDaysIso(baseDateStr: string, days: number): string {
-  const [y, m, d] = baseDateStr.split("-").map((v) => Number.parseInt(v, 10));
-  const dt = new Date(Date.UTC(y, m - 1, d) + days * 86400000);
-  return dt.toISOString().slice(0, 10);
-}
-
-function ratioTone(val: number): string {
-  if (val < 0.85) return "text-rose-600";
-  if (val < 0.95) return "text-amber-600";
-  return "text-emerald-600";
-}
-
-function formatCapWarnings(warnings?: unknown): string {
-  if (!Array.isArray(warnings) || warnings.length === 0) return "";
-  return warnings
-    .map((w) => (typeof w === "string" ? w : (w as { message?: string })?.message ?? ""))
-    .filter(Boolean)
-    .join("；");
-}
-
-function EvmQuadrantChart({ items }: { items: ProjectFinancialSummaryDTO[] }) {
-  const width = 480;
-  const height = 270;
-  const pad = { top: 28, right: 28, bottom: 38, left: 48 };
-  const plotW = width - pad.left - pad.right;
-  const plotH = height - pad.top - pad.bottom;
-
-  // Dynamic domain covering ticks [0.6, 1.6] with inner margin for clamped bubbles
-  const minVal = 0.45;
-  const maxVal = 1.75;
-  const clamp = (v: number) => Math.max(0.54, Math.min(1.62, v));
-  const xPos = (val: number) => pad.left + ((val - minVal) / (maxVal - minVal)) * plotW;
-  const yPos = (val: number) =>
-    pad.top + plotH - ((val - minVal) / (maxVal - minVal)) * plotH;
-
-  const midX = xPos(1.0);
-  const midY = yPos(1.0);
-  const maxBac = Math.max(1, ...items.map((i) => i.evm.bac));
-
-  return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full">
-      {/* Quadrant backgrounds */}
-      <rect x={midX} y={pad.top} width={pad.left + plotW - midX} height={midY - pad.top} fill="#ecfdf5" opacity={0.6} />
-      <rect x={pad.left} y={midY} width={midX - pad.left} height={pad.top + plotH - midY} fill="#fff1f2" opacity={0.65} />
-      <rect x={pad.left} y={pad.top} width={midX - pad.left} height={midY - pad.top} fill="#fffbeb" opacity={0.45} />
-      <rect x={midX} y={midY} width={pad.left + plotW - midX} height={pad.top + plotH - midY} fill="#fffbeb" opacity={0.45} />
-
-      {/* Outer frame */}
-      <rect
-        x={pad.left}
-        y={pad.top}
-        width={plotW}
-        height={plotH}
-        fill="none"
-        stroke="#e2e8f0"
-        strokeWidth={1}
-      />
-
-      {/* 1.0 Baseline Crosshairs */}
-      <line x1={midX} y1={pad.top} x2={midX} y2={pad.top + plotH} stroke="#64748b" strokeDasharray="4 3" strokeWidth={1} />
-      <line x1={pad.left} y1={midY} x2={pad.left + plotW} y2={midY} stroke="#64748b" strokeDasharray="4 3" strokeWidth={1} />
-
-      {/* Quadrant labels anchored away from right-edge clamped bubbles */}
-      <text x={pad.left + 8} y={pad.top + 15} fontSize={10} fill="#b45309">滞后省钱</text>
-      <text x={midX + 8} y={pad.top + 15} textAnchor="start" fontSize={10} fill="#047857" fontWeight={600}>超前省钱</text>
-      <text x={pad.left + 8} y={pad.top + plotH - 7} fontSize={10} fill="#be123c" fontWeight={600}>滞后超支</text>
-      <text x={midX + 8} y={pad.top + plotH - 7} textAnchor="start" fontSize={10} fill="#b45309">超前超支</text>
-
-      {/* Axis ticks */}
-      {[0.6, 0.8, 1.0, 1.2, 1.4, 1.6].map((t) => (
-        <g key={`x-${t}`}>
-          <text x={xPos(t)} y={height - 18} textAnchor="middle" fontSize={10} fill="#64748b">
-            {t.toFixed(1)}
-          </text>
-          <text x={pad.left - 8} y={yPos(t) + 3} textAnchor="end" fontSize={10} fill="#64748b">
-            {t.toFixed(1)}
-          </text>
-        </g>
-      ))}
-      <text x={pad.left + plotW / 2} y={height - 4} textAnchor="middle" fontSize={10} fill="#475569" fontWeight={500}>
-        SPI 进度绩效指数
-      </text>
-      <text
-        x={14}
-        y={pad.top + plotH / 2}
-        textAnchor="middle"
-        fontSize={10}
-        fill="#475569"
-        fontWeight={500}
-        transform={`rotate(-90 14 ${pad.top + plotH / 2})`}
-      >
-        CPI 成本绩效指数
-      </text>
-
-      {/* Project Bubbles */}
-      {items.map((item) => {
-        const cx = xPos(clamp(item.evm.spi));
-        const cy = yPos(clamp(item.evm.cpi));
-        const r = Math.max(8, Math.min(18, 8 + Math.sqrt(item.evm.bac / maxBac) * 10));
-        const labelY = cy - r - 12 < pad.top ? cy + r + 13 : cy - r - 5;
-        const fill =
-          item.evm.health === "CRITICAL"
-            ? "#e11d48"
-            : item.evm.health === "WATCH"
-              ? "#d97706"
-              : "#059669";
-        return (
-          <Link key={item.project.id} href={`/projects/${item.project.id}`}>
-            <g className="cursor-pointer transition-opacity hover:opacity-80">
-              <title>
-                {`${item.project.code} ${item.project.name}${item.evm.pvFrozen ? " (暂停PV冻结)" : ""}\nBAC: ${fmtMoney(item.evm.bac)}\nCPI: ${item.evm.cpi.toFixed(2)} | SPI: ${item.evm.spi.toFixed(2)}`}
-              </title>
-              <circle cx={cx} cy={cy} r={r} fill={fill} fillOpacity={0.82} stroke="#fff" strokeWidth={2} />
-              <text
-                x={cx}
-                y={labelY}
-                textAnchor="middle"
-                fontSize={10}
-                fill="#1e293b"
-                fontWeight={600}
-              >
-                {item.project.code.replace(/^PRJ-\d{4}-/, "#")}
-              </text>
-            </g>
-          </Link>
-        );
-      })}
-    </svg>
-  );
-}
-
-function CapexOpexChart({
-  capexPlanned,
-  capexActual,
-  opexPlanned,
-  opexActual,
-}: {
-  capexPlanned: number;
-  capexActual: number;
-  opexPlanned: number;
-  opexActual: number;
-}) {
-  const width = 440;
-  const height = 270;
-  const pad = { top: 28, right: 24, bottom: 48, left: 56 };
-  const plotW = width - pad.left - pad.right;
-  const plotH = height - pad.top - pad.bottom;
-
-  const maxVal = Math.max(10000, capexPlanned, capexActual, opexPlanned, opexActual) * 1.15;
-  const yPos = (v: number) => pad.top + plotH - (v / maxVal) * plotH;
-  const barH = (v: number) => Math.max(2, (v / maxVal) * plotH);
-
-  const groups = [
-    { label: "CAPEX (资本性)", planned: capexPlanned, actual: capexActual, cx: pad.left + plotW * 0.28 },
-    { label: "OPEX (运营性)", planned: opexPlanned, actual: opexActual, cx: pad.left + plotW * 0.72 },
-  ];
-
-  return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full">
-      {/* Gridlines */}
-      {[0, 0.25, 0.5, 0.75, 1].map((f) => {
-        const val = maxVal * f;
-        const y = yPos(val);
-        return (
-          <g key={f}>
-            <line x1={pad.left} y1={y} x2={pad.left + plotW} y2={y} stroke="#f1f5f9" strokeWidth={1} />
-            <text x={pad.left - 8} y={y + 3} textAnchor="end" fontSize={10} fill="#64748b">
-              {fmtWan(val)}
-            </text>
-          </g>
-        );
-      })}
-      <line x1={pad.left} y1={pad.top + plotH} x2={pad.left + plotW} y2={pad.top + plotH} stroke="#cbd5e1" strokeWidth={1} />
-
-      {/* Bars */}
-      {groups.map((g) => (
-        <g key={g.label}>
-          <rect
-            x={g.cx - 38}
-            y={yPos(g.planned)}
-            width={32}
-            height={barH(g.planned)}
-            rx={4}
-            fill="#cbd5e1"
-          >
-            <title>{`${g.label} 预算：${fmtMoney(g.planned)}`}</title>
-          </rect>
-          <text x={g.cx - 22} y={yPos(g.planned) - 5} textAnchor="middle" fontSize={10} fill="#475569">
-            {fmtWan(g.planned)}
-          </text>
-
-          <rect
-            x={g.cx + 6}
-            y={yPos(g.actual)}
-            width={32}
-            height={barH(g.actual)}
-            rx={4}
-            fill="var(--primary)"
-          >
-            <title>{`${g.label} 实际：${fmtMoney(g.actual)}`}</title>
-          </rect>
-          <text x={g.cx + 22} y={yPos(g.actual) - 5} textAnchor="middle" fontSize={10} fill="#4338ca" fontWeight={600}>
-            {fmtWan(g.actual)}
-          </text>
-
-          <text x={g.cx} y={pad.top + plotH + 18} textAnchor="middle" fontSize={11} fill="#334155" fontWeight={500}>
-            {g.label}
-          </text>
-        </g>
-      ))}
-
-      {/* Legend */}
-      <g transform={`translate(${pad.left + plotW / 2 - 64}, ${height - 14})`}>
-        <rect x={0} y={-8} width={10} height={10} rx={2} fill="#cbd5e1" />
-        <text x={14} y={1} fontSize={10} fill="#475569">计划预算</text>
-        <rect x={72} y={-8} width={10} height={10} rx={2} fill="var(--primary)" />
-        <text x={86} y={1} fontSize={10} fill="#475569">实际发生</text>
-      </g>
-    </svg>
-  );
-}
 
 export function PortfoliosClient({
   initialSummary,
@@ -336,7 +112,60 @@ export function PortfoliosClient({
   const [demandFilter, setDemandFilter] = React.useState<DemandFilter>("ALL");
   const [collapsedPortfolios, setCollapsedPortfolios] = React.useState<Set<string>>(new Set());
   const [collapsedPrograms, setCollapsedPrograms] = React.useState<Set<string>>(new Set());
-  const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = React.useState<string | null>(null);
+
+  const setFeedback = React.useCallback(
+    (msg: { type: "ok" | "err"; text: string } | null) => {
+      if (!msg) return;
+      if (msg.type === "ok") toast.success(msg.text);
+      else toast.error(msg.text);
+    },
+    []
+  );
+
+  const handleSelectProject = React.useCallback(
+    (projectId: string | null) => {
+      setSelectedProjectId(projectId);
+      if (!projectId) return;
+      for (const ptfRoll of initialSummary.portfolios) {
+        if (ptfRoll.directProjects.some((p) => p.project.id === projectId)) {
+          setCollapsedPortfolios((prev) => {
+            if (!prev.has(ptfRoll.portfolio.id)) return prev;
+            const next = new Set(prev);
+            next.delete(ptfRoll.portfolio.id);
+            return next;
+          });
+          return;
+        }
+        for (const prgRoll of ptfRoll.programs) {
+          if (prgRoll.projects.some((p) => p.project.id === projectId)) {
+            setCollapsedPortfolios((prev) => {
+              if (!prev.has(ptfRoll.portfolio.id)) return prev;
+              const next = new Set(prev);
+              next.delete(ptfRoll.portfolio.id);
+              return next;
+            });
+            setCollapsedPrograms((prev) => {
+              if (!prev.has(prgRoll.program.id)) return prev;
+              const next = new Set(prev);
+              next.delete(prgRoll.program.id);
+              return next;
+            });
+            return;
+          }
+        }
+      }
+    },
+    [initialSummary.portfolios]
+  );
+
+  const selectedProjectSummary = React.useMemo(
+    () =>
+      selectedProjectId
+        ? projectFinancials.find((pf) => pf.project.id === selectedProjectId) ?? null
+        : null,
+    [selectedProjectId, projectFinancials]
+  );
 
   const forecastByRoleId = React.useMemo(
     () => new Map(roleCapacityForecast.map((f) => [f.jobRoleId, f])),
@@ -929,87 +758,113 @@ export function PortfoliosClient({
     setFeedback({ type: "ok", text: "项目群已删除" });
   };
 
-  const renderProjectRow = (pf: ProjectFinancialSummaryDTO, indentPx: number) => (
-    <tr key={pf.project.id} className="hover:bg-slate-50/70">
-      <td className="px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-1.5" style={{ paddingLeft: indentPx }}>
-          <FolderKanban className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-          <Link
-            href={`/projects/${pf.project.id}`}
-            className="truncate font-medium text-[var(--foreground)] hover:text-[var(--primary)]"
-          >
-            {pf.project.name}
-          </Link>
-          <span className="shrink-0 font-mono text-[10px] text-[var(--muted-foreground)]">
-            {pf.project.code}
-          </span>
-          {pf.isOnHold || pf.evm.pvFrozen ? (
-            <span
-              className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
-              title="项目处于暂停状态，PV 已冻结计提"
-            >
-              {PROJECT_STATUS_LABELS.ON_HOLD} · PV冻结
-            </span>
-          ) : null}
-          {pf.needsKillReview ? (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700"
-              title={(pf.killReviewReasons ?? []).join("；") || "绩效严重偏差，建议止损复审"}
-            >
-              <AlertTriangle className="h-2.5 w-2.5" />
-              建议止损复审
-            </span>
-          ) : null}
-          {pf.needsKillReview && canManagePortfolio ? (
-            <button
-              type="button"
-              onClick={() => {
-                setKillTarget(pf);
-                setKillReason("");
-              }}
-              className="rounded border border-rose-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-rose-700 transition-colors hover:bg-rose-50"
-            >
-              止损终止
-            </button>
-          ) : null}
-        </div>
-      </td>
-      <td className="whitespace-nowrap px-3 py-2.5">
-        <span className="inline-flex items-center gap-1.5 text-xs">
-          <span className={cn("h-2 w-2 rounded-full", RAG_DOT_STYLES[pf.project.ragStatus])} />
-          {RAG_LABELS[pf.project.ragStatus]}
-        </span>
-      </td>
-      <td className="px-3 py-2.5">
-        <div className="flex items-center gap-2">
-          <Progress value={pf.project.progress} className="w-16" />
-          <span className="w-8 text-xs tabular-nums">{pf.project.progress}%</span>
-        </div>
-      </td>
-      <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs tabular-nums">
-        {fmtWan(pf.evm.bac)}
-      </td>
-      <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs tabular-nums">
-        {fmtWan(pf.evm.ac)}
-      </td>
-      <td className={cn("whitespace-nowrap px-3 py-2.5 text-right text-xs font-semibold tabular-nums", ratioTone(pf.evm.cpi))}>
-        {pf.evm.cpi.toFixed(2)}
-      </td>
-      <td className={cn("whitespace-nowrap px-3 py-2.5 text-right text-xs font-semibold tabular-nums", ratioTone(pf.evm.spi))}>
-        {pf.evm.spi.toFixed(2)}
-      </td>
-      <td className="whitespace-nowrap px-4 py-2.5 text-right text-xs tabular-nums">
-        {pf.highRaidCount > 0 ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">
-            <AlertTriangle className="h-3 w-3" />
-            {pf.highRaidCount}
-          </span>
-        ) : (
-          <span className="text-slate-300">—</span>
+  const renderProjectRow = (pf: ProjectFinancialSummaryDTO, indentPx: number) => {
+    const isSelected = selectedProjectId === pf.project.id;
+    return (
+      <tr
+        key={pf.project.id}
+        onClick={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.closest("a") || target.closest("button")) return;
+          handleSelectProject(isSelected ? null : pf.project.id);
+        }}
+        className={cn(
+          "h-[var(--density-row-h)] cursor-pointer transition-colors",
+          isSelected
+            ? "bg-[var(--secondary)] shadow-[inset_3px_0_0_var(--primary)]"
+            : "hover:bg-[var(--muted)]/50"
         )}
-      </td>
-    </tr>
-  );
+      >
+        <td className="px-4 py-2">
+          <div className="flex flex-wrap items-center gap-1.5" style={{ paddingLeft: indentPx }}>
+            <FolderKanban className="h-3.5 w-3.5 shrink-0 text-[var(--subtle-foreground)]" />
+            <Link
+              href={`/projects/${pf.project.id}`}
+              className="truncate font-medium text-[var(--foreground)] hover:text-[var(--primary)]"
+            >
+              {pf.project.name}
+            </Link>
+            <span className="shrink-0 font-mono text-[11px] text-[var(--subtle-foreground)]">
+              {pf.project.code}
+            </span>
+            {pf.isOnHold || pf.evm.pvFrozen ? (
+              <span
+                className="rounded-full border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-warning)]"
+                title="项目处于暂停状态，PV 已冻结计提"
+              >
+                {PROJECT_STATUS_LABELS.ON_HOLD} · PV冻结
+              </span>
+            ) : null}
+            {pf.needsKillReview ? (
+              <span
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-danger)]"
+                title={(pf.killReviewReasons ?? []).join("；") || "绩效严重偏差，建议止损复审"}
+              >
+                <AlertTriangle className="h-2.5 w-2.5" />
+                建议止损复审
+              </span>
+            ) : null}
+            {pf.needsKillReview && canManagePortfolio ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setKillTarget(pf);
+                  setKillReason("");
+                }}
+                className="rounded border border-[var(--status-danger-border)] bg-[var(--card-solid)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-danger)] transition-colors hover:bg-[var(--status-danger-bg)]"
+              >
+                止损终止
+              </button>
+            ) : null}
+          </div>
+        </td>
+        <td className="whitespace-nowrap px-3 py-2">
+          <span className="inline-flex items-center gap-1.5 text-xs">
+            <span className={cn("h-2 w-2 rounded-full", RAG_DOT_STYLES[pf.project.ragStatus])} />
+            {RAG_LABELS[pf.project.ragStatus]}
+          </span>
+        </td>
+        <td className="px-3 py-2">
+          <div className="flex items-center gap-2">
+            <Progress value={pf.project.progress} className="w-16" />
+            <span className="w-9 font-mono text-xs">{pf.project.progress}%</span>
+          </div>
+        </td>
+        <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs">
+          {fmtWan(pf.evm.bac)}
+        </td>
+        <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs">
+          {fmtWan(pf.evm.ac)}
+        </td>
+        <td
+          className={cn(
+            "whitespace-nowrap px-3 py-2 text-right font-mono text-xs font-semibold",
+            ratioTone(pf.evm.cpi)
+          )}
+        >
+          {pf.evm.cpi.toFixed(2)}
+        </td>
+        <td
+          className={cn(
+            "whitespace-nowrap px-3 py-2 text-right font-mono text-xs font-semibold",
+            ratioTone(pf.evm.spi)
+          )}
+        >
+          {pf.evm.spi.toFixed(2)}
+        </td>
+        <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+          {pf.highRaidCount > 0 ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--status-danger)]">
+              <AlertTriangle className="h-3 w-3" />
+              {pf.highRaidCount}
+            </span>
+          ) : (
+            <span className="text-[var(--subtle-foreground)]">—</span>
+          )}
+        </td>
+      </tr>
+    );
+  };
 
   const burnPct =
     initialSummary.totalBac > 0
@@ -1017,23 +872,26 @@ export function PortfoliosClient({
       : 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-[var(--density-gap)]">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--foreground)]">
+          <div className="mb-1 text-xs font-medium text-[var(--subtle-foreground)]">
+            组合治理 · Portfolio & EVM
+          </div>
+          <h1 className="text-[22px] font-bold tracking-[-0.02em] text-[var(--foreground)]">
             项目组合管理 (PPM) 与挣值驾驶舱
           </h1>
-          <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+          <p className="mt-1 text-[13px] text-[var(--muted-foreground)]">
             打通需求立项打分、Portfolio → Program → Project 三级聚合、CAPEX/OPEX 预算与 EVM 绩效监控
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <a
             href="/api/v1/exports?dataset=ppm-pack&format=xls"
-            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--border-strong)] bg-[var(--card-solid)] px-3.5 text-[13px] font-medium text-[var(--foreground)] shadow-[var(--shadow-sm)] transition-colors hover:bg-[var(--muted)]"
           >
-            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+            <FileSpreadsheet className="h-4 w-4 text-[var(--status-success)]" />
             导出 PPM 报表
           </a>
           {canCreateDemand ? (
@@ -1045,26 +903,6 @@ export function PortfoliosClient({
         </div>
       </div>
 
-      {feedback ? (
-        <div
-          className={cn(
-            "flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs",
-            feedback.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-700"
-          )}
-        >
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            className="ml-4 font-medium underline opacity-80 hover:opacity-100"
-            onClick={() => setFeedback(null)}
-          >
-            关闭
-          </button>
-        </div>
-      ) : null}
-
       {/* Tabs */}
       <AnimatedTabs<PpmTab>
         variant="underline"
@@ -1073,122 +911,54 @@ export function PortfoliosClient({
         onChange={setActiveTab}
         items={[
           { value: "cockpit", label: "高管驾驶舱", icon: PieChart },
-          { value: "demands", label: "需求池与立项评审", icon: Lightbulb, badge: pendingDemandCount, badgeTone: "danger" },
-          { value: "manage", label: "组合与项目群管理", icon: Layers, badge: portfolios.length },
+          {
+            value: "demands",
+            label: "需求池与立项评审",
+            icon: Lightbulb,
+            badge: pendingDemandCount,
+            badgeTone: "danger",
+          },
+          {
+            value: "manage",
+            label: "组合与项目群管理",
+            icon: Layers,
+            badge: portfolios.length,
+          },
         ]}
       />
 
       {/* Tab 1: Executive Cockpit */}
       {activeTab === "cockpit" ? (
-        <div key="cockpit" className="orbit-panel-in space-y-6">
-          {/* KPI Strip */}
-          <div className="orbit-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Card>
-              <CardContent className="flex items-center justify-between p-5">
-                <div>
-                  <p className="text-xs font-medium text-[var(--muted-foreground)]">组合总预算 (BAC)</p>
-                  <p className="mt-1 text-2xl font-bold tabular-nums text-[var(--foreground)]">
-                    {fmtWan(initialSummary.totalBac)}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
-                    {initialSummary.portfolioCount} 组合 · {initialSummary.projectCount} 项目
-                    {(initialSummary.onHoldProjectCount ?? 0) > 0
-                      ? ` · 暂停 ${initialSummary.onHoldProjectCount}`
-                      : ""}
-                    {(initialSummary.excludedProjectCount ?? 0) > 0
-                      ? `（已排除 ${initialSummary.excludedProjectCount}）`
-                      : ""}
-                  </p>
-                </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--secondary)] text-[var(--primary)]">
-                  <Wallet className="h-5 w-5" />
-                </div>
-              </CardContent>
-            </Card>
+        <div key="cockpit" className="orbit-panel-in space-y-[var(--density-gap)]">
+          {/* Asymmetric Executive KPI Strip */}
+          <CockpitKpiStrip summary={initialSummary} burnPct={burnPct} />
 
-            <Card>
-              <CardContent className="flex items-center justify-between p-5">
-                <div>
-                  <p className="text-xs font-medium text-[var(--muted-foreground)]">累计实际成本 (AC)</p>
-                  <p className="mt-1 text-2xl font-bold tabular-nums text-[var(--foreground)]">
-                    {fmtWan(initialSummary.totalAc)}
-                  </p>
-                  <p className="mt-0.5 text-[11px] tabular-nums text-[var(--muted-foreground)]">
-                    预算执行率 {burnPct}%
-                  </p>
-                </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                  <TrendingUp className="h-5 w-5" />
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardContent className="flex items-center justify-between p-5">
-                <div>
-                  <p className="text-xs font-medium text-[var(--muted-foreground)]">综合成本绩效 (CPI)</p>
-                  <p className={cn("mt-1 text-2xl font-bold tabular-nums", ratioTone(initialSummary.overallCpi))}>
-                    {initialSummary.overallCpi.toFixed(2)}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
-                    {initialSummary.overallCpi >= 1 ? "整体节约受控" : "存在超支风险"}
-                  </p>
-                </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                  <Gauge className="h-5 w-5" />
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardContent className="flex items-center justify-between p-5">
-                <div>
-                  <p className="text-xs font-medium text-[var(--muted-foreground)]">综合进度绩效 (SPI)</p>
-                  <p className={cn("mt-1 text-2xl font-bold tabular-nums", ratioTone(initialSummary.overallSpi))}>
-                    {initialSummary.overallSpi.toFixed(2)}
-                  </p>
-                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
-                    <span
-                      className={cn(
-                        "inline-flex rounded-full border px-1.5 py-0.2 text-[10px] font-medium",
-                        EVM_HEALTH_STYLES[initialSummary.overallHealth]
-                      )}
-                    >
-                      {EVM_HEALTH_LABELS[initialSummary.overallHealth]}
-                    </span>
-                    {(initialSummary.killReviewCount ?? 0) > 0 ? (
-                      <span className="inline-flex items-center gap-0.5 rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.2 text-[10px] font-medium text-rose-700">
-                        <AlertTriangle className="h-2.5 w-2.5" />
-                        建议止损 {initialSummary.killReviewCount}
-                      </span>
-                    ) : null}
-                  </p>
-                </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-                  <PieChart className="h-5 w-5" />
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* 2 SVG Charts */}
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">EVM 绩效象限图 (SPI × CPI)</CardTitle>
-                <CardDescription>气泡面积代表项目预算 BAC，点击气泡直达项目工作台</CardDescription>
+          {/* 2 Theme-Aware Interactive SVG Charts */}
+          <div className="grid gap-[var(--density-gap)] lg:grid-cols-12">
+            <Card className="lg:col-span-7">
+              <CardHeader className="p-[var(--density-pad)] pb-2">
+                <CardTitle>EVM 绩效象限图 (SPI × CPI)</CardTitle>
+                <CardDescription>
+                  气泡面积代表项目预算 BAC；悬停查看明细，点击气泡与下方三级台账双向联动
+                </CardDescription>
               </CardHeader>
-              <CardContent>
-                <EvmQuadrantChart items={activeProjectFinancials} />
+              <CardContent className="p-[var(--density-pad)] pt-1">
+                <EvmQuadrantChart
+                  items={activeProjectFinancials}
+                  selectedProjectId={selectedProjectId}
+                  onSelectProject={handleSelectProject}
+                />
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">CAPEX vs OPEX 预算与执行对比</CardTitle>
-                <CardDescription>按工时批准时的固化费率快照与 CAPEX/OPEX 归属自动核算</CardDescription>
+            <Card className="lg:col-span-5">
+              <CardHeader className="p-[var(--density-pad)] pb-2">
+                <CardTitle>CAPEX vs OPEX 预算与执行对比</CardTitle>
+                <CardDescription>
+                  按工时批准时的固化费率快照与 CAPEX/OPEX 归属自动核算
+                </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="p-[var(--density-pad)] pt-1">
                 <CapexOpexChart
                   capexPlanned={initialSummary.capexPlanned}
                   capexActual={initialSummary.capexActual}
@@ -1201,24 +971,63 @@ export function PortfoliosClient({
 
           {/* 3-Tier Portfolio -> Program -> Project Rollup Table */}
           <Card className="overflow-hidden">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">战略组合三级聚合视图</CardTitle>
-              <CardDescription>
-                按 BAC（无预算时按总工时）加权聚合进度，默认排除已归档与已终止项目；ON_HOLD 冻结 PV 计提
-              </CardDescription>
+            <CardHeader className="flex flex-col gap-2 p-[var(--density-pad)] pb-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <CardTitle>战略组合三级聚合视图</CardTitle>
+                <CardDescription className="mt-1">
+                  按 BAC（无预算时按总工时）加权聚合进度，默认排除已归档与已终止项目；ON_HOLD 冻结 PV 计提
+                </CardDescription>
+              </div>
+              {selectedProjectSummary ? (
+                <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-full border border-[var(--primary)]/25 bg-[var(--secondary)] px-3 py-1 text-xs">
+                  <span className="font-medium text-[var(--secondary-foreground)]">
+                    已锁定：
+                    <span className="ml-1 font-mono font-semibold">
+                      {selectedProjectSummary.project.code}
+                    </span>
+                  </span>
+                  <Link
+                    href={`/projects/${selectedProjectSummary.project.id}`}
+                    className="inline-flex items-center gap-0.5 font-medium text-[var(--primary)] hover:underline"
+                  >
+                    打开
+                    <ArrowRight className="h-3 w-3" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectProject(null)}
+                    aria-label="清除项目联动锁定"
+                    className="rounded-full p-0.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ) : null}
             </CardHeader>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[960px] text-left text-sm">
-                <thead className="border-y border-[var(--border)] bg-slate-50/80 text-xs text-[var(--muted-foreground)]">
+              <table className="w-full min-w-[960px] text-left text-[13px]">
+                <thead className="border-y border-[var(--border)] bg-[var(--muted)]/60 text-xs text-[var(--subtle-foreground)]">
                   <tr>
-                    <th className="min-w-[300px] whitespace-nowrap px-4 py-2.5 font-medium">层级 / 名称</th>
+                    <th className="min-w-[300px] whitespace-nowrap px-4 py-2.5 font-medium">
+                      层级 / 名称
+                    </th>
                     <th className="w-28 whitespace-nowrap px-3 py-2.5 font-medium">健康度</th>
                     <th className="w-32 whitespace-nowrap px-3 py-2.5 font-medium">加权进度</th>
-                    <th className="w-28 whitespace-nowrap px-3 py-2.5 text-right font-medium">预算 BAC</th>
-                    <th className="w-24 whitespace-nowrap px-3 py-2.5 text-right font-medium">实际 AC</th>
-                    <th className="w-16 whitespace-nowrap px-3 py-2.5 text-right font-medium">CPI</th>
-                    <th className="w-16 whitespace-nowrap px-3 py-2.5 text-right font-medium">SPI</th>
-                    <th className="w-20 whitespace-nowrap px-4 py-2.5 text-right font-medium">高优RAID</th>
+                    <th className="w-28 whitespace-nowrap px-3 py-2.5 text-right font-medium">
+                      预算 BAC
+                    </th>
+                    <th className="w-24 whitespace-nowrap px-3 py-2.5 text-right font-medium">
+                      实际 AC
+                    </th>
+                    <th className="w-16 whitespace-nowrap px-3 py-2.5 text-right font-medium">
+                      CPI
+                    </th>
+                    <th className="w-16 whitespace-nowrap px-3 py-2.5 text-right font-medium">
+                      SPI
+                    </th>
+                    <th className="w-20 whitespace-nowrap px-4 py-2.5 text-right font-medium">
+                      高优RAID
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
@@ -1230,8 +1039,8 @@ export function PortfoliosClient({
                       : undefined;
                     return (
                       <React.Fragment key={ptfRoll.portfolio.id}>
-                        <tr className="bg-[var(--secondary)]/35 font-semibold">
-                          <td className="px-4 py-3">
+                        <tr className="h-[var(--density-row-h)] bg-[var(--secondary)]/55 font-semibold">
+                          <td className="px-4 py-2.5">
                             <button
                               type="button"
                               onClick={() => toggleSet(setCollapsedPortfolios, ptfRoll.portfolio.id)}
@@ -1243,36 +1052,38 @@ export function PortfoliosClient({
                                 <ChevronDown className="h-4 w-4 text-[var(--primary)]" />
                               )}
                               <PieChart className="h-4 w-4 shrink-0 text-[var(--primary)]" />
-                              <span>{ptfRoll.portfolio.name}</span>
-                              <span className="font-mono text-[10px] font-normal text-[var(--muted-foreground)]">
+                              <span className="text-[var(--foreground)]">{ptfRoll.portfolio.name}</span>
+                              <span className="font-mono text-[11px] font-normal text-[var(--subtle-foreground)]">
                                 {ptfRoll.portfolio.code}
                               </span>
                             </button>
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3 text-xs font-normal" title={ptfTip}>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-xs font-normal" title={ptfTip}>
                             <span className="inline-flex items-center gap-1.5">
                               <span className={cn("h-2 w-2 rounded-full", RAG_DOT_STYLES[ptfEffRag])} />
                               {RAG_LABELS[ptfEffRag]}
                               {ptfRoll.ragOverridden ? (
-                                <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0.2 text-[9px] text-amber-700">
+                                <span className="rounded border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-1 py-0.5 text-[10px] text-[var(--status-warning)]">
                                   人工覆盖
                                 </span>
                               ) : null}
                             </span>
                           </td>
-                          <td className="px-3 py-3">
+                          <td className="px-3 py-2.5">
                             <div className="flex items-center gap-2">
                               <Progress value={ptfRoll.avgProgress} className="w-16" />
-                              <span className="w-8 text-xs tabular-nums">{ptfRoll.avgProgress}%</span>
+                              <span className="w-9 font-mono text-xs">{ptfRoll.avgProgress}%</span>
                             </div>
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3 text-right text-xs tabular-nums">
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-xs">
                             <div>{fmtWan(ptfRoll.bac)}</div>
                             {ptfRoll.budgetCapUsagePct != null ? (
                               <div
                                 className={cn(
                                   "mt-0.5 text-[10px] font-normal",
-                                  ptfRoll.isOverBudgetCap ? "font-semibold text-rose-600" : "text-[var(--muted-foreground)]"
+                                  ptfRoll.isOverBudgetCap
+                                    ? "font-semibold text-[var(--status-danger)]"
+                                    : "text-[var(--subtle-foreground)]"
                                 )}
                                 title={`预算上限 ${fmtWan(ptfRoll.portfolio.budgetCap)}`}
                               >
@@ -1281,10 +1092,28 @@ export function PortfoliosClient({
                               </div>
                             ) : null}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3 text-right text-xs tabular-nums">{fmtWan(ptfRoll.ac)}</td>
-                          <td className={cn("whitespace-nowrap px-3 py-3 text-right text-xs tabular-nums", ratioTone(ptfRoll.cpi))}>{ptfRoll.cpi.toFixed(2)}</td>
-                          <td className={cn("whitespace-nowrap px-3 py-3 text-right text-xs tabular-nums", ratioTone(ptfRoll.spi))}>{ptfRoll.spi.toFixed(2)}</td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right text-xs tabular-nums">{ptfRoll.highRaidCount || "—"}</td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-xs">
+                            {fmtWan(ptfRoll.ac)}
+                          </td>
+                          <td
+                            className={cn(
+                              "whitespace-nowrap px-3 py-2.5 text-right font-mono text-xs",
+                              ratioTone(ptfRoll.cpi)
+                            )}
+                          >
+                            {ptfRoll.cpi.toFixed(2)}
+                          </td>
+                          <td
+                            className={cn(
+                              "whitespace-nowrap px-3 py-2.5 text-right font-mono text-xs",
+                              ratioTone(ptfRoll.spi)
+                            )}
+                          >
+                            {ptfRoll.spi.toFixed(2)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono text-xs">
+                            {ptfRoll.highRaidCount || "—"}
+                          </td>
                         </tr>
 
                         {!ptfCollapsed
@@ -1296,50 +1125,52 @@ export function PortfoliosClient({
                                 : undefined;
                               return (
                                 <React.Fragment key={prgRoll.program.id}>
-                                  <tr className="bg-slate-50/70">
-                                    <td className="px-4 py-2.5">
+                                  <tr className="h-[var(--density-row-h)] bg-[var(--muted)]/55">
+                                    <td className="px-4 py-2">
                                       <button
                                         type="button"
                                         style={{ paddingLeft: 20 }}
                                         onClick={() => toggleSet(setCollapsedPrograms, prgRoll.program.id)}
-                                        className="flex flex-wrap items-center gap-2 text-left text-xs font-semibold text-slate-800"
+                                        className="flex flex-wrap items-center gap-2 text-left text-xs font-semibold text-[var(--foreground)]"
                                       >
                                         {prgCollapsed ? (
-                                          <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
+                                          <ChevronRight className="h-3.5 w-3.5 text-[var(--subtle-foreground)]" />
                                         ) : (
-                                          <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                                          <ChevronDown className="h-3.5 w-3.5 text-[var(--subtle-foreground)]" />
                                         )}
-                                        <Layers className="h-3.5 w-3.5 shrink-0 text-slate-600" />
+                                        <Layers className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" />
                                         <span>{prgRoll.program.name}</span>
-                                        <span className="font-mono text-[10px] font-normal text-[var(--muted-foreground)]">
+                                        <span className="font-mono text-[11px] font-normal text-[var(--subtle-foreground)]">
                                           {prgRoll.program.code}
                                         </span>
                                       </button>
                                     </td>
-                                    <td className="whitespace-nowrap px-3 py-2.5 text-xs" title={prgTip}>
+                                    <td className="whitespace-nowrap px-3 py-2 text-xs" title={prgTip}>
                                       <span className="inline-flex items-center gap-1.5">
                                         <span className={cn("h-2 w-2 rounded-full", RAG_DOT_STYLES[prgEffRag])} />
                                         {RAG_LABELS[prgEffRag]}
                                         {prgRoll.ragOverridden ? (
-                                          <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0.2 text-[9px] text-amber-700">
+                                          <span className="rounded border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-1 py-0.5 text-[10px] text-[var(--status-warning)]">
                                             覆盖
                                           </span>
                                         ) : null}
                                       </span>
                                     </td>
-                                    <td className="px-3 py-2.5">
+                                    <td className="px-3 py-2">
                                       <div className="flex items-center gap-2">
                                         <Progress value={prgRoll.avgProgress} className="w-16" />
-                                        <span className="w-8 text-xs tabular-nums">{prgRoll.avgProgress}%</span>
+                                        <span className="w-9 font-mono text-xs">{prgRoll.avgProgress}%</span>
                                       </div>
                                     </td>
-                                    <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs tabular-nums">
+                                    <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs">
                                       <div>{fmtWan(prgRoll.bac)}</div>
                                       {prgRoll.budgetCapUsagePct != null ? (
                                         <div
                                           className={cn(
                                             "mt-0.5 text-[10px]",
-                                            prgRoll.isOverBudgetCap ? "font-semibold text-rose-600" : "text-[var(--muted-foreground)]"
+                                            prgRoll.isOverBudgetCap
+                                              ? "font-semibold text-[var(--status-danger)]"
+                                              : "text-[var(--subtle-foreground)]"
                                           )}
                                           title={`预算上限 ${fmtWan(prgRoll.program.budgetCap)}`}
                                         >
@@ -1348,10 +1179,28 @@ export function PortfoliosClient({
                                         </div>
                                       ) : null}
                                     </td>
-                                    <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs tabular-nums">{fmtWan(prgRoll.ac)}</td>
-                                    <td className={cn("whitespace-nowrap px-3 py-2.5 text-right text-xs font-medium tabular-nums", ratioTone(prgRoll.cpi))}>{prgRoll.cpi.toFixed(2)}</td>
-                                    <td className={cn("whitespace-nowrap px-3 py-2.5 text-right text-xs font-medium tabular-nums", ratioTone(prgRoll.spi))}>{prgRoll.spi.toFixed(2)}</td>
-                                    <td className="whitespace-nowrap px-4 py-2.5 text-right text-xs tabular-nums">{prgRoll.highRaidCount || "—"}</td>
+                                    <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs">
+                                      {fmtWan(prgRoll.ac)}
+                                    </td>
+                                    <td
+                                      className={cn(
+                                        "whitespace-nowrap px-3 py-2 text-right font-mono text-xs font-medium",
+                                        ratioTone(prgRoll.cpi)
+                                      )}
+                                    >
+                                      {prgRoll.cpi.toFixed(2)}
+                                    </td>
+                                    <td
+                                      className={cn(
+                                        "whitespace-nowrap px-3 py-2 text-right font-mono text-xs font-medium",
+                                        ratioTone(prgRoll.spi)
+                                      )}
+                                    >
+                                      {prgRoll.spi.toFixed(2)}
+                                    </td>
+                                    <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-xs">
+                                      {prgRoll.highRaidCount || "—"}
+                                    </td>
                                   </tr>
                                   {!prgCollapsed
                                     ? prgRoll.projects.map((pf) => renderProjectRow(pf, 48))
@@ -1370,7 +1219,7 @@ export function PortfoliosClient({
 
                   {initialSummary.unassignedProjects.length > 0 ? (
                     <>
-                      <tr className="bg-slate-50 text-xs font-semibold text-slate-600">
+                      <tr className="bg-[var(--muted)]/70 text-xs font-semibold text-[var(--muted-foreground)]">
                         <td colSpan={8} className="px-4 py-2">
                           未归属组合的独立项目（{initialSummary.unassignedProjects.length}）
                         </td>
@@ -1389,39 +1238,60 @@ export function PortfoliosClient({
       {activeTab === "demands" ? (
         <div key="demands" className="orbit-panel-in space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            {(["ALL", "DRAFT", "SUBMITTED", "REVIEWING", "APPROVED", "REJECTED", "CONVERTED"] as const).map(
-              (st) => (
-                <Button
-                  key={st}
-                  size="sm"
-                  variant={demandFilter === st ? "default" : "outline"}
-                  onClick={() => setDemandFilter(st)}
-                >
-                  {st === "ALL" ? `全部 (${demands.length})` : DEMAND_STATUS_LABELS[st]}
-                </Button>
-              )
-            )}
+            <div
+              role="group"
+              aria-label="需求状态筛选"
+              className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--muted)] p-[3px]"
+            >
+              {(
+                ["ALL", "DRAFT", "SUBMITTED", "REVIEWING", "APPROVED", "REJECTED", "CONVERTED"] as const
+              ).map((st) => {
+                const active = demandFilter === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setDemandFilter(st)}
+                    className={cn(
+                      "rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap transition-all",
+                      active
+                        ? "bg-[var(--pill-active-bg)] font-semibold text-[var(--foreground)] shadow-[var(--pill-active-shadow)]"
+                        : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    )}
+                  >
+                    {st === "ALL" ? `全部 (${demands.length})` : DEMAND_STATUS_LABELS[st]}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1080px] text-left text-xs">
-                <thead className="border-b border-[var(--border)] bg-slate-50/80 text-[var(--muted-foreground)]">
+                <thead className="border-b border-[var(--border)] bg-[var(--muted)]/60 text-[var(--subtle-foreground)]">
                   <tr>
                     <th className="min-w-[260px] px-4 py-3 font-medium">需求 / 归属组合</th>
-                    <th className="w-28 whitespace-nowrap px-3 py-3 text-right font-medium">预算 / 收益</th>
+                    <th className="w-28 whitespace-nowrap px-3 py-3 text-right font-medium">
+                      预算 / 收益
+                    </th>
                     <th className="w-16 whitespace-nowrap px-2 py-3 text-right font-medium">ROI</th>
-                    <th className="w-40 whitespace-nowrap px-3 py-3 font-medium">四维评分 (战/价/急/险)</th>
+                    <th className="w-40 whitespace-nowrap px-3 py-3 font-medium">
+                      四维评分 (战/价/急/险)
+                    </th>
                     <th className="w-32 whitespace-nowrap px-3 py-3 font-medium">加权得分</th>
                     <th className="w-20 whitespace-nowrap px-3 py-3 font-medium">状态</th>
-                    <th className="min-w-[240px] whitespace-nowrap px-4 py-3 text-right font-medium">操作</th>
+                    <th className="min-w-[240px] whitespace-nowrap px-4 py-3 text-right font-medium">
+                      操作
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
                   {filteredDemands.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-sm text-[var(--muted-foreground)]">
-                        当前筛选下暂无立项需求
+                      <td colSpan={7} className="p-6">
+                        <EmptyState compact title="当前筛选下暂无立项需求" />
                       </td>
                     </tr>
                   ) : (
@@ -1430,18 +1300,31 @@ export function PortfoliosClient({
                       const isRequester = dm.requesterId === currentUserId;
                       const hasCalibrated = dm.reviewerWeightedScore != null;
                       return (
-                        <tr key={dm.id} className="hover:bg-slate-50/60">
+                        <tr
+                          key={dm.id}
+                          className="h-[var(--density-row-h)] transition-colors hover:bg-[var(--muted)]/45"
+                        >
                           <td className="px-4 py-3">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono text-[11px] font-semibold text-[var(--secondary-foreground)]">{dm.code}</span>
-                              <span className="text-sm font-medium text-[var(--foreground)]">{dm.title}</span>
-                              <span className={cn("rounded-full border px-1.5 py-0.2 text-[10px]", PRIORITY_STYLES[dm.priority])}>
+                              <span className="font-mono text-[11px] font-semibold text-[var(--secondary-foreground)]">
+                                {dm.code}
+                              </span>
+                              <span className="text-[13px] font-medium text-[var(--foreground)]">
+                                {dm.title}
+                              </span>
+                              <span
+                                className={cn(
+                                  "rounded-full border px-1.5 py-0.5 text-[10px]",
+                                  PRIORITY_STYLES[dm.priority]
+                                )}
+                              >
                                 {PRIORITY_LABELS[dm.priority]}
                               </span>
                             </div>
                             <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
                               {dm.portfolio?.name ?? "未指定组合"}
-                              {dm.program ? ` / ${dm.program.name}` : ""} · 发起：{dm.requester?.name ?? "—"}
+                              {dm.program ? ` / ${dm.program.name}` : ""} · 发起：
+                              {dm.requester?.name ?? "—"}
                             </div>
                             {dm.roleEstimates && dm.roleEstimates.length > 0 ? (
                               <div className="mt-1 flex flex-wrap gap-1">
@@ -1458,10 +1341,10 @@ export function PortfoliosClient({
                                           : undefined
                                       }
                                       className={cn(
-                                        "rounded border px-1.5 py-0.2 text-[10px] tabular-nums",
+                                        "rounded border px-1.5 py-0.5 font-mono text-[10px]",
                                         isShort
-                                          ? "border-rose-200 bg-rose-50 font-medium text-rose-700"
-                                          : "border-slate-200 bg-slate-50 text-slate-600"
+                                          ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] font-medium text-[var(--status-danger)]"
+                                          : "border-[var(--border)] bg-[var(--muted)]/60 text-[var(--muted-foreground)]"
                                       )}
                                     >
                                       {role?.name ?? "岗位"} {est.personMonths}人月
@@ -1473,51 +1356,72 @@ export function PortfoliosClient({
                               </div>
                             ) : null}
                             {dm.reviewNotes ? (
-                              <div className="mt-1 rounded bg-slate-50 px-2 py-1 text-[11px] text-slate-600">
+                              <div className="mt-1 rounded-md bg-[var(--muted)]/60 px-2 py-1 text-[11px] text-[var(--muted-foreground)]">
                                 评审意见：{dm.reviewNotes}
                               </div>
                             ) : null}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
-                            <div className="font-medium text-[var(--foreground)]">{fmtWan(dm.estimatedBudget)}</div>
-                            <div className="text-[11px] text-emerald-700">+{fmtWan(dm.expectedBenefit)}</div>
+                          <td className="whitespace-nowrap px-3 py-3 text-right font-mono">
+                            <div className="font-medium text-[var(--foreground)]">
+                              {fmtWan(dm.estimatedBudget)}
+                            </div>
+                            <div className="text-[11px] text-[var(--status-success)]">
+                              +{fmtWan(dm.expectedBenefit)}
+                            </div>
                           </td>
-                          <td className="whitespace-nowrap px-2 py-3 text-right font-semibold tabular-nums">
+                          <td className="whitespace-nowrap px-2 py-3 text-right font-mono font-semibold">
                             {roi === null ? (
-                              <span className="text-slate-300">—</span>
+                              <span className="text-[var(--subtle-foreground)]">—</span>
                             ) : (
-                              <span className={roi >= 0 ? "text-emerald-700" : "text-rose-600"}>
+                              <span
+                                className={
+                                  roi >= 0
+                                    ? "text-[var(--status-success)]"
+                                    : "text-[var(--status-danger)]"
+                                }
+                              >
                                 {roi >= 0 ? `+${roi}%` : `${roi}%`}
                               </span>
                             )}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3 font-mono text-[11px] text-slate-600">
-                            <div>自评 {dm.strategicScore}/{dm.valueScore}/{dm.urgencyScore}/{dm.riskScore}</div>
+                          <td className="whitespace-nowrap px-3 py-3 font-mono text-[11px] text-[var(--muted-foreground)]">
+                            <div>
+                              自评 {dm.strategicScore}/{dm.valueScore}/{dm.urgencyScore}/{dm.riskScore}
+                            </div>
                             {hasCalibrated ? (
                               <div className="mt-0.5 text-[10px] font-semibold text-[var(--primary)]">
-                                评审 {dm.reviewerStrategicScore}/{dm.reviewerValueScore}/{dm.reviewerUrgencyScore}/{dm.reviewerRiskScore}
+                                评审 {dm.reviewerStrategicScore}/{dm.reviewerValueScore}/
+                                {dm.reviewerUrgencyScore}/{dm.reviewerRiskScore}
                               </div>
                             ) : null}
                           </td>
                           <td className="px-3 py-3">
                             <div className="flex items-center gap-2">
                               <Progress value={dm.weightedScore} className="w-14" />
-                              <span className="font-semibold tabular-nums text-[var(--foreground)]">
+                              <span className="font-mono font-semibold text-[var(--foreground)]">
                                 {dm.weightedScore}
                               </span>
                             </div>
                             {hasCalibrated ? (
-                              <div className="mt-0.5 text-[10px] text-[var(--primary)]">PMO 校准生效</div>
+                              <div className="mt-0.5 text-[10px] text-[var(--primary)]">
+                                PMO 校准生效
+                              </div>
                             ) : null}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
-                            <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium", DEMAND_STATUS_STYLES[dm.status])}>
+                            <span
+                              className={cn(
+                                "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                                DEMAND_STATUS_STYLES[dm.status]
+                              )}
+                            >
                               {DEMAND_STATUS_LABELS[dm.status]}
                             </span>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right">
                             <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                              {(dm.status === "DRAFT" || dm.status === "REJECTED") && (isRequester || canManagePortfolio) ? (
+                              {(dm.status === "DRAFT" || dm.status === "REJECTED") &&
+                              (isRequester || canManagePortfolio) ? (
                                 <>
                                   <Button
                                     size="sm"
@@ -1551,7 +1455,8 @@ export function PortfoliosClient({
                                   开始评审
                                 </Button>
                               ) : null}
-                              {(dm.status === "SUBMITTED" || dm.status === "REVIEWING") && canManagePortfolio ? (
+                              {(dm.status === "SUBMITTED" || dm.status === "REVIEWING") &&
+                              canManagePortfolio ? (
                                 <>
                                   <Button
                                     size="sm"
@@ -1573,8 +1478,8 @@ export function PortfoliosClient({
                                   </Button>
                                   <Button
                                     size="sm"
-                                    variant="outline"
-                                    className="h-7 border-rose-200 px-2 text-xs text-rose-700 hover:bg-rose-50"
+                                    variant="destructive"
+                                    className="h-7 px-2 text-xs"
                                     disabled={busyDemandId === dm.id}
                                     onClick={() => {
                                       setRejectDemand(dm);
@@ -1589,7 +1494,7 @@ export function PortfoliosClient({
                               {dm.status === "APPROVED" && canManagePortfolio ? (
                                 <Button
                                   size="sm"
-                                  className="h-7 bg-[var(--primary)] px-2.5 text-xs hover:bg-[var(--primary-hover)]"
+                                  className="h-7 px-2.5 text-xs"
                                   onClick={() => {
                                     const today = new Date().toISOString().slice(0, 10);
                                     setConvertDemand(dm);
@@ -1610,7 +1515,7 @@ export function PortfoliosClient({
                               {dm.status === "CONVERTED" && dm.convertedProject ? (
                                 <Link
                                   href={`/projects/${dm.convertedProject.id}`}
-                                  className="inline-flex items-center gap-1 rounded-md border border-[var(--primary)]/25 bg-[var(--secondary)] px-2 py-1 text-xs font-medium text-[var(--secondary-foreground)] hover:bg-[var(--secondary)]"
+                                  className="inline-flex items-center gap-1 rounded-md border border-[var(--primary)]/25 bg-[var(--secondary)] px-2 py-1 text-xs font-medium text-[var(--secondary-foreground)] hover:brightness-95"
                                 >
                                   查看项目 {dm.convertedProject.code}
                                   <ArrowRight className="h-3 w-3" />
@@ -1631,11 +1536,11 @@ export function PortfoliosClient({
 
       {/* Tab 3: Portfolios & Programs CRUD */}
       {activeTab === "manage" ? (
-        <div key="manage" className="orbit-panel-in grid gap-6 lg:grid-cols-2">
+        <div key="manage" className="orbit-panel-in grid gap-[var(--density-gap)] lg:grid-cols-2">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardHeader className="flex flex-row items-center justify-between p-[var(--density-pad)] pb-3">
               <div>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2">
                   <PieChart className="h-4 w-4 text-[var(--primary)]" />
                   战略项目组合 (Portfolio)
                 </CardTitle>
@@ -1648,39 +1553,64 @@ export function PortfoliosClient({
                 </Button>
               ) : null}
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-3 p-[var(--density-pad)] pt-0">
               {portfolios.length === 0 ? (
-                <div className="py-8 text-center text-xs text-[var(--muted-foreground)]">暂无项目组合</div>
+                <EmptyState compact title="暂无项目组合" />
               ) : (
                 portfolios.map((ptf) => (
-                  <div key={ptf.id} className="rounded-lg border border-[var(--border)] p-4">
+                  <div
+                    key={ptf.id}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--muted)]/25 p-4 transition-colors hover:border-[var(--border-strong)]"
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs text-[var(--secondary-foreground)]">{ptf.code}</span>
+                          <span className="font-mono text-xs text-[var(--secondary-foreground)]">
+                            {ptf.code}
+                          </span>
                           <span className="font-semibold text-[var(--foreground)]">{ptf.name}</span>
-                          <span className={cn("rounded-full border px-2 py-0.5 text-[10px]", PORTFOLIO_STATUS_STYLES[ptf.status])}>
+                          <span
+                            className={cn(
+                              "rounded-full border px-2 py-0.5 text-[11px]",
+                              PORTFOLIO_STATUS_STYLES[ptf.status]
+                            )}
+                          >
                             {PORTFOLIO_STATUS_LABELS[ptf.status]}
                           </span>
                         </div>
-                        <div className="mt-1 text-xs text-[var(--muted-foreground)]">
-                          财年 {ptf.fiscalYear} · 预算上限 {fmtWan(ptf.budgetCap)} · 主题：{ptf.strategicTheme ?? "—"}
+                        <div className="mt-1 font-mono text-xs text-[var(--muted-foreground)]">
+                          财年 {ptf.fiscalYear} · 预算上限 {fmtWan(ptf.budgetCap)} · 主题：
+                          <span className="font-sans">{ptf.strategicTheme ?? "—"}</span>
                         </div>
                         {ptf.ragOverrideReason ? (
-                          <div className="mt-1 text-[11px] text-amber-700">
+                          <div className="mt-1 text-[11px] text-[var(--status-warning)]">
                             健康灯人工覆盖说明：{ptf.ragOverrideReason}
                           </div>
                         ) : null}
                         {ptf.description ? (
-                          <p className="mt-1 text-xs text-slate-600">{ptf.description}</p>
+                          <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+                            {ptf.description}
+                          </p>
                         ) : null}
                       </div>
                       {canManagePortfolio ? (
                         <div className="flex shrink-0 items-center gap-1">
-                          <Button size="sm" variant="ghost" className="h-7 w-7 p-0" aria-label="编辑组合" onClick={() => openPtfModal(ptf)}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0"
+                            aria-label="编辑组合"
+                            onClick={() => openPtfModal(ptf)}
+                          >
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
-                          <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50" aria-label="删除组合" onClick={() => handleDeletePtf(ptf)}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
+                            aria-label="删除组合"
+                            onClick={() => handleDeletePtf(ptf)}
+                          >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         </div>
@@ -1693,10 +1623,10 @@ export function PortfoliosClient({
           </Card>
 
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardHeader className="flex flex-row items-center justify-between p-[var(--density-pad)] pb-3">
               <div>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Layers className="h-4 w-4 text-emerald-600" />
+                <CardTitle className="flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-[var(--status-success)]" />
                   项目群 (Program)
                 </CardTitle>
                 <CardDescription>协同管理存在强依赖与共同业务目标的项目集合</CardDescription>
@@ -1708,39 +1638,64 @@ export function PortfoliosClient({
                 </Button>
               ) : null}
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-3 p-[var(--density-pad)] pt-0">
               {programs.length === 0 ? (
-                <div className="py-8 text-center text-xs text-[var(--muted-foreground)]">暂无项目群</div>
+                <EmptyState compact title="暂无项目群" />
               ) : (
                 programs.map((prg) => (
-                  <div key={prg.id} className="rounded-lg border border-[var(--border)] p-4">
+                  <div
+                    key={prg.id}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--muted)]/25 p-4 transition-colors hover:border-[var(--border-strong)]"
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs text-emerald-700">{prg.code}</span>
+                          <span className="font-mono text-xs text-[var(--status-success)]">
+                            {prg.code}
+                          </span>
                           <span className="font-semibold text-[var(--foreground)]">{prg.name}</span>
-                          <span className={cn("rounded-full border px-2 py-0.5 text-[10px]", PORTFOLIO_STATUS_STYLES[prg.status])}>
+                          <span
+                            className={cn(
+                              "rounded-full border px-2 py-0.5 text-[11px]",
+                              PORTFOLIO_STATUS_STYLES[prg.status]
+                            )}
+                          >
                             {PORTFOLIO_STATUS_LABELS[prg.status]}
                           </span>
                         </div>
                         <div className="mt-1 text-xs text-[var(--muted-foreground)]">
-                          所属组合：{prg.portfolio?.name ?? "未绑定"} · 预算上限 {fmtWan(prg.budgetCap)}
+                          所属组合：{prg.portfolio?.name ?? "未绑定"} · 预算上限{" "}
+                          <span className="font-mono">{fmtWan(prg.budgetCap)}</span>
                         </div>
                         {prg.ragOverrideReason ? (
-                          <div className="mt-1 text-[11px] text-amber-700">
+                          <div className="mt-1 text-[11px] text-[var(--status-warning)]">
                             健康灯人工覆盖说明：{prg.ragOverrideReason}
                           </div>
                         ) : null}
                         {prg.description ? (
-                          <p className="mt-1 text-xs text-slate-600">{prg.description}</p>
+                          <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+                            {prg.description}
+                          </p>
                         ) : null}
                       </div>
                       {canManagePortfolio ? (
                         <div className="flex shrink-0 items-center gap-1">
-                          <Button size="sm" variant="ghost" className="h-7 w-7 p-0" aria-label="编辑项目群" onClick={() => openPrgModal(prg)}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0"
+                            aria-label="编辑项目群"
+                            onClick={() => openPrgModal(prg)}
+                          >
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
-                          <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50" aria-label="删除项目群" onClick={() => handleDeletePrg(prg)}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
+                            aria-label="删除项目群"
+                            onClick={() => handleDeletePrg(prg)}
+                          >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         </div>
@@ -1753,6 +1708,7 @@ export function PortfoliosClient({
           </Card>
         </div>
       ) : null}
+
 
       {/* Create / Edit Demand Dialog */}
       <Dialog
@@ -1831,7 +1787,7 @@ export function PortfoliosClient({
               <Input type="number" min={0} value={dBenefit} onChange={(e) => setDBenefit(e.target.value)} />
             </div>
           </div>
-          <div className="rounded-lg border border-[var(--border)] bg-slate-50/70 p-3">
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--muted)]/55 p-3">
             <div className="mb-2 flex items-center justify-between text-xs">
               <span className="font-semibold text-[var(--foreground)]">发起人自评四维打分（1~5 分，风险越高得分越低）</span>
               <span className="font-semibold tabular-nums text-[var(--secondary-foreground)]">
@@ -1857,7 +1813,7 @@ export function PortfoliosClient({
             </div>
           </div>
           {jobRoles.length > 0 ? (
-            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-slate-50/50 p-3">
+            <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--muted)]/45 p-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-[var(--foreground)]">关键岗位预估人月（可选，160h = 1 人月）</span>
                 <Button
@@ -1927,10 +1883,10 @@ export function PortfoliosClient({
                         {fc ? (
                           <span
                             className={cn(
-                              "rounded px-1.5 py-0.5 text-[10px] tabular-nums",
+                              "rounded-md border px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
                               isShort
-                                ? "bg-rose-50 font-medium text-rose-700"
-                                : "bg-emerald-50 text-emerald-700"
+                                ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+                                : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success)]"
                             )}
                           >
                             12周余 {fc.surplusPersonMonths}
@@ -1941,7 +1897,7 @@ export function PortfoliosClient({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50"
+                          className="h-7 w-7 p-0 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                           onClick={() =>
                             setDRoleEstimates((prev) => prev.filter((_, i) => i !== idx))
                           }
@@ -1994,15 +1950,15 @@ export function PortfoliosClient({
       >
         {calibratingDemand ? (
           <form onSubmit={handleConfirmCalibration} className="space-y-4">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-              <div className="font-medium text-slate-800">{calibratingDemand.title}</div>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--muted)]/55 px-3 py-2 text-xs text-[var(--muted-foreground)]">
+              <div className="font-medium text-[var(--foreground)]">{calibratingDemand.title}</div>
               <div className="mt-1 tabular-nums">
                 发起人自评：战略 {calibratingDemand.strategicScore} / 价值 {calibratingDemand.valueScore} / 紧迫 {calibratingDemand.urgencyScore} / 风险 {calibratingDemand.riskScore}
                 （加权分 {computeDemandWeightedScore(calibratingDemand)}）
               </div>
             </div>
             {calibratingDemand.roleEstimates && calibratingDemand.roleEstimates.length > 0 ? (
-              <div className="rounded-lg border border-slate-200 bg-white p-3">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--card-solid)] p-3">
                 <div className="mb-2 text-xs font-semibold text-[var(--foreground)]">
                   关键岗位预估需求 vs 未来 12 周容量余量（160h = 1 人月）
                 </div>
@@ -2016,10 +1972,10 @@ export function PortfoliosClient({
                       <div
                         key={est.jobRoleId}
                         className={cn(
-                          "flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs tabular-nums",
+                          "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs tabular-nums",
                           isShort
-                            ? "border-rose-200 bg-rose-50/70 text-rose-800"
-                            : "border-emerald-200/70 bg-emerald-50/40 text-slate-700"
+                            ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+                            : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--foreground)]"
                         )}
                       >
                         <span className="font-medium">
@@ -2035,10 +1991,10 @@ export function PortfoliosClient({
                               </span>
                               <span
                                 className={cn(
-                                  "rounded px-1.5 py-0.2 font-semibold",
+                                  "rounded-md border px-1.5 py-0.5 font-semibold",
                                   isShort
-                                    ? "bg-rose-100 text-rose-700"
-                                    : "bg-emerald-100 text-emerald-800"
+                                    ? "border-[var(--status-danger-border)] bg-[var(--card-solid)]/60 text-[var(--status-danger)]"
+                                    : "border-[var(--status-success-border)] bg-[var(--card-solid)]/60 text-[var(--status-success)]"
                                 )}
                               >
                                 {isShort ? `缺口 ${Math.abs(diff!)} 人月` : `盈余 +${diff} 人月`}
@@ -2110,7 +2066,7 @@ export function PortfoliosClient({
       >
         <form onSubmit={handleConfirmKill} className="space-y-4">
           {killTarget?.killReviewReasons?.length ? (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            <div className="rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger)]">
               触发原因：{killTarget.killReviewReasons.join("；")}
             </div>
           ) : null}
@@ -2127,8 +2083,8 @@ export function PortfoliosClient({
             <Button type="button" variant="outline" onClick={() => setKillTarget(null)}>取消</Button>
             <Button
               type="submit"
+              variant="destructive"
               disabled={!killReason.trim() || killing}
-              className="bg-rose-600 text-white hover:bg-rose-700"
             >
               {killing ? "处理中…" : "确认止损终止"}
             </Button>
@@ -2150,7 +2106,7 @@ export function PortfoliosClient({
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setRejectDemand(null)}>取消</Button>
-            <Button type="submit" className="bg-rose-600 text-white hover:bg-rose-700" disabled={!rejectNotes.trim()}>
+            <Button type="submit" variant="destructive" disabled={!rejectNotes.trim()}>
               确认驳回
             </Button>
           </div>
@@ -2204,12 +2160,12 @@ export function PortfoliosClient({
             </Select>
           </div>
           {convCapWarnings.length > 0 ? (
-            <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
+            <div className="space-y-2 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-xs text-[var(--status-danger)]">
               <div className="flex items-center gap-1.5 font-semibold">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--status-danger)]" />
                 <span>触发预算帽超限预警，需填写特批理由后二次确认立项</span>
               </div>
-              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-rose-800">
+              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--status-danger)]/90">
                 {convCapWarnings.map((w, idx) => (
                   <li key={idx}>{w}</li>
                 ))}
@@ -2256,12 +2212,12 @@ export function PortfoliosClient({
       >
         <form onSubmit={handleConfirmCapApprove} className="space-y-4">
           {capApproveTarget ? (
-            <div className="space-y-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
+            <div className="space-y-1.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-xs text-[var(--status-danger)]">
               <div className="flex items-center gap-1.5 font-semibold">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--status-danger)]" />
                 <span>超帽预警明细</span>
               </div>
-              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-rose-800">
+              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--status-danger)]/90">
                 {capApproveTarget.warnings.map((w, idx) => (
                   <li key={idx}>{w}</li>
                 ))}
