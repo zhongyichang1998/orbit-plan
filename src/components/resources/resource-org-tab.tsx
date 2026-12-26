@@ -5,6 +5,7 @@ import { Briefcase, Building2, Pencil, Plus, Trash2 } from "lucide-react";
 import type { DepartmentDTO, JobRoleDTO } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 
 interface ResourceOrgTabProps {
   departments: DepartmentDTO[];
@@ -46,9 +47,7 @@ export function ResourceOrgTab({
         </CardHeader>
         <CardContent className="space-y-2.5">
           {departments.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[var(--muted-foreground)]">
-              暂无部门数据
-            </div>
+            <EmptyState compact title="暂无部门数据" description="添加部门后可按组织筛选产能负载。" />
           ) : (
             departments.map((dept) => (
               <div
@@ -59,11 +58,11 @@ export function ResourceOrgTab({
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-[var(--foreground)]">{dept.name}</span>
                     {dept.code ? (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
+                      <span className="rounded bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted-foreground)]">
                         {dept.code}
                       </span>
                     ) : null}
-                    <span className="text-[11px] text-[var(--muted-foreground)]">
+                    <span className="text-[11px] tabular-nums text-[var(--muted-foreground)]">
                       {dept.memberCount ?? 0} 人
                     </span>
                   </div>
@@ -78,7 +77,7 @@ export function ResourceOrgTab({
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-7 w-7 p-0"
+                      className="h-8 w-8 p-0"
                       aria-label="编辑部门"
                       onClick={() => onOpenDeptDialog(dept)}
                     >
@@ -87,7 +86,7 @@ export function ResourceOrgTab({
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                      className="h-8 w-8 p-0 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                       aria-label="删除部门"
                       onClick={() => onDeleteDept(dept)}
                     >
@@ -106,7 +105,7 @@ export function ResourceOrgTab({
         <CardHeader className="flex flex-row items-center justify-between pb-3">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Briefcase className="h-4 w-4 text-emerald-600" />
+              <Briefcase className="h-4 w-4 text-[var(--status-success)]" />
               岗位角色与标准费率
             </CardTitle>
             <CardDescription>工时审批与后续项目成本 EVM 核算依据</CardDescription>
@@ -120,9 +119,7 @@ export function ResourceOrgTab({
         </CardHeader>
         <CardContent className="space-y-2.5">
           {jobRoles.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[var(--muted-foreground)]">
-              暂无岗位费率数据
-            </div>
+            <EmptyState compact title="暂无岗位费率数据" description="配置标准费率后用于工时与 EVM 成本核算。" />
           ) : (
             jobRoles.map((role) => (
               <div
@@ -132,7 +129,7 @@ export function ResourceOrgTab({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-[var(--foreground)]">{role.name}</span>
-                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700">
+                    <span className="rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--status-success)]">
                       ¥{role.hourlyRate}/h
                     </span>
                     <span className="text-[11px] text-[var(--muted-foreground)]">
@@ -159,7 +156,7 @@ export function ResourceOrgTab({
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                      className="h-7 w-7 p-0 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                       aria-label="删除岗位"
                       onClick={() => onDeleteRole(role)}
                     >

@@ -23,6 +23,7 @@ import {
   type ResourceProfileDTO,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
@@ -90,7 +91,7 @@ export function ResourceHeatmapTab({
                 {heatmap.summary.totalResources}
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--muted)] text-[var(--foreground)]">
               <Users className="h-5 w-5" />
             </div>
           </CardContent>
@@ -116,7 +117,7 @@ export function ResourceHeatmapTab({
                 className={cn(
                   "mt-1 text-2xl font-bold tabular-nums",
                   heatmap.summary.overloadedCellCount > 0
-                    ? "text-rose-600"
+                    ? "text-[var(--status-danger)]"
                     : "text-[var(--foreground)]"
                 )}
               >
@@ -127,8 +128,8 @@ export function ResourceHeatmapTab({
               className={cn(
                 "flex h-10 w-10 items-center justify-center rounded-xl",
                 heatmap.summary.overloadedCellCount > 0
-                  ? "bg-rose-50 text-rose-600"
-                  : "bg-emerald-50 text-emerald-600"
+                  ? "bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+                  : "bg-[var(--status-success-bg)] text-[var(--status-success)]"
               )}
             >
               <AlertTriangle className="h-5 w-5" />
@@ -143,7 +144,7 @@ export function ResourceHeatmapTab({
                 {allocations.length}
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--status-info-bg)] text-[var(--status-info)]">
               <CalendarRange className="h-5 w-5" />
             </div>
           </CardContent>
@@ -152,10 +153,10 @@ export function ResourceHeatmapTab({
 
       {/* Resource Negotiation Queue & Role Placeholders */}
       {pendingQueue.length > 0 ? (
-        <Card className="border-amber-200/80 bg-amber-50/30">
+        <Card className="border-[var(--status-warning-border)] bg-[var(--status-warning-bg)]">
           <CardHeader className="pb-2.5">
-            <CardTitle className="flex items-center gap-2 text-sm text-amber-900">
-              <Users className="h-4 w-4 text-amber-600" />
+            <CardTitle className="flex items-center gap-2 text-sm text-[var(--status-warning)]">
+              <Users className="h-4 w-4 text-[var(--status-warning)]" />
               资源协商队列与通用岗位占位（{pendingQueue.length}）
             </CardTitle>
             <CardDescription>
@@ -170,7 +171,7 @@ export function ResourceHeatmapTab({
               return (
                 <div
                   key={alloc.id}
-                  className="flex flex-col gap-2.5 rounded-lg border border-amber-200/70 bg-white px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-2.5 rounded-lg border border-[var(--status-warning-border)] bg-[var(--card-solid)] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0 space-y-0.5 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -189,7 +190,7 @@ export function ResourceHeatmapTab({
                         {ALLOCATION_STATUS_LABELS[statusVal]}
                       </span>
                       {!alloc.userId ? (
-                        <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-medium text-slate-700">
+                        <span className="rounded bg-[var(--muted)] px-1.5 py-0.2 text-[10px] font-medium text-[var(--foreground)]">
                           占位 · {roleName}
                         </span>
                       ) : (
@@ -252,7 +253,7 @@ export function ResourceHeatmapTab({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-8 px-2 text-xs text-rose-600 hover:bg-rose-50"
+                        className="h-8 px-2 text-xs text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                         disabled={busyAllocId === alloc.id}
                         onClick={() => onDeleteAllocation(alloc.id)}
                       >
@@ -339,19 +340,19 @@ export function ResourceHeatmapTab({
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded border border-slate-200 bg-slate-50" />
+            <span className="h-3 w-3 rounded border border-[var(--border)] bg-[var(--muted)]" />
             空闲 0%
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded border border-sky-200 bg-sky-50" />
+            <span className="h-3 w-3 rounded border border-[var(--status-info-border)] bg-[var(--status-info-bg)]" />
             &lt;70% 低负载
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded border border-emerald-200 bg-emerald-50" />
+            <span className="h-3 w-3 rounded border border-[var(--status-success-border)] bg-[var(--status-success-bg)]" />
             70–100% 合理
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded border border-rose-300 bg-rose-50" />
+            <span className="h-3 w-3 rounded border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)]" />
             &gt;100% 过载
           </span>
         </div>
@@ -361,9 +362,9 @@ export function ResourceHeatmapTab({
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] border-collapse text-left text-sm">
-            <thead className="border-b border-[var(--border)] bg-slate-50/80 text-xs text-[var(--muted-foreground)]">
+            <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-xs text-[var(--muted-foreground)]">
               <tr>
-                <th className="sticky left-0 z-10 w-60 border-r border-[var(--border)] bg-slate-50 px-4 py-3 font-medium">
+                <th className="sticky left-0 z-10 w-60 border-r border-[var(--border)] bg-[var(--muted)] px-4 py-3 font-medium">
                   成员 / 部门 / 岗位
                 </th>
                 <th className="w-20 px-3 py-3 text-center font-medium">周产能</th>
@@ -390,19 +391,20 @@ export function ResourceHeatmapTab({
             <tbody className="divide-y divide-[var(--border)]">
               {heatmap.rows.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={9}
-                    className="py-12 text-center text-sm text-[var(--muted-foreground)]"
-                  >
-                    当前筛选条件下暂无资源成员
+                  <td colSpan={9} className="p-4">
+                    <EmptyState
+                      compact
+                      title="暂无匹配的资源成员"
+                      description="可调整部门筛选或先完善成员资源档案。"
+                    />
                   </td>
                 </tr>
               ) : (
                 heatmap.rows.map((row) => (
-                  <tr key={row.userId} className="hover:bg-slate-50/40">
+                  <tr key={row.userId} className="hover:bg-[var(--muted)]/50">
                     <td className="sticky left-0 z-10 border-r border-[var(--border)] bg-[var(--card)] px-4 py-3">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-white shadow-sm">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-[var(--primary-foreground)] shadow-sm">
                           {getInitials(row.userName)}
                         </div>
                         <div className="min-w-0">
@@ -478,7 +480,7 @@ export function ResourceHeatmapTab({
                               </>
                             )}
                             {(cell.deductedHours ?? 0) > 0 ? (
-                              <span className="mt-0.5 rounded bg-amber-100/90 px-1 py-0 text-[9px] font-medium tabular-nums text-amber-800">
+                              <span className="mt-0.5 rounded bg-[var(--status-warning-bg)] px-1 py-0 text-[9px] font-medium tabular-nums text-[var(--status-warning)]">
                                 -{cell.deductedHours}h
                               </span>
                             ) : null}
@@ -491,10 +493,10 @@ export function ResourceHeatmapTab({
                         className={cn(
                           "inline-flex rounded-full px-2 py-0.5 text-xs font-medium tabular-nums",
                           row.avgUtilizationPct > 100
-                            ? "bg-rose-100 text-rose-700"
+                            ? "bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
                             : row.avgUtilizationPct >= 70
-                              ? "bg-emerald-100 text-emerald-700"
-                              : "bg-slate-100 text-slate-600"
+                              ? "bg-[var(--status-success-bg)] text-[var(--status-success)]"
+                              : "bg-[var(--muted)] text-[var(--muted-foreground)]"
                         )}
                       >
                         {row.avgUtilizationPct}%

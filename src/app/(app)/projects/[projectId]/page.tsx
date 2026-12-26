@@ -46,13 +46,21 @@ const depTaskSelect = {
 
 export default async function ProjectDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ projectId: string }>;
+  searchParams: Promise<{ tab?: string; taskId?: string }>;
 }) {
   const auth = await getAuthContext();
   if (!auth) redirect("/login");
 
   const { projectId } = await params;
+  const { tab, taskId } = await searchParams;
+  const allowedTabs = ["wbs", "kanban", "gantt", "finance", "raid", "deliverables", "reports"] as const;
+  type AllowedTab = (typeof allowedTabs)[number];
+  const initialTab: AllowedTab | undefined =
+    tab && (allowedTabs as readonly string[]).includes(tab) ? (tab as AllowedTab) : undefined;
+  const initialTaskId = taskId && taskId.trim() ? taskId.trim() : null;
   const workspaceId = auth.activeWorkspace.id;
 
   const project = await prisma.project.findFirst({
@@ -280,6 +288,8 @@ export default async function ProjectDetailPage({
       canDeleteProject={canDeleteProject}
       enforceDemandIntake={auth.activeWorkspace.enforceDemandIntake ?? true}
       isPersonal={auth.activeWorkspace.type === "PERSONAL"}
+      initialTab={initialTab}
+      initialTaskId={initialTaskId}
     />
   );
 }

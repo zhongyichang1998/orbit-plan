@@ -92,7 +92,6 @@ export function ProjectWorkspaceHeader({
   canDeleteProject,
   enforceDemandIntake,
   isPersonal,
-  feedback,
   lastSplitProject,
   onClearFeedback,
   onUpdateProject,
@@ -153,8 +152,8 @@ export function ProjectWorkspaceHeader({
                     "whitespace-nowrap tabular-nums hover:underline",
                     effortSummary.totalEstimatedHours > 0 &&
                       effortSummary.totalLoggedHours > effortSummary.totalEstimatedHours
-                      ? "font-medium text-rose-600"
-                      : "text-slate-600"
+                      ? "font-medium text-[var(--status-danger)]"
+                      : "text-[var(--muted-foreground)]"
                   )}
                 >
                   工时：实 {effortSummary.totalLoggedHours}h / 计{" "}
@@ -162,7 +161,7 @@ export function ProjectWorkspaceHeader({
                 </Link>
               ) : null}
               {baselineComparison && baselineComparison.summary.delayedCount > 0 ? (
-                <span className="whitespace-nowrap rounded bg-rose-50 px-1.5 py-0.5 font-medium text-rose-700">
+                <span className="whitespace-nowrap rounded bg-[var(--status-danger-bg)] px-1.5 py-0.5 font-medium text-[var(--status-danger)]">
                   基线延期 {baselineComparison.summary.delayedCount} 项（最大 +
                   {baselineComparison.summary.maxDelayDays}天）
                 </span>
@@ -268,7 +267,7 @@ export function ProjectWorkspaceHeader({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-9 text-rose-600 hover:bg-rose-50"
+                className="h-9 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                 onClick={onDeleteProject}
                 title="删除项目"
               >
@@ -313,25 +312,16 @@ export function ProjectWorkspaceHeader({
         </div>
       </div>
 
-      {feedback ? (
-        <div
-          className={cn(
-            "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs",
-            feedback.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-700"
-          )}
-        >
+      {lastSplitProject ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-3.5 py-2.5 text-xs text-[var(--status-success)]">
           <div className="flex flex-wrap items-center gap-2">
-            <span>{feedback.text}</span>
-            {feedback.type === "ok" && lastSplitProject ? (
-              <Link
-                href={`/projects/${lastSplitProject.id}`}
-                className="font-semibold text-emerald-900 underline underline-offset-2 hover:text-emerald-700"
-              >
-                前往新项目 {lastSplitProject.code} →
-              </Link>
-            ) : null}
+            <span>已拆分生成独立项目</span>
+            <Link
+              href={`/projects/${lastSplitProject.id}`}
+              className="font-semibold underline underline-offset-2"
+            >
+              前往新项目 {lastSplitProject.code} →
+            </Link>
           </div>
           <button
             type="button"
@@ -344,12 +334,12 @@ export function ProjectWorkspaceHeader({
       ) : null}
 
       {project.status === "ON_HOLD" ? (
-        <div className="flex flex-col gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-3 text-xs text-[var(--status-warning)] sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2.5">
-            <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" />
             <div>
               <div className="font-semibold">项目当前已暂停（ON_HOLD）</div>
-              <p className="mt-0.5 text-[11px] text-amber-800/90">
+              <p className="mt-0.5 text-[11px] text-[var(--status-warning)]">
                 {project.pausedAt ? `暂停时间：${project.pausedAt.slice(0, 10)}。` : ""}
                 暂停期间冻结 PV 计提与工时填报；恢复为进行中时可一键批量顺延未完成任务排期。
               </p>
@@ -359,7 +349,7 @@ export function ProjectWorkspaceHeader({
             <Button
               type="button"
               size="sm"
-              className="shrink-0 bg-amber-600 text-white hover:bg-amber-700"
+              className="shrink-0 bg-[var(--status-warning)] text-[var(--primary-foreground)] hover:bg-[var(--status-warning)]"
               onClick={() => onUpdateProject({ status: "ACTIVE" })}
             >
               <PlayCircle className="h-3.5 w-3.5" />
@@ -370,12 +360,12 @@ export function ProjectWorkspaceHeader({
       ) : null}
 
       {actionableCrossRisks.length > 0 ? (
-        <div className="space-y-1.5 rounded-xl border border-rose-200/80 bg-rose-50/70 px-4 py-3 text-xs text-rose-900">
+        <div className="space-y-1.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-xs text-[var(--status-danger)]">
           <div className="flex items-center gap-2 font-semibold">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+            <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--status-danger)]" />
             <span>检测到 {actionableCrossRisks.length} 项跨项目上游里程碑风险</span>
           </div>
-          <ul className="space-y-1 pl-6 text-[11px] text-rose-800">
+          <ul className="space-y-1 pl-6 text-[11px] text-[var(--status-danger)]">
             {actionableCrossRisks.map((risk) => (
               <li key={risk.dependencyId} className="list-disc">
                 <span className="font-medium">
@@ -386,7 +376,7 @@ export function ProjectWorkspaceHeader({
                 {risk.successorTitle} 依赖{" "}
                 <Link
                   href={`/projects/${risk.predecessorTask.projectId}`}
-                  className="font-mono font-semibold underline underline-offset-2 hover:text-rose-950"
+                  className="font-mono font-semibold underline underline-offset-2 hover:text-[var(--status-danger)]"
                 >
                   [{risk.predecessorTask.project.code}]
                 </Link>{" "}

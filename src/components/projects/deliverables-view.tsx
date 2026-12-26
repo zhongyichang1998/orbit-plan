@@ -3,6 +3,7 @@
 import * as React from "react";
 import { format } from "date-fns";
 import { CheckCircle2, ExternalLink, FileCheck2, Plus, Trash2, XCircle } from "lucide-react";
+import { toast } from "sonner";
 import {
   DELIVERABLE_STATUS_LABELS,
   DELIVERABLE_STATUS_STYLES,
@@ -15,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -51,6 +53,11 @@ export function DeliverablesView({
   const [notes, setNotes] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [feedback, setFeedback] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!feedback) return;
+    toast.error(feedback);
+    setFeedback(null);
+  }, [feedback]);
 
   const approvedCount = deliverables.filter((d) => d.status === "APPROVED").length;
   const submittedCount = deliverables.filter((d) => d.status === "SUBMITTED").length;
@@ -137,19 +144,19 @@ export function DeliverablesView({
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-[var(--muted-foreground)]">已批准</p>
-            <p className="mt-0.5 text-xl font-bold text-emerald-600">{approvedCount}</p>
+            <p className="mt-0.5 text-xl font-bold text-[var(--status-success)]">{approvedCount}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-[var(--muted-foreground)]">待评审</p>
-            <p className="mt-0.5 text-xl font-bold text-amber-600">{submittedCount}</p>
+            <p className="mt-0.5 text-xl font-bold text-[var(--status-warning)]">{submittedCount}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-[var(--muted-foreground)]">编制中</p>
-            <p className="mt-0.5 text-xl font-bold text-blue-600">{activeCount}</p>
+            <p className="mt-0.5 text-xl font-bold text-[var(--status-info)]">{activeCount}</p>
           </CardContent>
         </Card>
       </div>
@@ -166,20 +173,16 @@ export function DeliverablesView({
         ) : null}
       </div>
 
-      {feedback ? (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-          {feedback}
-        </div>
-      ) : null}
-
       <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
         {deliverables.length === 0 ? (
-          <div className="py-12 text-center text-sm text-[var(--muted-foreground)]">
-            暂无交付物清单，点击右上角「新增交付物」建立验收基线。
-          </div>
+          <EmptyState
+            compact
+            title="暂无交付物清单"
+            description="点击右上角「新增交付物」建立验收基线。"
+          />
         ) : (
           <table className="w-full min-w-[880px] text-left text-sm">
-            <thead className="border-b border-[var(--border)] bg-slate-50/70 text-xs text-[var(--muted-foreground)]">
+            <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-xs text-[var(--muted-foreground)]">
               <tr>
                 <th className="px-4 py-3 font-medium">交付物名称</th>
                 <th className="w-24 px-3 py-3 font-medium">分类 / 版本</th>
@@ -192,7 +195,7 @@ export function DeliverablesView({
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
               {deliverables.map((item) => (
-                <tr key={item.id} className="hover:bg-slate-50/70">
+                <tr key={item.id} className="hover:bg-[var(--muted)]">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1.5 font-medium text-[var(--foreground)]">
                       <span>{item.name}</span>
@@ -259,7 +262,7 @@ export function DeliverablesView({
                             type="button"
                             onClick={() => handleStatus(item.id, "APPROVED")}
                             title="批准交付物"
-                            className="rounded-md p-1 text-emerald-600 hover:bg-emerald-50"
+                            className="rounded-md p-1 text-[var(--status-success)] hover:bg-[var(--status-success-bg)]"
                           >
                             <CheckCircle2 className="h-4 w-4" />
                           </button>
@@ -267,7 +270,7 @@ export function DeliverablesView({
                             type="button"
                             onClick={() => handleStatus(item.id, "REJECTED")}
                             title="驳回"
-                            className="rounded-md p-1 text-rose-600 hover:bg-rose-50"
+                            className="rounded-md p-1 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                           >
                             <XCircle className="h-4 w-4" />
                           </button>
@@ -278,7 +281,7 @@ export function DeliverablesView({
                           type="button"
                           onClick={() => handleDelete(item)}
                           title="删除"
-                          className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          className="rounded-md p-1 text-[var(--subtle-foreground)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>

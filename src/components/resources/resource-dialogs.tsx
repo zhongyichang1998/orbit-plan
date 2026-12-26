@@ -431,7 +431,7 @@ export function ResourceDialogs({
                     <option value="PROPOSED">申请中</option>
                   </Select>
                 ) : (
-                  <Input value="申请中 (待确认)" disabled className="text-xs text-amber-700" />
+                  <Input value="申请中 (待确认)" disabled className="text-xs text-[var(--status-warning)]" />
                 )}
               </div>
             </div>
@@ -503,9 +503,9 @@ export function ResourceDialogs({
             </div>
           </div>
           {liveAllocConflict?.hasConflict ? (
-            <div className="space-y-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
+            <div className="space-y-1.5 rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2.5 text-xs text-[var(--status-danger)]">
               <div className="flex items-center gap-1.5 font-semibold">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--status-danger)]" />
                 <span>检测到 {liveAllocConflict.weeks.length} 周负载超过 100%</span>
               </div>
               <div className="space-y-1 text-[11px] tabular-nums">
@@ -634,7 +634,7 @@ export function ResourceDialogs({
               type="checkbox"
               checked={profActive}
               onChange={(e) => setProfActive(e.target.checked)}
-              className="rounded border-slate-300"
+              className="rounded border-[var(--border)]"
             />
             当前可参与项目排期分配
           </label>

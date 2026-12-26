@@ -10,7 +10,7 @@ import type {
   WebhookEndpointDTO,
   WebhookEventDef,
 } from "@/types/domain";
-import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import { AnimatedTabs } from "@/components/ui/animated-tabs";
 import {
   GovernanceAuditTab,
@@ -81,6 +81,12 @@ export function GovernanceClient({
 
   const [activeTab, setActiveTab] = React.useState<GovernanceTab>(defaultTab);
   const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
+  React.useEffect(() => {
+    if (!feedback) return;
+    if (feedback.type === "ok") toast.success(feedback.text);
+    else toast.error(feedback.text);
+    setFeedback(null);
+  }, [feedback]);
   const [auditTotalCount, setAuditTotalCount] = React.useState(initialAuditSummary.totalCount);
   const [endpointsCount, setEndpointsCount] = React.useState(initialEndpoints.length);
   const [unreadCount, setUnreadCount] = React.useState(initialUnreadCount);
@@ -102,31 +108,11 @@ export function GovernanceClient({
             href="/api/v1/exports?dataset=ppm-pack&format=xls"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--muted)]"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+            <FileSpreadsheet className="h-3.5 w-3.5 text-[var(--status-success)]" />
             导出综合报表 (.xls)
           </a>
         </div>
       </div>
-
-      {feedback ? (
-        <div
-          className={cn(
-            "flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs",
-            feedback.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-              : "border-rose-200 bg-rose-50 text-rose-700"
-          )}
-        >
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-current opacity-70 hover:opacity-100"
-          >
-            关闭
-          </button>
-        </div>
-      ) : null}
 
       <AnimatedTabs<GovernanceTab>
         variant="underline"

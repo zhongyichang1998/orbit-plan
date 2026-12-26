@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { EmptyState } from "@/components/ui/empty-state";
 
 interface ResourceCalendarTabProps {
   holidays: WorkspaceHolidayDTO[];
@@ -141,7 +142,7 @@ export function ResourceCalendarTab({
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
-            <CalendarDays className="h-4 w-4 text-amber-600" />
+            <CalendarDays className="h-4 w-4 text-[var(--status-warning)]" />
             企业节假日与调休（WorkspaceHoliday）
           </CardTitle>
           <CardDescription>
@@ -152,7 +153,7 @@ export function ResourceCalendarTab({
           {canManage ? (
             <form
               onSubmit={handleAddHoliday}
-              className="space-y-2.5 rounded-xl border border-[var(--border)] bg-slate-50/70 p-3.5"
+              className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--muted)] p-3.5"
             >
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div className="space-y-1">
@@ -180,7 +181,7 @@ export function ResourceCalendarTab({
                     type="checkbox"
                     checked={hIsWorkday}
                     onChange={(e) => setHIsWorkday(e.target.checked)}
-                    className="rounded border-slate-300"
+                    className="rounded border-[var(--border)]"
                   />
                   调休补班（周末计为工作日 +8h）
                 </label>
@@ -219,8 +220,8 @@ export function ResourceCalendarTab({
                           className={cn(
                             "rounded-full border px-1.5 py-0 text-[10px] font-medium",
                             holiday.isWorkday
-                              ? "border-sky-200 bg-sky-50 text-sky-700"
-                              : "border-amber-200 bg-amber-50 text-amber-800"
+                              ? "border-[var(--status-info-border)] bg-[var(--status-info-bg)] text-[var(--status-info)]"
+                              : "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
                           )}
                         >
                           {holiday.isWorkday ? "调休补班" : "法定休假"}
@@ -231,7 +232,7 @@ export function ResourceCalendarTab({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                        className="h-7 w-7 p-0 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                         aria-label="删除节假日"
                         onClick={() => void handleDeleteHoliday(holiday.id)}
                       >
@@ -260,7 +261,7 @@ export function ResourceCalendarTab({
           {canEditTask || canManage ? (
             <form
               onSubmit={handleAddTimeOff}
-              className="space-y-2.5 rounded-xl border border-[var(--border)] bg-slate-50/70 p-3.5"
+              className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--muted)] p-3.5"
             >
               {canManage ? (
                 <div className="space-y-1">
@@ -319,9 +320,7 @@ export function ResourceCalendarTab({
 
           <div className="space-y-2">
             {timeOffs.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[var(--muted-foreground)]">
-                暂无个人休假记录
-              </div>
+              <EmptyState compact title="暂无个人休假记录" description="登记请假后，产能热力图将自动扣减对应周可用工时。" />
             ) : (
               [...timeOffs]
                 .sort((a, b) => a.startDate.localeCompare(b.startDate))
@@ -349,7 +348,7 @@ export function ResourceCalendarTab({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                          className="h-7 w-7 p-0 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                           aria-label="删除休假记录"
                           onClick={() => void handleDeleteTimeOff(pto.id)}
                         >

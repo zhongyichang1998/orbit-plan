@@ -325,7 +325,7 @@ export function ProjectEditDrawer({
               type="checkbox"
               checked={autoScheduleDates}
               onChange={(e) => setAutoScheduleDates(e.target.checked)}
-              className="mt-0.5 rounded border-slate-300"
+              className="mt-0.5 rounded border-[var(--border-strong)]"
             />
             <span>
               <strong className="font-medium text-[var(--foreground)]">自动包络同步 WBS 起止日期</strong>
@@ -340,7 +340,7 @@ export function ProjectEditDrawer({
                 type="checkbox"
                 checked={autoLaborCosting}
                 onChange={(e) => setAutoLaborCosting(e.target.checked)}
-                className="mt-0.5 rounded border-slate-300"
+                className="mt-0.5 rounded border-[var(--border-strong)]"
               />
               <span>
                 <strong className="font-medium text-[var(--foreground)]">开启工时自动核算人力成本</strong>
@@ -353,12 +353,12 @@ export function ProjectEditDrawer({
         </div>
 
         {capWarnings.length > 0 ? (
-          <div className="space-y-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
+          <div className="space-y-2 rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2.5 text-xs text-[var(--status-danger)]">
             <div className="flex items-start gap-2 font-medium">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-danger)]" />
               <div className="space-y-1">
                 <p>改绑将超出目标项目组合/项目群预算帽，请填写特批理由后二次确认保存：</p>
-                <ul className="list-inside list-disc space-y-0.5 text-rose-700">
+                <ul className="list-inside list-disc space-y-0.5 text-[var(--status-danger)]">
                   {capWarnings.map((warning, idx) => (
                     <li key={idx}>{warning}</li>
                   ))}
@@ -370,13 +370,13 @@ export function ProjectEditDrawer({
               value={capOverrideReason}
               onChange={(e) => setCapOverrideReason(e.target.value)}
               placeholder="请输入超帽特批理由（将记录至审计日志）"
-              className="border-rose-300 bg-white text-xs"
+              className="border-[var(--status-danger-border)] bg-[var(--card-solid)] text-xs"
             />
           </div>
         ) : null}
 
         {error ? (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger)]">
             {error}
           </div>
         ) : null}
@@ -421,7 +421,7 @@ export function ProjectEditDrawer({
                     type="button"
                     disabled={memberBusy}
                     onClick={() => handleRemoveMember(pm.userId)}
-                    className="rounded p-1 text-rose-500 hover:bg-rose-50"
+                    className="rounded p-1 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                     aria-label="移出项目"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -462,12 +462,12 @@ export function ProjectEditDrawer({
       ) : null}
 
       {!isPersonal && canManagePortfolio && project.status !== "CANCELLED" ? (
-        <div className="mt-6 space-y-2.5 rounded-xl border border-rose-200 bg-rose-50/40 p-4">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-800">
-            <AlertTriangle className="h-4 w-4 text-rose-600" />
+        <div className="mt-6 space-y-2.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-4">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--status-danger)]">
+            <AlertTriangle className="h-4 w-4 text-[var(--status-danger)]" />
             止损终止项目（Kill Criteria）
           </div>
-          <p className="text-xs text-rose-700/90">
+          <p className="text-xs text-[var(--status-danger)]">
             终止后将保留已发生的沉没成本（AC），自动释放剩余未执行预算，并删除/截断未来资源分配记录。
           </p>
           {!showCancelConfirm ? (
@@ -475,7 +475,7 @@ export function ProjectEditDrawer({
               type="button"
               size="sm"
               variant="outline"
-              className="border-rose-300 text-rose-700 hover:bg-rose-100"
+              className="border-[var(--status-danger-border)] text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
               onClick={() => setShowCancelConfirm(true)}
             >
               发起止损终止
@@ -491,7 +491,7 @@ export function ProjectEditDrawer({
                 <Button
                   type="button"
                   size="sm"
-                  className="bg-rose-600 text-white hover:bg-rose-700"
+                  className="bg-[var(--status-danger)] text-[var(--primary-foreground)] hover:bg-[var(--status-danger)]"
                   disabled={saving}
                   onClick={handleCancelProject}
                 >

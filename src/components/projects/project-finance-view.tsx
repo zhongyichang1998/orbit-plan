@@ -27,7 +27,10 @@ import {
   type ProjectStatus,
   type RaidItemDTO,
 } from "@/types/domain";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { CostEditDialog } from "@/components/projects/cost-edit-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -59,9 +62,9 @@ function fmtWan(amount: number): string {
 }
 
 function ratioTone(val: number): string {
-  if (val < 0.85) return "text-rose-600";
-  if (val < 0.95) return "text-amber-600";
-  return "text-emerald-600";
+  if (val < 0.85) return "text-[var(--status-danger)]";
+  if (val < 0.95) return "text-[var(--status-warning)]";
+  return "text-[var(--status-success)]";
 }
 
 function EvmSCurveChart({
@@ -111,8 +114,8 @@ function EvmSCurveChart({
         const y = yPos(val);
         return (
           <g key={f}>
-            <line x1={pad.left} y1={y} x2={pad.left + plotW} y2={y} stroke="#f1f5f9" strokeWidth={1} />
-            <text x={pad.left - 8} y={y + 3} textAnchor="end" fontSize={10} fill="#64748b">
+            <line x1={pad.left} y1={y} x2={pad.left + plotW} y2={y} stroke="var(--border)" strokeWidth={1} />
+            <text x={pad.left - 8} y={y + 3} textAnchor="end" fontSize={10} fill="var(--muted-foreground)">
               {fmtWan(val)}
             </text>
           </g>
@@ -127,7 +130,7 @@ function EvmSCurveChart({
             y1={yPos(liveEvm.bac)}
             x2={pad.left + plotW}
             y2={yPos(liveEvm.bac)}
-            stroke="#94a3b8"
+            stroke="var(--border-strong)"
             strokeDasharray="6 4"
             strokeWidth={1}
           />
@@ -135,7 +138,7 @@ function EvmSCurveChart({
             x={pad.left + 4}
             y={yPos(liveEvm.bac) - 5}
             fontSize={10}
-            fill="#64748b"
+            fill="var(--muted-foreground)"
           >
             BAC 总预算 {fmtWan(liveEvm.bac)}
           </text>
@@ -150,7 +153,7 @@ function EvmSCurveChart({
           y={pad.top + plotH + 18}
           textAnchor="middle"
           fontSize={10}
-          fill={i === points.length - 1 ? "#334155" : "#64748b"}
+          fill={i === points.length - 1 ? "var(--foreground)" : "var(--muted-foreground)"}
           fontWeight={i === points.length - 1 ? 600 : 400}
         >
           {p.label}
@@ -160,8 +163,8 @@ function EvmSCurveChart({
       {/* Lines */}
       {points.length > 1 ? (
         <>
-          <polyline fill="none" stroke="#64748b" strokeWidth={2} strokeDasharray="5 3" points={buildPolyline((p) => p.pv)} />
-          <polyline fill="none" stroke="#059669" strokeWidth={2.5} points={buildPolyline((p) => p.ev)} />
+          <polyline fill="none" stroke="var(--muted-foreground)" strokeWidth={2} strokeDasharray="5 3" points={buildPolyline((p) => p.pv)} />
+          <polyline fill="none" stroke="var(--status-success)" strokeWidth={2.5} points={buildPolyline((p) => p.ev)} />
           <polyline fill="none" stroke="var(--primary)" strokeWidth={2.5} points={buildPolyline((p) => p.ac)} />
         </>
       ) : null}
@@ -169,10 +172,10 @@ function EvmSCurveChart({
       {/* Dots */}
       {points.map((p, i) => (
         <g key={`dots-${i}`}>
-          <circle cx={xPos(i)} cy={yPos(p.pv)} r={3.5} fill="#64748b">
+          <circle cx={xPos(i)} cy={yPos(p.pv)} r={3.5} fill="var(--muted-foreground)">
             <title>{`${p.label} PV: ${fmtMoney(p.pv)}`}</title>
           </circle>
-          <circle cx={xPos(i)} cy={yPos(p.ev)} r={4} fill="#059669">
+          <circle cx={xPos(i)} cy={yPos(p.ev)} r={4} fill="var(--status-success)">
             <title>{`${p.label} EV: ${fmtMoney(p.ev)}`}</title>
           </circle>
           <circle cx={xPos(i)} cy={yPos(p.ac)} r={4} fill="var(--primary)">
@@ -183,10 +186,10 @@ function EvmSCurveChart({
 
       {/* Legend */}
       <g transform={`translate(${pad.left + plotW - 210}, 12)`}>
-        <line x1={0} y1={0} x2={16} y2={0} stroke="#64748b" strokeWidth={2} strokeDasharray="4 2" />
-        <text x={20} y={3} fontSize={10} fill="#475569">PV 计划值</text>
-        <line x1={74} y1={0} x2={90} y2={0} stroke="#059669" strokeWidth={2.5} />
-        <text x={94} y={3} fontSize={10} fill="#047857">EV 挣值</text>
+        <line x1={0} y1={0} x2={16} y2={0} stroke="var(--muted-foreground)" strokeWidth={2} strokeDasharray="4 2" />
+        <text x={20} y={3} fontSize={10} fill="var(--muted-foreground)">PV 计划值</text>
+        <line x1={74} y1={0} x2={90} y2={0} stroke="var(--status-success)" strokeWidth={2.5} />
+        <text x={94} y={3} fontSize={10} fill="var(--status-success)">EV 挣值</text>
         <line x1={142} y1={0} x2={158} y2={0} stroke="var(--primary)" strokeWidth={2.5} />
         <text x={162} y={3} fontSize={10} fill="var(--primary)">AC 实际</text>
       </g>
@@ -220,6 +223,13 @@ export function ProjectFinanceView({
   const [snapshots, setSnapshots] = React.useState<EvmSnapshotDTO[]>(initialSnapshots);
   const [evm, setEvm] = React.useState<EvmMetricsDTO>(initialEvm);
   const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  React.useEffect(() => {
+    if (!feedback) return;
+    if (feedback.type === "ok") toast.success(feedback.text);
+    else toast.error(feedback.text);
+    setFeedback(null);
+  }, [feedback]);
 
   React.useEffect(() => {
     setBudgetLines(initialBudgetLines);
@@ -262,6 +272,7 @@ export function ProjectFinanceView({
   const [cVendor, setCVendor] = React.useState("");
   const [cNotes, setCNotes] = React.useState("");
   const [savingCost, setSavingCost] = React.useState(false);
+  const [editingCost, setEditingCost] = React.useState<CostEntryDTO | null>(null);
 
   // Snapshot dialog
   const [snapModalOpen, setSnapModalOpen] = React.useState(false);
@@ -448,27 +459,11 @@ export function ProjectFinanceView({
 
   return (
     <div className="space-y-5">
-      {feedback ? (
-        <div
-          className={cn(
-            "flex items-center justify-between rounded-lg border px-4 py-2 text-xs",
-            feedback.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-700"
-          )}
-        >
-          <span>{feedback.text}</span>
-          <button type="button" className="ml-4 underline" onClick={() => setFeedback(null)}>
-            关闭
-          </button>
-        </div>
-      ) : null}
-
       {capWarnings.length > 0 ? (
-        <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+        <div className="space-y-1 rounded-lg border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-2.5 text-xs text-[var(--status-warning)]">
           {capWarnings.map((w, idx) => (
             <div key={idx} className="flex items-center gap-1.5">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--status-warning)]" />
               <span>{w}</span>
             </div>
           ))}
@@ -490,13 +485,13 @@ export function ProjectFinanceView({
           <CardContent className="p-4">
             <div className="text-[11px] text-[var(--muted-foreground)]">PV / EV</div>
             <div className="mt-1 text-lg font-bold tabular-nums">
-              {fmtWan(evm.pv)} <span className="text-xs font-normal text-slate-400">/</span>{" "}
-              <span className="text-emerald-700">{fmtWan(evm.ev)}</span>
+              {fmtWan(evm.pv)} <span className="text-xs font-normal text-[var(--muted-foreground)]">/</span>{" "}
+              <span className="text-[var(--status-success)]">{fmtWan(evm.ev)}</span>
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] tabular-nums text-[var(--muted-foreground)]">
               <span>SV {evm.sv >= 0 ? "+" : ""}{fmtWan(evm.sv)}</span>
               {evm.pvBasis ? (
-                <span className={cn("rounded px-1 py-0.2", evm.pvFrozen ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600")}>
+                <span className={cn("rounded px-1 py-0.2", evm.pvFrozen ? "bg-[var(--status-warning-bg)] text-[var(--status-warning)]" : "bg-[var(--muted)] text-[var(--muted-foreground)]")}>
                   PV口径:{PV_BASIS_LABELS[evm.pvBasis] ?? evm.pvBasis}
                 </span>
               ) : null}
@@ -524,7 +519,7 @@ export function ProjectFinanceView({
             </div>
             <div className="mt-1 text-lg font-bold tabular-nums">
               <span className={ratioTone(evm.cpi)}>{evm.cpi.toFixed(2)}</span>
-              <span className="mx-1.5 text-xs font-normal text-slate-400">/</span>
+              <span className="mx-1.5 text-xs font-normal text-[var(--muted-foreground)]">/</span>
               <span className={ratioTone(evm.spi)}>{evm.spi.toFixed(2)}</span>
             </div>
             <div className="mt-0.5 text-[10px] tabular-nums text-[var(--muted-foreground)]">
@@ -536,7 +531,7 @@ export function ProjectFinanceView({
           <CardContent className="p-4">
             <div className="text-[11px] text-[var(--muted-foreground)]">EAC 完工估算 / VAC</div>
             <div className="mt-1 text-lg font-bold tabular-nums">{fmtWan(evm.eac)}</div>
-            <div className={cn("mt-0.5 text-[10px] font-medium tabular-nums", evm.vac >= 0 ? "text-emerald-700" : "text-rose-600")}>
+            <div className={cn("mt-0.5 text-[10px] font-medium tabular-nums", evm.vac >= 0 ? "text-[var(--status-success)]" : "text-[var(--status-danger)]")}>
               VAC {evm.vac >= 0 ? "+" : ""}{fmtWan(evm.vac)}
             </div>
           </CardContent>
@@ -548,7 +543,7 @@ export function ProjectFinanceView({
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
-              <TrendingUp className="h-4 w-4 text-emerald-600" />
+              <TrendingUp className="h-4 w-4 text-[var(--status-success)]" />
               EVM 挣值 S 曲线 (PV / EV / AC)
             </CardTitle>
             <CardDescription>汇总历史固化快照与当前实时核算值，支持随时留存周度成本基线</CardDescription>
@@ -588,11 +583,11 @@ export function ProjectFinanceView({
                 <span
                   key={s.id}
                   title={`BAC ${fmtMoney(s.bac)} · PV ${fmtMoney(s.pv)} · EV ${fmtMoney(s.ev)} · AC ${fmtMoney(s.ac)}`}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-slate-50/80 px-2.5 py-0.5 text-[10px] tabular-nums text-slate-700"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--muted)] px-2.5 py-0.5 text-[10px] tabular-nums text-[var(--foreground)]"
                 >
                   <span className="font-medium">{s.label}</span>
                   {s.isAuto ? (
-                    <span className="rounded bg-emerald-100 px-1 py-0.2 text-[9px] font-medium text-emerald-800">
+                    <span className="rounded bg-[var(--status-success-bg)] px-1 py-0.2 text-[9px] font-medium text-[var(--status-success)]">
                       自动
                     </span>
                   ) : null}
@@ -615,7 +610,7 @@ export function ProjectFinanceView({
                 <Wallet className="h-4 w-4 text-[var(--primary)]" />
                 预算科目（CAPEX / OPEX）
                 {projectStatus !== "PLANNING" ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--status-warning)]">
                     <Lock className="h-2.5 w-2.5" />
                     {canManagePortfolio ? "执行期变更留痕" : "执行期已锁定"}
                   </span>
@@ -633,7 +628,7 @@ export function ProjectFinanceView({
           <CardContent className="p-0">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-y border-[var(--border)] bg-slate-50/80 text-[var(--muted-foreground)]">
+                <thead className="border-y border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)]">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">科目名称</th>
                     <th className="px-3 py-2.5 font-medium">类型</th>
@@ -645,18 +640,18 @@ export function ProjectFinanceView({
                 <tbody className="divide-y divide-[var(--border)]">
                   {budgetLines.length === 0 ? (
                     <tr>
-                      <td colSpan={canEditBudget ? 5 : 4} className="py-8 text-center text-[var(--muted-foreground)]">
-                        暂未配置预算科目
+                      <td colSpan={canEditBudget ? 5 : 4} className="p-4">
+                        <EmptyState compact title="暂未配置预算科目" description="新增预算科目后将自动汇总为项目 BAC" />
                       </td>
                     </tr>
                   ) : (
                     budgetLines.map((line) => (
-                      <tr key={line.id} className="hover:bg-slate-50/60">
+                      <tr key={line.id} className="hover:bg-[var(--muted)]">
                         <td className="px-4 py-2.5">
                           <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--foreground)]">
                             <span>{line.name}</span>
                             {line.changeRaidItem ? (
-                              <span className="rounded bg-violet-50 px-1.5 py-0.2 font-mono text-[10px] text-violet-700">
+                              <span className="rounded bg-[var(--status-violet-bg)] px-1.5 py-0.2 font-mono text-[10px] text-[var(--status-violet)]">
                                 {line.changeRaidItem.code}
                               </span>
                             ) : null}
@@ -664,7 +659,7 @@ export function ProjectFinanceView({
                           {line.notes ? <div className="text-[11px] text-[var(--muted-foreground)]">{line.notes}</div> : null}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5">
-                          <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", line.type === "CAPEX" ? "bg-[var(--secondary)] text-[var(--secondary-foreground)]" : "bg-slate-100 text-slate-700")}>
+                          <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", line.type === "CAPEX" ? "bg-[var(--secondary)] text-[var(--secondary-foreground)]" : "bg-[var(--muted)] text-[var(--foreground)]")}>
                             {line.type}
                           </span>
                         </td>
@@ -680,7 +675,7 @@ export function ProjectFinanceView({
                               type="button"
                               aria-label="编辑预算"
                               onClick={() => openBudgetModal(line)}
-                              className="mr-1 rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                              className="mr-1 rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
@@ -688,7 +683,7 @@ export function ProjectFinanceView({
                               type="button"
                               aria-label="删除预算"
                               onClick={() => handleDeleteBudget(line)}
-                              className="rounded p-1 text-rose-500 hover:bg-rose-50 hover:text-rose-700"
+                              className="rounded p-1 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -710,7 +705,7 @@ export function ProjectFinanceView({
           </CardHeader>
           <CardContent className="space-y-3.5">
             {evm.byCategory.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[var(--muted-foreground)]">暂无数据</div>
+              <EmptyState compact title="暂无分类数据" />
             ) : (
               evm.byCategory.map((cat) => (
                 <div key={cat.category} className="space-y-1">
@@ -718,7 +713,7 @@ export function ProjectFinanceView({
                     <span className="font-medium text-[var(--foreground)]">
                       {BUDGET_CATEGORY_LABELS[cat.category]}
                     </span>
-                    <span className={cn("tabular-nums", cat.burnPct > 100 ? "font-semibold text-rose-600" : "text-[var(--muted-foreground)]")}>
+                    <span className={cn("tabular-nums", cat.burnPct > 100 ? "font-semibold text-[var(--status-danger)]" : "text-[var(--muted-foreground)]")}>
                       {fmtWan(cat.actual)} / {fmtWan(cat.planned)} ({cat.burnPct}%)
                     </span>
                   </div>
@@ -747,7 +742,7 @@ export function ProjectFinanceView({
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-y border-[var(--border)] bg-slate-50/80 text-[var(--muted-foreground)]">
+              <thead className="border-y border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)]">
                 <tr>
                   <th className="px-4 py-2.5 font-medium">费用摘要 / 供应商</th>
                   <th className="px-3 py-2.5 font-medium">类型 / 类别</th>
@@ -758,10 +753,10 @@ export function ProjectFinanceView({
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
                 {/* Auto-linked approved labor cost row */}
-                <tr className="bg-emerald-50/35">
+                <tr className="bg-[var(--status-success-bg)]">
                   <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-1.5 font-medium text-emerald-900">
-                      <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                    <div className="flex items-center gap-1.5 font-medium text-[var(--status-success)]">
+                      <Clock className="h-3.5 w-3.5 text-[var(--status-success)]" />
                       <span>已批准工时自动归集人力成本</span>
                       <Link href="/timesheets" className="ml-1 text-[11px] font-normal text-[var(--primary)] hover:underline">
                         查看工时单 →
@@ -779,14 +774,21 @@ export function ProjectFinanceView({
                       : "OPEX · 人力成本"}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-[var(--muted-foreground)]">实时汇总</td>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-emerald-700">
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-[var(--status-success)]">
                     {fmtMoney(evm.approvedLaborCost)}
                   </td>
                   {canEdit ? <td className="px-4 py-2.5 text-right text-[11px] text-[var(--muted-foreground)]">系统自动</td> : null}
                 </tr>
 
+                {costEntries.length === 0 ? (
+                  <tr>
+                    <td colSpan={canEdit ? 5 : 4} className="px-4 py-6 text-center text-[11px] text-[var(--muted-foreground)]">
+                      暂无手工录入费用{canEdit ? "，点击右上角「录入费用」添加" : ""}
+                    </td>
+                  </tr>
+                ) : null}
                 {costEntries.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-slate-50/60">
+                  <tr key={entry.id} className="hover:bg-[var(--muted)]">
                     <td className="px-4 py-2.5">
                       <div className="font-medium text-[var(--foreground)]">{entry.title}</div>
                       <div className="text-[11px] text-[var(--muted-foreground)]">
@@ -807,9 +809,19 @@ export function ProjectFinanceView({
                       <td className="whitespace-nowrap px-4 py-2.5 text-right">
                         <button
                           type="button"
+                          aria-label="编辑费用"
+                          title="编辑费用"
+                          onClick={() => setEditingCost(entry)}
+                          className="mr-1 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
                           aria-label="删除费用"
+                          title="删除费用"
                           onClick={() => handleDeleteCost(entry)}
-                          className="rounded p-1 text-rose-500 hover:bg-rose-50 hover:text-rose-700"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--status-danger)] transition-colors hover:bg-[var(--status-danger-bg)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -822,6 +834,19 @@ export function ProjectFinanceView({
           </div>
         </CardContent>
       </Card>
+
+      <CostEditDialog
+        projectId={projectId}
+        entry={editingCost}
+        budgetLines={budgetLines}
+        autoLaborCosting={autoLaborCosting}
+        onClose={() => setEditingCost(null)}
+        onSaved={(cost, nextEvm) => {
+          setCostEntries((prev) => prev.map((c) => (c.id === cost.id ? { ...c, ...cost } : c)));
+          if (nextEvm) setEvm(nextEvm);
+          setEditingCost(null);
+        }}
+      />
 
       {/* Budget Modal */}
       <Dialog open={budgetModalOpen} onClose={() => setBudgetModalOpen(false)} title={editingBudget ? "编辑预算科目" : "新增预算科目"}>
@@ -870,12 +895,12 @@ export function ProjectFinanceView({
             <Textarea value={bNotes} onChange={(e) => setBNotes(e.target.value)} />
           </div>
           {bCapWarningsPending.length > 0 ? (
-            <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
+            <div className="space-y-2 rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-xs text-[var(--status-danger)]">
               <div className="flex items-center gap-1.5 font-semibold">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--status-danger)]" />
                 <span>触发预算帽超限预警，需填写特批理由后二次确认</span>
               </div>
-              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-rose-800">
+              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--status-danger)]">
                 {bCapWarningsPending.map((w, idx) => (
                   <li key={idx}>{w}</li>
                 ))}
@@ -950,7 +975,7 @@ export function ProjectFinanceView({
             </div>
           </div>
           {autoLaborCosting ? (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-[11px] text-emerald-800">
+            <div className="rounded-lg border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-3 py-2 text-[11px] text-[var(--status-success)]">
               当前项目已开启工时自动核算人力成本，已屏蔽手工「人力成本 (LABOR)」入账以防双计；外包费用请选择「外包/供应商」。
             </div>
           ) : null}
@@ -976,7 +1001,7 @@ export function ProjectFinanceView({
             <label className="text-xs font-medium">快照标签</label>
             <Input value={snapLabel} onChange={(e) => setSnapLabel(e.target.value)} required placeholder="例如：W52 周快照" />
           </div>
-          <div className="rounded-lg bg-slate-50 p-3 text-xs tabular-nums text-slate-700">
+          <div className="rounded-lg bg-[var(--muted)] p-3 text-xs tabular-nums text-[var(--foreground)]">
             将保存当前指标：BAC {fmtMoney(evm.bac)} · PV {fmtMoney(evm.pv)} · EV {fmtMoney(evm.ev)} · AC {fmtMoney(evm.ac)} · CPI {evm.cpi.toFixed(2)} · SPI {evm.spi.toFixed(2)}
           </div>
           <div className="space-y-1.5">

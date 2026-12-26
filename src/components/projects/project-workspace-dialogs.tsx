@@ -442,7 +442,7 @@ export function ProjectWorkspaceDialogs({
         description="项目从暂停（ON_HOLD）恢复为进行中（ACTIVE），可选择将所有未完成且非父级汇总的 WBS 节点整体后移"
       >
         <form onSubmit={handleConfirmResume} className="space-y-4">
-          <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+          <div className="rounded-lg border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-3.5 py-2.5 text-xs text-[var(--status-warning)]">
             {project.pausedAt
               ? `记录暂停日期：${project.pausedAt.slice(0, 10)}，系统已按自然日间隔预填建议顺延天数。`
               : "未记录暂停时间戳，可手动输入需要顺延的自然天数。"}
@@ -452,7 +452,7 @@ export function ProjectWorkspaceDialogs({
               type="checkbox"
               checked={resumeShiftEnabled}
               onChange={(e) => setResumeShiftEnabled(e.target.checked)}
-              className="rounded border-slate-300"
+              className="rounded border-[var(--border-strong)]"
             />
             一键批量顺延未完成任务排期（自动跳过已完成任务并重算父级包络）
           </label>
@@ -491,7 +491,7 @@ export function ProjectWorkspaceDialogs({
         description="将该 WBS 节点及其全部子孙节点、关联交付物迁出为新项目"
       >
         <form onSubmit={handleConfirmSplit} className="space-y-4">
-          <div className="rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-900">
+          <div className="rounded-lg border border-[var(--status-info-border)] bg-[var(--status-info-bg)] px-3.5 py-2.5 text-xs text-[var(--status-info)]">
             历史工时（TimesheetEntry）将保留在原项目中并解绑 taskId，确保原项目历史 AC 与财务核算不被篡改。
             跨边界的依赖关系将自动转为项目群内跨项目依赖（若同属一个项目群）。
           </div>
@@ -533,7 +533,7 @@ export function ProjectWorkspaceDialogs({
                 type="checkbox"
                 checked={splitKeepHierarchy}
                 onChange={(e) => setSplitKeepHierarchy(e.target.checked)}
-                className="rounded border-slate-300"
+                className="rounded border-[var(--border-strong)]"
               />
               保留原项目所属组合与项目群归属（推荐，可维持跨项目依赖可见性）
             </label>

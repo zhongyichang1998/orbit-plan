@@ -64,7 +64,7 @@ export function TimesheetDialogs({
             <Button
               type="submit"
               disabled={!rejectComment.trim() || reviewBusyId === rejectTarget?.id}
-              className="bg-rose-600 text-white hover:bg-rose-700"
+              className="bg-[var(--status-danger)] text-[var(--primary-foreground)] hover:opacity-90"
             >
               确认驳回
             </Button>
@@ -101,7 +101,7 @@ export function TimesheetDialogs({
             <Button
               type="submit"
               disabled={!reopenComment.trim() || reviewBusyId === reopenTarget?.id}
-              className="bg-amber-600 text-white hover:bg-amber-700"
+              className="bg-[var(--status-warning)] text-[var(--primary-foreground)] hover:opacity-90"
             >
               确认冲红重开
             </Button>

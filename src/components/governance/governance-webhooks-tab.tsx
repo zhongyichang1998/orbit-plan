@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { GovernanceWebhookDialogs } from "@/components/governance/governance-webhook-dialogs";
 
 interface GovernanceWebhooksTabProps {
@@ -172,7 +173,7 @@ export function GovernanceWebhooksTab({
                       {ep.events.map((ev) => (
                         <span
                           key={ev}
-                          className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700"
+                          className="rounded bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--foreground)]"
                         >
                           {ev}
                         </span>
@@ -225,7 +226,7 @@ export function GovernanceWebhooksTab({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="text-rose-600 hover:bg-rose-50"
+                      className="text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                       onClick={() => void handleDeleteWebhook(ep)}
                       aria-label="删除端点"
                     >
@@ -246,7 +247,7 @@ export function GovernanceWebhooksTab({
         </CardHeader>
         <CardContent className="overflow-x-auto p-0">
           <table className="w-full min-w-[700px] text-left text-xs">
-            <thead className="border-y border-[var(--border)] bg-slate-50/70 text-[var(--muted-foreground)]">
+            <thead className="border-y border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)]">
               <tr>
                 <th className="px-4 py-2.5 font-medium">时间 (UTC)</th>
                 <th className="px-3 py-2.5 font-medium">端点</th>
@@ -259,8 +260,12 @@ export function GovernanceWebhooksTab({
             <tbody className="divide-y divide-[var(--border)]">
               {deliveries.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-[var(--muted-foreground)]">
-                    暂无投递日志
+                  <td colSpan={6} className="p-4">
+                    <EmptyState
+                      compact
+                      title="暂无投递日志"
+                      description="触发事件或发送测试请求后将在此记录投递状态。"
+                    />
                   </td>
                 </tr>
               ) : (

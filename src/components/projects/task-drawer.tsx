@@ -275,7 +275,7 @@ export function TaskDrawer({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 bg-white px-2.5 text-xs"
+                    className="h-7 bg-[var(--card-solid)] px-2.5 text-xs"
                     disabled={quickBusy}
                     onClick={() => void handleQuickLog(h)}
                   >
@@ -291,7 +291,7 @@ export function TaskDrawer({
                   onChange={(e) => setQuickHours(e.target.value)}
                   placeholder="自定义"
                   disabled={quickBusy}
-                  className="h-7 w-20 bg-white text-center text-xs tabular-nums"
+                  className="h-7 w-20 bg-[var(--card-solid)] text-center text-xs tabular-nums"
                 />
                 <Button
                   type="button"
@@ -307,8 +307,8 @@ export function TaskDrawer({
                 <p
                   className={
                     quickFeedback.type === "ok"
-                      ? "text-[11px] text-emerald-700"
-                      : "text-[11px] text-rose-600"
+                      ? "text-[11px] text-[var(--status-success)]"
+                      : "text-[11px] text-[var(--status-danger)]"
                   }
                 >
                   {quickFeedback.text}
@@ -461,11 +461,11 @@ export function TaskDrawer({
               </div>
             </div>
 
-            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-slate-50/70 p-3">
+            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--muted)] p-3">
               <div className="flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
                   <span className="font-medium text-[var(--foreground)]">完成进度</span>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] border border-[var(--border)]">
+                  <span className="rounded-full bg-[var(--card-solid)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] border border-[var(--border)]">
                     {TASK_STATUS_LABELS[status]} · {progress}%
                   </span>
                 </div>
@@ -515,7 +515,7 @@ export function TaskDrawer({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="text-rose-600 hover:bg-rose-50"
+                    className="text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                     onClick={async () => {
                       await onDelete(task.id);
                       onClose();
@@ -568,7 +568,7 @@ export function TaskDrawer({
                   return (
                     <div
                       key={dep.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-slate-50/70 px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--muted)] px-3 py-2 text-xs"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--foreground)]">
@@ -576,14 +576,14 @@ export function TaskDrawer({
                             <>
                               <Link
                                 href={`/projects/${crossPred.projectId}`}
-                                className="rounded bg-sky-100 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-sky-800 hover:underline"
+                                className="rounded bg-[var(--status-info-bg)] px-1.5 py-0.2 font-mono text-[10px] font-semibold text-[var(--status-info)] hover:underline"
                               >
                                 {crossPred.project.code}
                               </Link>
                               <span className="truncate">
                                 {crossPred.wbsCode} · {crossPred.title}
                               </span>
-                              <span className="rounded border border-slate-200 bg-white px-1 py-0.2 text-[10px] text-slate-600">
+                              <span className="rounded border border-[var(--border-strong)] bg-[var(--card-solid)] px-1 py-0.2 text-[10px] text-[var(--muted-foreground)]">
                                 {TASK_STATUS_LABELS[crossPred.status]}
                               </span>
                             </>
@@ -602,7 +602,7 @@ export function TaskDrawer({
                         <button
                           type="button"
                           onClick={() => onDeleteDependency(dep.id)}
-                          className="shrink-0 rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          className="shrink-0 rounded p-1 text-[var(--subtle-foreground)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                           title="移除依赖"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -668,7 +668,7 @@ export function TaskDrawer({
                   />
                 </div>
                 {depError ? (
-                  <div className="rounded bg-rose-50 px-2 py-1 text-[11px] text-rose-700">
+                  <div className="rounded bg-[var(--status-danger-bg)] px-2 py-1 text-[11px] text-[var(--status-danger)]">
                     {depError}
                   </div>
                 ) : null}

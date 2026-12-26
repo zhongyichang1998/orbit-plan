@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { format, getISOWeek, startOfWeek, addDays } from "date-fns";
-import { AlertTriangle, FileText, Plus, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, FileText, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import type { BaselineComparisonResult } from "@/lib/baseline";
 import {
   EVM_HEALTH_LABELS,
@@ -22,10 +23,12 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ReportEditDialog } from "./report-edit-dialog";
 
 interface StatusReportsViewProps {
   project: ProjectDTO;
@@ -57,6 +60,7 @@ export function StatusReportsView({
 }: StatusReportsViewProps) {
   const [selectedId, setSelectedId] = React.useState<string | null>(reports[0]?.id ?? null);
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [editingReport, setEditingReport] = React.useState<StatusReportDTO | null>(null);
 
   const [periodLabel, setPeriodLabel] = React.useState(defaultPeriodLabel);
   const [overallRag, setOverallRag] = React.useState<RagStatus>(project.ragStatus);
@@ -194,7 +198,9 @@ export function StatusReportsView({
       });
       const data = await res.json();
       if (!res.ok) {
-        setFeedback(data.error ?? "发布周报失败");
+        const msg = data.error ?? "发布周报失败";
+        setFeedback(msg);
+        toast.error(msg);
         return;
       }
       const created = data.report as StatusReportDTO;
@@ -207,6 +213,7 @@ export function StatusReportsView({
       setNextWeekPlan("");
       setBlockers("");
       setRagOverrideReason("");
+      toast.success("周报已发布");
     } finally {
       setSaving(false);
     }
@@ -221,6 +228,10 @@ export function StatusReportsView({
       const next = reports.filter((r) => r.id !== report.id);
       onReportsChange(next);
       setSelectedId(next[0]?.id ?? null);
+      toast.success("周报已删除");
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error ?? "删除周报失败");
     }
   };
 
@@ -229,7 +240,7 @@ export function StatusReportsView({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
           <span>客观 EVM 快照：</span>
-          <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium", EVM_HEALTH_STYLES[evm.health])}>
+          <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums", EVM_HEALTH_STYLES[evm.health])}>
             CPI {evm.cpi.toFixed(2)} · SPI {evm.spi.toFixed(2)} · 燃烧率 {evm.budgetBurnPct}%（{EVM_HEALTH_LABELS[evm.health]}）
           </span>
         </div>
@@ -251,16 +262,12 @@ export function StatusReportsView({
         ) : null}
       </div>
 
-      {feedback && !createOpen ? (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-          {feedback}
-        </div>
-      ) : null}
-
       {reports.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] py-14 text-center text-sm text-[var(--muted-foreground)]">
-          暂无历史周报，点击右上角「发布周报」生成第一份项目健康度报告。
-        </div>
+        <EmptyState
+          compact
+          title="暂无历史周报"
+          description="点击右上角「发布周报」生成第一份项目健康度报告。"
+        />
       ) : (
         <div className="grid gap-4 lg:grid-cols-12">
           {/* History List */}
@@ -276,7 +283,7 @@ export function StatusReportsView({
                     "w-full rounded-xl border p-3.5 text-left transition-all",
                     active
                       ? "border-[var(--primary)] bg-[var(--secondary)]/50 shadow-sm"
-                      : "border-[var(--border)] bg-[var(--card)] hover:border-slate-300"
+                      : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--border-strong)]"
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -329,21 +336,33 @@ export function StatusReportsView({
                     </CardDescription>
                   </div>
                   {canCreate ? (
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(activeReport)}
-                      className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      title="删除周报"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="编辑周报"
+                        title="编辑周报"
+                        onClick={() => setEditingReport(activeReport)}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="删除周报"
+                        title="删除周报"
+                        onClick={() => handleDelete(activeReport)}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   ) : null}
                 </div>
               </CardHeader>
               <CardContent className="space-y-5">
                 {activeReport.ragOverrideReason ? (
-                  <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <div className="flex items-start gap-2 rounded-lg border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-3.5 py-2.5 text-xs text-[var(--status-warning)]">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" />
                     <div>
                       <div className="font-semibold">PMO 防粉饰记录 · 偏差覆盖说明</div>
                       <div className="mt-0.5">{activeReport.ragOverrideReason}</div>
@@ -375,7 +394,7 @@ export function StatusReportsView({
                   ))}
                 </div>
 
-                <div className="space-y-1.5 rounded-lg bg-slate-50 p-3">
+                <div className="space-y-1.5 rounded-lg bg-[var(--muted)] p-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-[var(--muted-foreground)]">发布时项目进度快照</span>
                     <span className="font-semibold tabular-nums">
@@ -396,10 +415,10 @@ export function StatusReportsView({
 
                 {activeReport.accomplishments ? (
                   <div className="space-y-1">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--status-success)]">
                       本周完成重点
                     </h4>
-                    <p className="whitespace-pre-line rounded-lg border border-emerald-100 bg-emerald-50/40 p-3 text-sm leading-relaxed text-[var(--foreground)]">
+                    <p className="whitespace-pre-line rounded-lg border border-[var(--status-success-border)] bg-[var(--status-success-bg)] p-3 text-sm leading-relaxed text-[var(--foreground)]">
                       {activeReport.accomplishments}
                     </p>
                   </div>
@@ -418,10 +437,10 @@ export function StatusReportsView({
 
                 {activeReport.blockers ? (
                   <div className="space-y-1">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-rose-700">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--status-danger)]">
                       需协调与阻塞项（含基线延期）
                     </h4>
-                    <p className="whitespace-pre-line rounded-lg border border-rose-100 bg-rose-50/40 p-3 text-sm leading-relaxed text-[var(--foreground)]">
+                    <p className="whitespace-pre-line rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3 text-sm leading-relaxed text-[var(--foreground)]">
                       {activeReport.blockers}
                     </p>
                   </div>
@@ -442,7 +461,7 @@ export function StatusReportsView({
       >
         <form onSubmit={handleCreate} className="space-y-4">
           {feedback ? (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger)]">
               {feedback}
             </div>
           ) : null}
@@ -487,12 +506,12 @@ export function StatusReportsView({
           </div>
 
           {needsWatermelonReason ? (
-            <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-800">
+            <div className="space-y-2 rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--status-danger)]">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 防粉饰提醒：客观 EVM 为「{EVM_HEALTH_LABELS[evm.health]}」（CPI {evm.cpi.toFixed(2)} / SPI {evm.spi.toFixed(2)}）
               </div>
-              <p className="text-[11px] text-rose-700">
+              <p className="text-[11px] text-[var(--status-danger)]">
                 你手动将整体健康度设为绿色（GREEN），请必须说明与客观绩效指数偏离的原因，该说明将随周报留痕并通知 PMO。
               </p>
               <Textarea
@@ -500,7 +519,7 @@ export function StatusReportsView({
                 onChange={(e) => setRagOverrideReason(e.target.value)}
                 placeholder="例如：大额采购一次性入账导致当前 CPI 失真，客户已确认变更补偿将于下周落账。"
                 required
-                className="bg-white"
+                className="bg-[var(--card-solid)]"
               />
             </div>
           ) : null}
@@ -564,6 +583,20 @@ export function StatusReportsView({
           </div>
         </form>
       </Dialog>
+
+      <ReportEditDialog
+        projectId={project.id}
+        report={editingReport}
+        evm={evm}
+        onClose={() => setEditingReport(null)}
+        onSaved={(updated, projectRagStatus, synced) => {
+          onReportsChange(
+            reports.map((r) => (r.id === updated.id ? updated : r)),
+            synced ? projectRagStatus : undefined
+          );
+          setEditingReport(null);
+        }}
+      />
     </div>
   );
 }

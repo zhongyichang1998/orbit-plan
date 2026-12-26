@@ -12,7 +12,11 @@ import { PortfoliosClient } from "@/components/ppm/portfolios-client";
 
 export const dynamic = "force-dynamic";
 
-export default async function PortfoliosPage() {
+export default async function PortfoliosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string; demandId?: string }>;
+}) {
   const auth = await getAuthContext();
   if (!auth) redirect("/login");
 
@@ -20,6 +24,9 @@ export default async function PortfoliosPage() {
     redirect("/my-day");
   }
 
+  const { tab, demandId } = await searchParams;
+  const initialTab =
+    demandId || tab === "demands" ? "demands" : tab === "manage" ? "manage" : "cockpit";
   const workspaceId = auth.activeWorkspace.id;
 
   const [overview, membersRaw, jobRolesRaw, profilesRaw, allocationsRaw, holidaysRaw, timeOffsRaw] = await Promise.all([
@@ -99,6 +106,7 @@ export default async function PortfoliosPage() {
       currentUserId={auth.user.id}
       canCreateDemand={auth.permissions.canEditTask}
       canManagePortfolio={auth.permissions.canManagePortfolio}
+      initialTab={initialTab}
     />
   );
 }

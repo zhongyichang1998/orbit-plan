@@ -14,10 +14,10 @@ export interface ResourceProjectOption {
 const MS_PER_DAY = 86400000;
 
 export const UTIL_CELL_STYLES: Record<UtilizationLevel, string> = {
-  EMPTY: "bg-slate-50/70 text-slate-400 border-slate-200/60 hover:bg-slate-100/80",
-  UNDER: "bg-sky-50/80 text-sky-800 border-sky-200/80 hover:bg-sky-100/70",
-  OPTIMAL: "bg-emerald-50/90 text-emerald-800 border-emerald-200/80 hover:bg-emerald-100/80",
-  OVERLOADED: "bg-rose-50 text-rose-800 border-rose-300 font-semibold hover:bg-rose-100/80",
+  EMPTY: "bg-[var(--muted)] text-[var(--subtle-foreground)] border-[var(--border)] hover:bg-[var(--muted-hover)]",
+  UNDER: "bg-[color-mix(in_srgb,var(--status-info)_10%,transparent)] text-[var(--status-info)] border-[var(--status-info-border)] hover:bg-[color-mix(in_srgb,var(--status-info)_18%,transparent)]",
+  OPTIMAL: "bg-[color-mix(in_srgb,var(--status-success)_14%,transparent)] text-[var(--status-success)] border-[var(--status-success-border)] hover:bg-[color-mix(in_srgb,var(--status-success)_22%,transparent)]",
+  OVERLOADED: "bg-[color-mix(in_srgb,var(--status-danger)_22%,transparent)] text-[var(--status-danger)] border-[var(--status-danger-border)] font-semibold hover:bg-[color-mix(in_srgb,var(--status-danger)_30%,transparent)]",
 };
 
 export function addDaysKey(dateKey: string, days: number): string {

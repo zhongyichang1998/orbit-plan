@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export interface ReadinessChecks {
   dbConnected: boolean;
@@ -164,9 +165,11 @@ export function GovernanceNotificationsTab({
         </CardHeader>
         <CardContent className="space-y-2.5">
           {visibleNotifications.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[var(--muted-foreground)]">
-              暂无符合条件的站内通知
-            </div>
+            <EmptyState
+              compact
+              title="暂无符合条件的站内通知"
+              description="跨用户指派、提审或高优风险发生时将自动推送至此处。"
+            />
           ) : (
             visibleNotifications.map((n) => (
               <div
@@ -174,7 +177,7 @@ export function GovernanceNotificationsTab({
                 className={cn(
                   "flex flex-col gap-2 rounded-xl border p-3.5 sm:flex-row sm:items-start sm:justify-between",
                   n.readAt
-                    ? "border-[var(--border)] bg-white"
+                    ? "border-[var(--border)] bg-[var(--card-solid)]"
                     : "border-[var(--primary)]/25 bg-[var(--secondary)]/40"
                 )}
               >
@@ -218,7 +221,7 @@ export function GovernanceNotificationsTab({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="text-rose-600 hover:bg-rose-50"
+                    className="text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                     onClick={() => void handleDeleteNotif(n.id)}
                     aria-label="删除"
                   >
@@ -243,9 +246,9 @@ export function GovernanceNotificationsTab({
               className="flex items-start gap-2.5 rounded-lg border border-[var(--border)] p-3"
             >
               {item.ok ? (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-success)]" />
               ) : (
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warning)]" />
               )}
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--foreground)]">{item.label}</div>
@@ -253,7 +256,7 @@ export function GovernanceNotificationsTab({
               </div>
             </div>
           ))}
-          <div className="rounded-lg bg-slate-50 p-3 text-[11px] text-[var(--muted-foreground)]">
+          <div className="rounded-lg bg-[var(--muted)] p-3 text-[11px] text-[var(--muted-foreground)]">
             默认语言：<code className="font-mono">{readiness.defaultLocale}</code>
             <br />
             部署指引详见仓库 <code className="font-mono">docs/deployment.md</code>（Vercel + Neon 或 Docker Compose 全栈模式）。

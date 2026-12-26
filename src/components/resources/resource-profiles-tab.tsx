@@ -22,7 +22,7 @@ export function ResourceProfilesTab({
     <Card className="overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[820px] text-left text-sm">
-          <thead className="border-b border-[var(--border)] bg-slate-50/80 text-xs text-[var(--muted-foreground)]">
+          <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-xs text-[var(--muted-foreground)]">
             <tr>
               <th className="px-5 py-3 font-medium">成员</th>
               <th className="px-4 py-3 font-medium">所属部门</th>
@@ -35,10 +35,10 @@ export function ResourceProfilesTab({
           </thead>
           <tbody className="divide-y divide-[var(--border)]">
             {profiles.map((p) => (
-              <tr key={p.userId} className="hover:bg-slate-50/70">
+              <tr key={p.userId} className="hover:bg-[var(--muted)]">
                 <td className="px-5 py-3.5">
                   <div className="flex items-center gap-2.5">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-white shadow-sm">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-[var(--primary-foreground)] shadow-sm">
                       {getInitials(p.user.name)}
                     </div>
                     <div>
@@ -83,7 +83,7 @@ export function ResourceProfilesTab({
                       p.skills.map((s) => (
                         <span
                           key={s}
-                          className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700"
+                          className="rounded bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--foreground)]"
                         >
                           {s}
                         </span>
