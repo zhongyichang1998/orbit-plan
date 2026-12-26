@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { ensureWeeklyEvmSnapshot, loadProjectFinanceBundle } from "@/lib/project-finance";
+import { canManageProject } from "@/lib/project-access";
 import { serializeEvmSnapshot } from "@/lib/serializers";
 import { formatUtcDateKey, normalizeWeekStart } from "@/lib/timesheet";
 
@@ -26,11 +27,12 @@ export async function POST(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "仅项目经理及以上角色可固化 EVM 快照" }, { status: 403 });
+  const { projectId } = await context.params;
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId } = await context.params;
   const bundle = await loadProjectFinanceBundle(auth.activeWorkspace.id, projectId);
   if (!bundle) {
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });

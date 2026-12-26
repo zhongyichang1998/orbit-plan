@@ -65,6 +65,10 @@ export function ProjectEditDrawer({
   const [cancelReason, setCancelReason] = React.useState("");
   const [showCancelConfirm, setShowCancelConfirm] = React.useState(false);
 
+  // Budget-cap override state for portfolio/program rebinding
+  const [capWarnings, setCapWarnings] = React.useState<string[]>([]);
+  const [capOverrideReason, setCapOverrideReason] = React.useState("");
+
   React.useEffect(() => {
     if (!project) return;
     setName(project.name);
@@ -81,6 +85,8 @@ export function ProjectEditDrawer({
     setCancelReason("");
     setShowCancelConfirm(false);
     setAddMemberUserId("");
+    setCapWarnings([]);
+    setCapOverrideReason("");
   }, [project, open]);
 
   if (!project) return null;
@@ -108,13 +114,20 @@ export function ProjectEditDrawer({
           endDate: endDate ? `${endDate}T00:00:00.000Z` : null,
           autoScheduleDates,
           autoLaborCosting,
+          budgetCapOverrideReason: capOverrideReason.trim() || null,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 409 && data.code === "BUDGET_CAP_EXCEEDED") {
+          setCapWarnings(Array.isArray(data.budgetCapWarnings) ? data.budgetCapWarnings : []);
+          return;
+        }
         setError(data.error ?? "保存项目属性失败");
         return;
       }
+      setCapWarnings([]);
+      setCapOverrideReason("");
       onUpdated(data.project as ProjectDTO);
       onClose();
     } catch {
@@ -339,6 +352,29 @@ export function ProjectEditDrawer({
           ) : null}
         </div>
 
+        {capWarnings.length > 0 ? (
+          <div className="space-y-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
+            <div className="flex items-start gap-2 font-medium">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <div className="space-y-1">
+                <p>改绑将超出目标项目组合/项目群预算帽，请填写特批理由后二次确认保存：</p>
+                <ul className="list-inside list-disc space-y-0.5 text-rose-700">
+                  {capWarnings.map((warning, idx) => (
+                    <li key={idx}>{warning}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <Textarea
+              rows={2}
+              value={capOverrideReason}
+              onChange={(e) => setCapOverrideReason(e.target.value)}
+              placeholder="请输入超帽特批理由（将记录至审计日志）"
+              className="border-rose-300 bg-white text-xs"
+            />
+          </div>
+        ) : null}
+
         {error ? (
           <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
             {error}
@@ -349,8 +385,15 @@ export function ProjectEditDrawer({
           <Button type="button" variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? "保存中…" : "保存属性"}
+          <Button
+            type="submit"
+            disabled={saving || (capWarnings.length > 0 && !capOverrideReason.trim())}
+          >
+            {saving
+              ? "保存中…"
+              : capWarnings.length > 0
+                ? "确认超帽特批保存"
+                : "保存属性"}
           </Button>
         </div>
       </form>

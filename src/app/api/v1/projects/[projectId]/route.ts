@@ -10,11 +10,15 @@ import {
 import { compareWbsCodes } from "@/lib/wbs";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
 import {
+  computeBudgetCapWarnings,
   loadProjectFinanceBundle,
   validateProgramPortfolioHierarchy,
 } from "@/lib/project-finance";
 import { canManageProject, ensureProjectMember } from "@/lib/project-access";
-import { validateProjectStatusTransition } from "@/lib/project-governance";
+import {
+  evaluateBudgetCapGate,
+  validateProjectStatusTransition,
+} from "@/lib/project-governance";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import { addUtcDays, diffUtcDays, toUtcDay } from "@/lib/work-calendar";
 import type { ProjectStatus } from "@/types/domain";
@@ -39,6 +43,7 @@ const updateProjectSchema = z.object({
   cancelReason: z.string().trim().max(500).nullable().optional(),
   shiftIncompleteTasks: z.boolean().optional().default(false),
   resumeShiftDays: z.coerce.number().int().min(0).max(3650).optional(),
+  budgetCapOverrideReason: z.string().trim().max(1000).nullable().optional(),
 });
 
 export async function GET(
@@ -183,6 +188,51 @@ export async function PATCH(
       }
       resolvedPortfolioId = hierarchy.portfolioId;
       resolvedProgramId = hierarchy.programId;
+    }
+
+    const checkPortfolioId =
+      resolvedPortfolioId && resolvedPortfolioId !== existing.portfolioId
+        ? resolvedPortfolioId
+        : null;
+    const checkProgramId =
+      resolvedProgramId && resolvedProgramId !== existing.programId
+        ? resolvedProgramId
+        : null;
+    let rebindCapWarnings: string[] = [];
+    let rebindCapOverrideReason: string | null = null;
+    if (
+      nextStatus !== "ARCHIVED" &&
+      nextStatus !== "CANCELLED" &&
+      (checkPortfolioId || checkProgramId)
+    ) {
+      const bacAgg = await prisma.budgetLine.aggregate({
+        _sum: { plannedAmount: true },
+        where: { projectId },
+      });
+      const projectBac = bacAgg._sum.plannedAmount ?? 0;
+      if (projectBac > 0) {
+        rebindCapWarnings = await computeBudgetCapWarnings(auth.activeWorkspace.id, {
+          portfolioId: checkPortfolioId,
+          programId: checkProgramId,
+          additionalBac: projectBac,
+          excludeProjectId: projectId,
+        });
+        const capGate = evaluateBudgetCapGate(
+          rebindCapWarnings,
+          parsed.data.budgetCapOverrideReason
+        );
+        if (!capGate.ok) {
+          return NextResponse.json(
+            {
+              code: capGate.code,
+              error: capGate.error,
+              budgetCapWarnings: capGate.budgetCapWarnings,
+            },
+            { status: 409 }
+          );
+        }
+        rebindCapOverrideReason = capGate.overrideReason;
+      }
     }
 
     const startDate = parseOptionalDate(parsed.data.startDate);
@@ -336,11 +386,13 @@ export async function PATCH(
         entityType: "PROJECT",
         entityId: hydrated.id,
         entityLabel: hydrated.code,
-        summary: isCancelled
-          ? `止损终止项目「${hydrated.name}」，释放剩余预算 ¥${(releasedBudgetUpdate ?? 0).toLocaleString("zh-CN")} 并回收未来资源分配`
-          : isResuming && shiftedTaskCount > 0
-            ? `恢复项目「${hydrated.name}」，批量顺延 ${shiftedTaskCount} 项未完成任务排期 +${shiftDays} 天`
-            : `更新项目「${hydrated.name}」（状态：${hydrated.status}，健康度：${hydrated.ragStatus}）`,
+        summary: `${
+          isCancelled
+            ? `止损终止项目「${hydrated.name}」，释放剩余预算 ¥${(releasedBudgetUpdate ?? 0).toLocaleString("zh-CN")} 并回收未来资源分配`
+            : isResuming && shiftedTaskCount > 0
+              ? `恢复项目「${hydrated.name}」，批量顺延 ${shiftedTaskCount} 项未完成任务排期 +${shiftDays} 天`
+              : `更新项目「${hydrated.name}」（状态：${hydrated.status}，健康度：${hydrated.ragStatus}）`
+        }${rebindCapOverrideReason ? `（超帽特批：${rebindCapOverrideReason}）` : ""}`,
         metadata: {
           code: hydrated.code,
           status: hydrated.status,
@@ -354,6 +406,12 @@ export async function PATCH(
             : {}),
           ...(isResuming && shiftedTaskCount > 0
             ? { shiftDays, shiftedTaskCount }
+            : {}),
+          ...(rebindCapWarnings.length > 0
+            ? {
+                budgetCapWarnings: rebindCapWarnings,
+                budgetCapOverrideReason: rebindCapOverrideReason,
+              }
             : {}),
         },
         ...getRequestAuditMeta(req),
