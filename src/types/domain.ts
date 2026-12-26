@@ -398,12 +398,17 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
 };
 
 export const PROJECT_STATUS_STYLES: Record<ProjectStatus, string> = {
-  PLANNING: "bg-slate-100 text-slate-700 border-slate-200",
+  PLANNING:
+    "bg-[var(--status-neutral-bg)] text-[var(--status-neutral)] border-[var(--status-neutral-border)]",
   ACTIVE: "bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--primary)]/25",
-  ON_HOLD: "bg-amber-50 text-amber-700 border-amber-200",
-  COMPLETED: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  ARCHIVED: "bg-zinc-100 text-zinc-500 border-zinc-200",
-  CANCELLED: "bg-rose-50 text-rose-700 border-rose-200",
+  ON_HOLD:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  COMPLETED:
+    "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success-border)]",
+  ARCHIVED:
+    "bg-[var(--status-neutral-bg)] text-[var(--subtle-foreground)] border-[var(--status-neutral-border)]",
+  CANCELLED:
+    "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
 };
 
 export const RAG_LABELS: Record<RagStatus, string> = {
@@ -413,15 +418,17 @@ export const RAG_LABELS: Record<RagStatus, string> = {
 };
 
 export const RAG_DOT_STYLES: Record<RagStatus, string> = {
-  GREEN: "bg-emerald-500",
-  AMBER: "bg-amber-500",
-  RED: "bg-rose-500",
+  GREEN: "bg-[var(--status-success)]",
+  AMBER: "bg-[var(--status-warning)]",
+  RED: "bg-[var(--status-danger)]",
 };
 
 export const RAG_BADGE_STYLES: Record<RagStatus, string> = {
-  GREEN: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  AMBER: "bg-amber-50 text-amber-700 border-amber-200",
-  RED: "bg-rose-50 text-rose-700 border-rose-200",
+  GREEN:
+    "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success-border)]",
+  AMBER:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  RED: "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
 };
 
 export const PRIORITY_LABELS: Record<Priority, string> = {
@@ -432,10 +439,12 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
 };
 
 export const PRIORITY_STYLES: Record<Priority, string> = {
-  URGENT: "bg-rose-50 text-rose-700 border-rose-200",
-  HIGH: "bg-orange-50 text-orange-700 border-orange-200",
-  MEDIUM: "bg-blue-50 text-blue-700 border-blue-200",
-  LOW: "bg-slate-100 text-slate-600 border-slate-200",
+  URGENT:
+    "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
+  HIGH: "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  MEDIUM:
+    "bg-[var(--status-info-bg)] text-[var(--status-info)] border-[var(--status-info-border)]",
+  LOW: "bg-[var(--status-neutral-bg)] text-[var(--status-neutral)] border-[var(--status-neutral-border)]",
 };
 
 export const TASK_TYPE_LABELS: Record<TaskType, string> = {
@@ -452,10 +461,12 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
 };
 
 export const TASK_STATUS_STYLES: Record<TaskStatus, string> = {
-  TODO: "bg-slate-100 text-slate-700 border-slate-200",
-  IN_PROGRESS: "bg-blue-50 text-blue-700 border-blue-200",
-  IN_REVIEW: "bg-amber-50 text-amber-700 border-amber-200",
-  DONE: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  TODO: "bg-[var(--status-neutral-bg)] text-[var(--status-neutral)] border-[var(--status-neutral-border)]",
+  IN_PROGRESS:
+    "bg-[var(--status-info-bg)] text-[var(--status-info)] border-[var(--status-info-border)]",
+  IN_REVIEW:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  DONE: "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success-border)]",
 };
 
 export const DEPENDENCY_TYPE_LABELS: Record<DependencyType, string> = {
@@ -474,11 +485,14 @@ export const RAID_TYPE_LABELS: Record<RaidType, string> = {
 };
 
 export const RAID_TYPE_STYLES: Record<RaidType, string> = {
-  RISK: "bg-rose-50 text-rose-700 border-rose-200",
-  ASSUMPTION: "bg-sky-50 text-sky-700 border-sky-200",
-  ISSUE: "bg-orange-50 text-orange-700 border-orange-200",
+  RISK: "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
+  ASSUMPTION:
+    "bg-[var(--status-info-bg)] text-[var(--status-info)] border-[var(--status-info-border)]",
+  ISSUE:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
   DECISION: "bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--primary)]/25",
-  CHANGE: "bg-violet-50 text-violet-700 border-violet-200",
+  CHANGE:
+    "bg-[var(--status-violet-bg)] text-[var(--status-violet)] border-[var(--status-violet-border)]",
 };
 
 export const RAID_STATUS_LABELS: Record<RaidStatus, string> = {
@@ -490,11 +504,15 @@ export const RAID_STATUS_LABELS: Record<RaidStatus, string> = {
 };
 
 export const RAID_STATUS_STYLES: Record<RaidStatus, string> = {
-  OPEN: "bg-rose-50 text-rose-700 border-rose-200",
-  IN_PROGRESS: "bg-blue-50 text-blue-700 border-blue-200",
-  MITIGATED: "bg-amber-50 text-amber-700 border-amber-200",
-  RESOLVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  CLOSED: "bg-slate-100 text-slate-600 border-slate-200",
+  OPEN: "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
+  IN_PROGRESS:
+    "bg-[var(--status-info-bg)] text-[var(--status-info)] border-[var(--status-info-border)]",
+  MITIGATED:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  RESOLVED:
+    "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success-border)]",
+  CLOSED:
+    "bg-[var(--status-neutral-bg)] text-[var(--status-neutral)] border-[var(--status-neutral-border)]",
 };
 
 export const IMPACT_LABELS: Record<ImpactLevel, string> = {
@@ -505,10 +523,12 @@ export const IMPACT_LABELS: Record<ImpactLevel, string> = {
 };
 
 export const IMPACT_STYLES: Record<ImpactLevel, string> = {
-  LOW: "bg-slate-100 text-slate-600 border-slate-200",
-  MEDIUM: "bg-blue-50 text-blue-700 border-blue-200",
-  HIGH: "bg-amber-50 text-amber-700 border-amber-200",
-  CRITICAL: "bg-rose-50 text-rose-700 border-rose-200",
+  LOW: "bg-[var(--status-neutral-bg)] text-[var(--status-neutral)] border-[var(--status-neutral-border)]",
+  MEDIUM:
+    "bg-[var(--status-info-bg)] text-[var(--status-info)] border-[var(--status-info-border)]",
+  HIGH: "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  CRITICAL:
+    "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
 };
 
 export const DELIVERABLE_STATUS_LABELS: Record<DeliverableStatus, string> = {
@@ -520,11 +540,16 @@ export const DELIVERABLE_STATUS_LABELS: Record<DeliverableStatus, string> = {
 };
 
 export const DELIVERABLE_STATUS_STYLES: Record<DeliverableStatus, string> = {
-  NOT_STARTED: "bg-slate-100 text-slate-600 border-slate-200",
-  IN_PROGRESS: "bg-blue-50 text-blue-700 border-blue-200",
-  SUBMITTED: "bg-amber-50 text-amber-700 border-amber-200",
-  APPROVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
+  NOT_STARTED:
+    "bg-[var(--status-neutral-bg)] text-[var(--status-neutral)] border-[var(--status-neutral-border)]",
+  IN_PROGRESS:
+    "bg-[var(--status-info-bg)] text-[var(--status-info)] border-[var(--status-info-border)]",
+  SUBMITTED:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  APPROVED:
+    "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success-border)]",
+  REJECTED:
+    "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
 };
 
 export const TEMPLATE_LABELS: Record<ProjectTemplate, { label: string; description: string }> = {
@@ -545,8 +570,10 @@ export const ALLOCATION_STATUS_LABELS: Record<AllocationStatus, string> = {
 };
 
 export const ALLOCATION_STATUS_STYLES: Record<AllocationStatus, string> = {
-  PROPOSED: "bg-amber-50 text-amber-700 border-amber-200",
-  CONFIRMED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  PROPOSED:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  CONFIRMED:
+    "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success-border)]",
 };
 
 export interface DemandRoleEstimateDTO {
@@ -799,10 +826,14 @@ export const TIMESHEET_STATUS_LABELS: Record<TimesheetStatus, string> = {
 };
 
 export const TIMESHEET_STATUS_STYLES: Record<TimesheetStatus, string> = {
-  DRAFT: "bg-slate-100 text-slate-700 border-slate-200",
-  SUBMITTED: "bg-amber-50 text-amber-700 border-amber-200",
-  APPROVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
+  DRAFT:
+    "bg-[var(--status-neutral-bg)] text-[var(--status-neutral)] border-[var(--status-neutral-border)]",
+  SUBMITTED:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  APPROVED:
+    "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success-border)]",
+  REJECTED:
+    "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
 };
 
 export type PortfolioStatus = "ACTIVE" | "ON_HOLD" | "ARCHIVED";
@@ -1099,8 +1130,10 @@ export const PORTFOLIO_STATUS_LABELS: Record<PortfolioStatus, string> = {
 
 export const PORTFOLIO_STATUS_STYLES: Record<PortfolioStatus, string> = {
   ACTIVE: "bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--primary)]/25",
-  ON_HOLD: "bg-amber-50 text-amber-700 border-amber-200",
-  ARCHIVED: "bg-zinc-100 text-zinc-500 border-zinc-200",
+  ON_HOLD:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  ARCHIVED:
+    "bg-[var(--status-neutral-bg)] text-[var(--subtle-foreground)] border-[var(--status-neutral-border)]",
 };
 
 export const DEMAND_STATUS_LABELS: Record<DemandStatus, string> = {
@@ -1113,11 +1146,16 @@ export const DEMAND_STATUS_LABELS: Record<DemandStatus, string> = {
 };
 
 export const DEMAND_STATUS_STYLES: Record<DemandStatus, string> = {
-  DRAFT: "bg-slate-100 text-slate-700 border-slate-200",
-  SUBMITTED: "bg-sky-50 text-sky-700 border-sky-200",
-  REVIEWING: "bg-amber-50 text-amber-700 border-amber-200",
-  APPROVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
+  DRAFT:
+    "bg-[var(--status-neutral-bg)] text-[var(--status-neutral)] border-[var(--status-neutral-border)]",
+  SUBMITTED:
+    "bg-[var(--status-info-bg)] text-[var(--status-info)] border-[var(--status-info-border)]",
+  REVIEWING:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  APPROVED:
+    "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success-border)]",
+  REJECTED:
+    "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
   CONVERTED: "bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--primary)]/25",
 };
 
@@ -1142,9 +1180,12 @@ export const EVM_HEALTH_LABELS: Record<EvmHealth, string> = {
 };
 
 export const EVM_HEALTH_STYLES: Record<EvmHealth, string> = {
-  HEALTHY: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  WATCH: "bg-amber-50 text-amber-700 border-amber-200",
-  CRITICAL: "bg-rose-50 text-rose-700 border-rose-200",
+  HEALTHY:
+    "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success-border)]",
+  WATCH:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  CRITICAL:
+    "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
 };
 
 export type NotificationType =
@@ -1306,13 +1347,20 @@ export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
 
 export const NOTIFICATION_TYPE_STYLES: Record<NotificationType, string> = {
   TASK_ASSIGNED: "bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--primary)]/25",
-  TIMESHEET_SUBMITTED: "bg-amber-50 text-amber-700 border-amber-200",
-  TIMESHEET_REVIEWED: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  DEMAND_REVIEWED: "bg-sky-50 text-sky-700 border-sky-200",
-  RAID_CRITICAL: "bg-rose-50 text-rose-700 border-rose-200",
-  REPORT_PUBLISHED: "bg-blue-50 text-blue-700 border-blue-200",
-  MEMBER_CHANGED: "bg-purple-50 text-purple-700 border-purple-200",
-  SYSTEM: "bg-slate-100 text-slate-700 border-slate-200",
+  TIMESHEET_SUBMITTED:
+    "bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-border)]",
+  TIMESHEET_REVIEWED:
+    "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success-border)]",
+  DEMAND_REVIEWED:
+    "bg-[var(--status-info-bg)] text-[var(--status-info)] border-[var(--status-info-border)]",
+  RAID_CRITICAL:
+    "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
+  REPORT_PUBLISHED:
+    "bg-[var(--status-info-bg)] text-[var(--status-info)] border-[var(--status-info-border)]",
+  MEMBER_CHANGED:
+    "bg-[var(--status-violet-bg)] text-[var(--status-violet)] border-[var(--status-violet-border)]",
+  SYSTEM:
+    "bg-[var(--status-neutral-bg)] text-[var(--status-neutral)] border-[var(--status-neutral-border)]",
 };
 
 export const WEBHOOK_DELIVERY_STATUS_LABELS: Record<WebhookDeliveryStatus, string> = {
@@ -1322,9 +1370,12 @@ export const WEBHOOK_DELIVERY_STATUS_LABELS: Record<WebhookDeliveryStatus, strin
 };
 
 export const WEBHOOK_DELIVERY_STATUS_STYLES: Record<WebhookDeliveryStatus, string> = {
-  SUCCESS: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  FAILED: "bg-rose-50 text-rose-700 border-rose-200",
-  SKIPPED: "bg-slate-100 text-slate-700 border-slate-200",
+  SUCCESS:
+    "bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success-border)]",
+  FAILED:
+    "bg-[var(--status-danger-bg)] text-[var(--status-danger)] border-[var(--status-danger-border)]",
+  SKIPPED:
+    "bg-[var(--status-neutral-bg)] text-[var(--status-neutral)] border-[var(--status-neutral-border)]",
 };
 
 export function getInitials(name: string): string {

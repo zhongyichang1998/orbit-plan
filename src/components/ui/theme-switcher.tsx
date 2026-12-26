@@ -1,104 +1,217 @@
 "use client";
 
 import * as React from "react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-export type OrbitThemeId = "mint" | "azure" | "sage";
+export type OrbitAppearance = "light" | "dark" | "system";
+export type ResolvedAppearance = "light" | "dark";
+export type OrbitAccentId = "indigo" | "teal" | "copper";
+export type OrbitDensity = "balanced" | "compact";
 
-export interface FreshThemeDef {
-  id: OrbitThemeId;
+export interface OrbitAccentDef {
+  id: OrbitAccentId;
   label: string;
   shortLabel: string;
   description: string;
-  swatch: string;
-  ring: string;
+  lightSwatch: string;
+  darkSwatch: string;
 }
 
-export const FRESH_THEMES: FreshThemeDef[] = [
+export const ORBIT_ACCENTS: OrbitAccentDef[] = [
   {
-    id: "mint",
-    label: "青岚薄荷",
-    shortLabel: "薄荷",
-    description: "矿石青与清晨薄雾，清爽理智",
-    swatch: "#0d9488",
-    ring: "rgba(20, 184, 166, 0.35)",
+    id: "indigo",
+    label: "深空靛蓝",
+    shortLabel: "靛蓝",
+    description: "精密理性 · 企业级旗舰感",
+    lightSwatch: "#434CE6",
+    darkSwatch: "#6C76FF",
   },
   {
-    id: "azure",
-    label: "晴空海盐",
-    shortLabel: "海盐",
-    description: "通透天青与海盐白，轻盈开阔",
-    swatch: "#0284c7",
-    ring: "rgba(56, 189, 248, 0.35)",
+    id: "teal",
+    label: "矿石松青",
+    shortLabel: "松青",
+    description: "清爽稳健 · 金融级呼吸感",
+    lightSwatch: "#0F8B7F",
+    darkSwatch: "#24B8A9",
   },
   {
-    id: "sage",
-    label: "森屿松绿",
-    shortLabel: "松绿",
-    description: "自然草木与晨曦柔光，舒缓护眼",
-    swatch: "#059669",
-    ring: "rgba(52, 211, 153, 0.35)",
+    id: "copper",
+    label: "暖铜琥珀",
+    shortLabel: "暖铜",
+    description: "温润纸感 · 静谧专注风",
+    lightSwatch: "#C26536",
+    darkSwatch: "#E08354",
   },
 ];
 
-const STORAGE_KEY = "orbitplan-theme";
+const APPEARANCE_KEY = "orbitplan-appearance";
+const ACCENT_KEY = "orbitplan-accent";
+const DENSITY_KEY = "orbitplan-density";
+const LEGACY_THEME_KEY = "orbitplan-theme";
 
-function isValidTheme(value: string | null): value is OrbitThemeId {
-  return value === "mint" || value === "azure" || value === "sage";
+function isValidAppearance(v: string | null): v is OrbitAppearance {
+  return v === "light" || v === "dark" || v === "system";
+}
+function isValidAccent(v: string | null): v is OrbitAccentId {
+  return v === "indigo" || v === "teal" || v === "copper";
+}
+function isValidDensity(v: string | null): v is OrbitDensity {
+  return v === "balanced" || v === "compact";
+}
+function migrateLegacyAccent(v: string | null): OrbitAccentId | null {
+  if (v === "mint" || v === "sage") return "teal";
+  if (v === "azure") return "indigo";
+  return null;
+}
+
+function getSystemAppearance(): ResolvedAppearance {
+  if (typeof window === "undefined" || !window.matchMedia) return "light";
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 interface ThemeContextValue {
-  theme: OrbitThemeId;
-  setTheme: (next: OrbitThemeId) => void;
+  appearance: OrbitAppearance;
+  resolvedAppearance: ResolvedAppearance;
+  setAppearance: (next: OrbitAppearance) => void;
+  accent: OrbitAccentId;
+  setAccent: (next: OrbitAccentId) => void;
+  density: OrbitDensity;
+  setDensity: (next: OrbitDensity) => void;
 }
 
 const ThemeContext = React.createContext<ThemeContextValue>({
-  theme: "mint",
-  setTheme: () => {},
+  appearance: "light",
+  resolvedAppearance: "light",
+  setAppearance: () => {},
+  accent: "indigo",
+  setAccent: () => {},
+  density: "balanced",
+  setDensity: () => {},
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = React.useState<OrbitThemeId>("mint");
-  const timerRef = React.useRef<number | null>(null);
+  const [appearance, setAppearanceState] = React.useState<OrbitAppearance>("light");
+  const [resolvedAppearance, setResolvedAppearance] =
+    React.useState<ResolvedAppearance>("light");
+  const [accent, setAccentState] = React.useState<OrbitAccentId>("indigo");
+  const [density, setDensityState] = React.useState<OrbitDensity>("balanced");
+  const transitionTimerRef = React.useRef<number | null>(null);
+
+  const pulseThemeTransition = React.useCallback(() => {
+    const root = document.documentElement;
+    root.classList.add("theme-transitioning");
+    if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+    transitionTimerRef.current = window.setTimeout(() => {
+      root.classList.remove("theme-transitioning");
+    }, 280);
+  }, []);
 
   React.useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (isValidTheme(saved)) {
-        setThemeState(saved);
-        document.documentElement.setAttribute("data-theme", saved);
-      } else {
-        document.documentElement.setAttribute("data-theme", "mint");
-      }
+      const savedAppearance = window.localStorage.getItem(APPEARANCE_KEY);
+      const nextAppearance: OrbitAppearance = isValidAppearance(savedAppearance)
+        ? savedAppearance
+        : "light";
+      const nextResolved: ResolvedAppearance =
+        nextAppearance === "system" ? getSystemAppearance() : nextAppearance;
+
+      const savedAccent = window.localStorage.getItem(ACCENT_KEY);
+      const nextAccent: OrbitAccentId = isValidAccent(savedAccent)
+        ? savedAccent
+        : (migrateLegacyAccent(window.localStorage.getItem(LEGACY_THEME_KEY)) ?? "indigo");
+
+      const savedDensity = window.localStorage.getItem(DENSITY_KEY);
+      const nextDensity: OrbitDensity = isValidDensity(savedDensity) ? savedDensity : "balanced";
+
+      setAppearanceState(nextAppearance);
+      setResolvedAppearance(nextResolved);
+      setAccentState(nextAccent);
+      setDensityState(nextDensity);
+
+      const root = document.documentElement;
+      root.setAttribute("data-appearance", nextResolved);
+      root.setAttribute("data-accent", nextAccent);
+      root.setAttribute("data-density", nextDensity);
     } catch {
-      document.documentElement.setAttribute("data-theme", "mint");
+      const root = document.documentElement;
+      root.setAttribute("data-appearance", "light");
+      root.setAttribute("data-accent", "indigo");
+      root.setAttribute("data-density", "balanced");
     }
+
     return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
+      if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
     };
   }, []);
 
-  const setTheme = React.useCallback((next: OrbitThemeId) => {
-    setThemeState(next);
-    const root = document.documentElement;
-    root.classList.add("theme-transitioning");
-    root.setAttribute("data-theme", next);
+  React.useEffect(() => {
+    if (appearance !== "system" || typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => {
+      const next: ResolvedAppearance = mq.matches ? "dark" : "light";
+      setResolvedAppearance(next);
+      document.documentElement.setAttribute("data-appearance", next);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [appearance]);
+
+  const setAppearance = React.useCallback(
+    (next: OrbitAppearance) => {
+      pulseThemeTransition();
+      const resolved: ResolvedAppearance = next === "system" ? getSystemAppearance() : next;
+      setAppearanceState(next);
+      setResolvedAppearance(resolved);
+      document.documentElement.setAttribute("data-appearance", resolved);
+      try {
+        window.localStorage.setItem(APPEARANCE_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    [pulseThemeTransition]
+  );
+
+  const setAccent = React.useCallback(
+    (next: OrbitAccentId) => {
+      pulseThemeTransition();
+      setAccentState(next);
+      document.documentElement.setAttribute("data-accent", next);
+      try {
+        window.localStorage.setItem(ACCENT_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    [pulseThemeTransition]
+  );
+
+  const setDensity = React.useCallback((next: OrbitDensity) => {
+    setDensityState(next);
+    document.documentElement.setAttribute("data-density", next);
     try {
-      window.localStorage.setItem(STORAGE_KEY, next);
+      window.localStorage.setItem(DENSITY_KEY, next);
     } catch {
-      // Ignore storage errors in restricted contexts
+      // Ignore storage errors
     }
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => {
-      root.classList.remove("theme-transitioning");
-    }, 320);
   }, []);
 
-  return (
-    <ThemeContext.Provider value={{ theme, setTheme }}>
-      {children}
-    </ThemeContext.Provider>
+  const value = React.useMemo(
+    () => ({
+      appearance,
+      resolvedAppearance,
+      setAppearance,
+      accent,
+      setAccent,
+      density,
+      setDensity,
+    }),
+    [appearance, resolvedAppearance, setAppearance, accent, setAccent, density, setDensity]
   );
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 export function useOrbitTheme(): ThemeContextValue {
@@ -107,53 +220,159 @@ export function useOrbitTheme(): ThemeContextValue {
 
 interface ThemeSwitcherProps {
   compact?: boolean;
+  showDensity?: boolean;
   className?: string;
 }
 
-export function ThemeSwitcher({ compact = false, className }: ThemeSwitcherProps) {
-  const { theme, setTheme } = useOrbitTheme();
+export function ThemeSwitcher({
+  compact = false,
+  showDensity = false,
+  className,
+}: ThemeSwitcherProps) {
+  const { appearance, resolvedAppearance, setAppearance, accent, setAccent, density, setDensity } =
+    useOrbitTheme();
+
+  const currentAccent = ORBIT_ACCENTS.find((a) => a.id === accent) ?? ORBIT_ACCENTS[0];
+  const activeSwatch =
+    resolvedAppearance === "dark" ? currentAccent.darkSwatch : currentAccent.lightSwatch;
+
+  const appearanceOptions: Array<{
+    id: OrbitAppearance;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: "light", label: "瓷白", icon: Sun },
+    { id: "dark", label: "曜石", icon: Moon },
+    { id: "system", label: "系统", icon: Monitor },
+  ];
 
   return (
-    <div
-      role="group"
-      aria-label="切换清新配色主题"
-      className={cn(
-        "inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--card)]/90 p-1 shadow-xs backdrop-blur-sm",
-        className
-      )}
-    >
-      {FRESH_THEMES.map((item) => {
-        const active = theme === item.id;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTheme(item.id)}
-            title={`${item.label} · ${item.description}`}
-            aria-label={`切换到${item.label}主题`}
-            aria-pressed={active}
-            className={cn(
-              "group relative inline-flex items-center gap-1.5 rounded-full transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/50",
-              compact ? "p-1" : "px-2 py-1 text-[11px] font-medium",
-              active
-                ? "bg-[var(--secondary)] text-[var(--secondary-foreground)]"
-                : "text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-            )}
-          >
-            <span
-              className={cn(
-                "block h-3.5 w-3.5 rounded-full transition-transform duration-300",
-                active ? "scale-110" : "group-hover:scale-110"
-              )}
-              style={{
-                backgroundColor: item.swatch,
-                boxShadow: active ? `0 0 0 3px ${item.ring}` : "inset 0 0 0 1px rgba(255,255,255,0.45)",
-              }}
-            />
-            {!compact ? <span>{item.shortLabel}</span> : null}
-          </button>
-        );
-      })}
-    </div>
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label="外观与主题设置"
+          title="外观、点缀色与密度"
+          className={cn(
+            "inline-flex h-9 items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--card-solid)] text-xs font-medium text-[var(--foreground)] shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40",
+            compact ? "w-9 justify-center px-0" : "px-2.5",
+            className
+          )}
+        >
+          {resolvedAppearance === "dark" ? (
+            <Moon className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />
+          ) : (
+            <Sun className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />
+          )}
+          {!compact ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 rounded-full ring-1 ring-black/10 dark:ring-white/20"
+                style={{ backgroundColor: activeSwatch }}
+              />
+              <span className="text-[var(--muted-foreground)]">{currentAccent.shortLabel}</span>
+            </>
+          ) : null}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[264px] space-y-3.5 p-3.5">
+        {/* Appearance */}
+        <div className="space-y-1.5">
+          <div className="text-xs font-medium text-[var(--muted-foreground)]">外观模式</div>
+          <div className="grid grid-cols-3 gap-1 rounded-full border border-[var(--border)] bg-[var(--muted)] p-[3px]">
+            {appearanceOptions.map((opt) => {
+              const Icon = opt.icon;
+              const active = appearance === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setAppearance(opt.id)}
+                  className={cn(
+                    "inline-flex items-center justify-center gap-1 rounded-full py-1.5 text-xs font-medium transition-all",
+                    active
+                      ? "bg-[var(--pill-active-bg)] text-[var(--foreground)] shadow-[var(--pill-active-shadow)]"
+                      : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  )}
+                >
+                  <Icon className="h-3 w-3" />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Accent Swatches */}
+        <div className="space-y-1.5">
+          <div className="text-xs font-medium text-[var(--muted-foreground)]">品牌点缀色</div>
+          <div className="space-y-1">
+            {ORBIT_ACCENTS.map((item) => {
+              const active = accent === item.id;
+              const swatchColor =
+                resolvedAppearance === "dark" ? item.darkSwatch : item.lightSwatch;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setAccent(item.id)}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors",
+                    active
+                      ? "bg-[var(--secondary)] text-[var(--secondary-foreground)]"
+                      : "text-[var(--foreground)] hover:bg-[var(--muted)]"
+                  )}
+                >
+                  <span
+                    className="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white/50"
+                    style={{ backgroundColor: swatchColor }}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold leading-tight">{item.label}</div>
+                    <div className="truncate text-[11px] opacity-75">{item.description}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Optional Density */}
+        {showDensity ? (
+          <div className="space-y-1.5 border-t border-[var(--border)] pt-3">
+            <div className="text-xs font-medium text-[var(--muted-foreground)]">信息密度</div>
+            <div className="grid grid-cols-2 gap-1 rounded-full border border-[var(--border)] bg-[var(--muted)] p-[3px]">
+              {(
+                [
+                  { id: "balanced", label: "优雅平衡" },
+                  { id: "compact", label: "高效紧凑" },
+                ] as const
+              ).map((item) => {
+                const active = density === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setDensity(item.id)}
+                    className={cn(
+                      "rounded-full py-1.5 text-xs font-medium transition-all",
+                      active
+                        ? "bg-[var(--pill-active-bg)] text-[var(--foreground)] shadow-[var(--pill-active-shadow)]"
+                        : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   );
 }

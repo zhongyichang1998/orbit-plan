@@ -35,7 +35,7 @@ export function Drawer({
       const id = window.setTimeout(() => {
         setRendered(false);
         setClosing(false);
-      }, 205);
+      }, 195);
       return () => window.clearTimeout(id);
     }
   }, [open, rendered]);
@@ -60,21 +60,21 @@ export function Drawer({
     >
       <div
         className={cn(
-          "fixed inset-0 bg-slate-900/20 backdrop-blur-[6px]",
+          "fixed inset-0 bg-[var(--backdrop-scrim)] backdrop-blur-[6px]",
           closing ? "orbit-backdrop-out" : "orbit-backdrop-in"
         )}
         onClick={onClose}
       />
       <div
         className={cn(
-          "relative z-10 flex h-full w-full max-w-md flex-col border-l border-[var(--border-strong)] bg-[var(--card-solid)]/96 shadow-[var(--shadow-float)] backdrop-blur-xl",
+          "relative z-10 flex h-full w-full max-w-md flex-col border-l border-[var(--border-strong)] bg-[var(--card-elevated)] shadow-[var(--shadow-float)] backdrop-blur-2xl",
           closing ? "orbit-drawer-out" : "orbit-drawer-in",
           className
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-6 py-4">
           <div className="min-w-0 space-y-0.5">
-            <h2 className="truncate text-base font-semibold tracking-tight text-[var(--foreground)]">
+            <h2 className="truncate text-[15px] font-semibold tracking-tight text-[var(--foreground)]">
               {title}
             </h2>
             {subtitle ? (
@@ -85,7 +85,7 @@ export function Drawer({
             type="button"
             onClick={onClose}
             aria-label="关闭抽屉"
-            className="shrink-0 rounded-lg p-1.5 text-[var(--muted-foreground)] transition-all duration-200 hover:rotate-90 hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            className="shrink-0 rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
           >
             <X className="h-4 w-4" />
           </button>

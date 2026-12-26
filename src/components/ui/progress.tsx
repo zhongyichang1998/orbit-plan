@@ -11,7 +11,7 @@ export function Progress({ value, className, barClassName }: ProgressProps) {
   const clamped = Math.min(100, Math.max(0, Math.round(value)));
   return (
     <div
-      className={cn("h-2.5 w-full overflow-hidden rounded-full bg-[var(--muted)]", className)}
+      className={cn("h-2 w-full overflow-hidden rounded-full bg-[var(--muted)]", className)}
       role="progressbar"
       aria-valuenow={clamped}
       aria-valuemin={0}
@@ -20,9 +20,7 @@ export function Progress({ value, className, barClassName }: ProgressProps) {
       <div
         className={cn(
           "h-full rounded-full transition-all duration-500",
-          clamped === 100
-            ? "bg-gradient-to-r from-emerald-500 to-teal-400"
-            : "bg-gradient-to-r from-[var(--primary)] to-[var(--ring)]",
+          clamped === 100 ? "bg-[var(--status-success)]" : "bg-[var(--primary)]",
           barClassName
         )}
         style={{ width: `${clamped}%`, transitionTimingFunction: "var(--ease-spring)" }}
