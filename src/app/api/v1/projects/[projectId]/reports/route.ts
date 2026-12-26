@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
 import { canManageProject } from "@/lib/project-access";
+import { evaluateReportRagOverride } from "@/lib/project-governance";
 import { parseOptionalDate, serializeStatusReport } from "@/lib/serializers";
 import {
   emitGovernanceEvent,
@@ -89,13 +90,15 @@ export async function POST(
     const evm = financeBundle?.evm ?? null;
     const overrideReason = parsed.data.ragOverrideReason?.trim() || null;
 
-    if (evm && evm.health === "CRITICAL" && parsed.data.overallRag === "GREEN" && !overrideReason) {
-      return NextResponse.json(
-        {
-          error: `客观 EVM 绩效为严重偏差（CPI ${evm.cpi.toFixed(2)} / SPI ${evm.spi.toFixed(2)}），将整体健康灯设为 GREEN 必须填写偏差解释（Override Reason）`,
-        },
-        { status: 400 }
-      );
+    const ragCheck = evaluateReportRagOverride({
+      evmHealth: evm?.health,
+      cpi: evm?.cpi,
+      spi: evm?.spi,
+      overallRag: parsed.data.overallRag,
+      ragOverrideReason: overrideReason,
+    });
+    if (!ragCheck.ok) {
+      return NextResponse.json({ error: ragCheck.error }, { status: ragCheck.status });
     }
 
     const reportDate = parseOptionalDate(parsed.data.reportDate) ?? new Date();

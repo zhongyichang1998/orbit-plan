@@ -55,6 +55,7 @@ export interface AuthUser {
   name: string;
   avatarUrl: string | null;
   locale: string;
+  mustChangePassword?: boolean;
 }
 
 export interface WorkspaceSummary {
@@ -77,6 +78,30 @@ export interface AuthContextDTO {
   role: WorkspaceRole;
   permissions: WorkspacePermissionSet;
   workspaces: WorkspaceSummary[];
+}
+
+export interface SessionDTO {
+  id: string;
+  activeWorkspaceId: string | null;
+  createdAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
+export type GlobalSearchItemType = "project" | "task" | "demand" | "raid" | "deliverable";
+
+export interface GlobalSearchItemDTO {
+  type: GlobalSearchItemType;
+  id: string;
+  code: string;
+  title: string;
+  subtitle: string;
+  url: string;
+}
+
+export interface GlobalSearchResponseDTO {
+  query: string;
+  items: GlobalSearchItemDTO[];
 }
 
 export interface MemberDTO {
@@ -1281,6 +1306,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   DEMAND: "需求立项",
   FINANCE: "财务预算/成本",
   MEMBER: "空间成员",
+  USER: "用户账号",
   WORKSPACE: "工作空间",
   WEBHOOK: "Webhook 集成",
   EXPORT: "数据导出",
@@ -1303,6 +1329,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   BASELINE_CREATED: "固化基线",
   RAID_CREATED: "新增 RAID",
   REPORT_PUBLISHED: "发布周报",
+  REPORT_UPDATED: "更新周报",
   TIMESHEET_SUBMITTED: "提交工时",
   TIMESHEET_RECALLED: "撤回工时",
   TIMESHEET_APPROVED: "批准工时",
@@ -1322,10 +1349,14 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   BUDGET_UPDATED: "变更预算科目",
   BUDGET_DELETED: "删除预算科目",
   COST_RECORDED: "登记成本",
+  COST_UPDATED: "更新费用记录",
   COST_DELETED: "删除费用记录",
   MEMBER_ADDED: "添加成员",
   MEMBER_ROLE_UPDATED: "变更角色",
   MEMBER_REMOVED: "移除成员",
+  PROFILE_UPDATED: "更新个人资料",
+  PASSWORD_CHANGED: "修改登录密码",
+  SESSION_REVOKED: "吊销登录会话",
   WORKSPACE_UPDATED: "更新空间设置",
   WEBHOOK_CREATED: "创建 Webhook",
   WEBHOOK_UPDATED: "更新 Webhook",

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  checkFinancialClosedPeriod,
   evaluateBudgetCapGate,
   evaluateProjectManageAccess,
+  evaluateReportRagOverride,
+  resolveBudgetCapCheckTargets,
   resolveInitialAutoScheduleDates,
   selectTrueLeafTasks,
   validateProjectCreateStatus,
@@ -196,5 +199,128 @@ describe("project-governance helpers", () => {
       ok: true,
       overrideReason: "经投资委员会 2026-Q4 特批追加",
     });
+  });
+
+  it("enforces anti-watermelon override reason when EVM is CRITICAL and report overallRag is GREEN", () => {
+    expect(
+      evaluateReportRagOverride({
+        evmHealth: "CRITICAL",
+        cpi: 0.72,
+        spi: 0.68,
+        overallRag: "GREEN",
+        ragOverrideReason: "   ",
+      })
+    ).toMatchObject({ ok: false, status: 400 });
+
+    expect(
+      evaluateReportRagOverride({
+        evmHealth: "CRITICAL",
+        cpi: 0.72,
+        spi: 0.68,
+        overallRag: "GREEN",
+        ragOverrideReason: "下周二期预算增补批复后恢复",
+      })
+    ).toEqual({ ok: true });
+
+    expect(
+      evaluateReportRagOverride({
+        evmHealth: "CRITICAL",
+        cpi: 0.72,
+        spi: 0.68,
+        overallRag: "RED",
+        ragOverrideReason: null,
+      })
+    ).toEqual({ ok: true });
+
+    expect(
+      evaluateReportRagOverride({
+        evmHealth: "WATCH",
+        cpi: 0.9,
+        spi: 0.92,
+        overallRag: "GREEN",
+        ragOverrideReason: null,
+      })
+    ).toEqual({ ok: true });
+  });
+
+  it("blocks CostEntry mutations on or before financialClosedThrough by UTC day", () => {
+    const closed = new Date("2026-11-30T00:00:00.000Z");
+
+    expect(checkFinancialClosedPeriod(new Date("2026-11-29T12:00:00.000Z"), closed)).toMatchObject({
+      ok: false,
+      status: 403,
+    });
+    expect(checkFinancialClosedPeriod(new Date("2026-11-30T23:59:59.000Z"), closed)).toMatchObject({
+      ok: false,
+      status: 403,
+      error: "该费用日期处于已财务关账期间（截止 2026-11-30），禁止新增、修改或删除",
+    });
+    expect(checkFinancialClosedPeriod(new Date("2026-12-01T00:00:00.000Z"), closed)).toEqual({
+      ok: true,
+    });
+    expect(checkFinancialClosedPeriod(new Date("2026-11-01T00:00:00.000Z"), null)).toEqual({
+      ok: true,
+    });
+  });
+
+  it("selects budgetCap check targets on both rebind and reactivation from ARCHIVED/CANCELLED", () => {
+    // Reactivation with same portfolio & program must re-check both
+    expect(
+      resolveBudgetCapCheckTargets({
+        previousStatus: "ARCHIVED",
+        nextStatus: "ACTIVE",
+        previousPortfolioId: "pf-1",
+        previousProgramId: "pg-1",
+        resolvedPortfolioId: "pf-1",
+        resolvedProgramId: "pg-1",
+      })
+    ).toEqual({ portfolioId: "pf-1", programId: "pg-1" });
+
+    expect(
+      resolveBudgetCapCheckTargets({
+        previousStatus: "CANCELLED",
+        nextStatus: "PLANNING",
+        previousPortfolioId: "pf-1",
+        previousProgramId: null,
+        resolvedPortfolioId: "pf-1",
+        resolvedProgramId: null,
+      })
+    ).toEqual({ portfolioId: "pf-1", programId: null });
+
+    // Normal rebind checks only changed target
+    expect(
+      resolveBudgetCapCheckTargets({
+        previousStatus: "ACTIVE",
+        nextStatus: "ACTIVE",
+        previousPortfolioId: "pf-1",
+        previousProgramId: "pg-1",
+        resolvedPortfolioId: "pf-1",
+        resolvedProgramId: "pg-2",
+      })
+    ).toEqual({ portfolioId: null, programId: "pg-2" });
+
+    // Transitioning into ARCHIVED/CANCELLED skips check
+    expect(
+      resolveBudgetCapCheckTargets({
+        previousStatus: "ACTIVE",
+        nextStatus: "CANCELLED",
+        previousPortfolioId: "pf-1",
+        previousProgramId: "pg-1",
+        resolvedPortfolioId: "pf-1",
+        resolvedProgramId: "pg-1",
+      })
+    ).toBeNull();
+
+    // No hierarchy change on active project skips check
+    expect(
+      resolveBudgetCapCheckTargets({
+        previousStatus: "ACTIVE",
+        nextStatus: "ON_HOLD",
+        previousPortfolioId: "pf-1",
+        previousProgramId: "pg-1",
+        resolvedPortfolioId: "pf-1",
+        resolvedProgramId: "pg-1",
+      })
+    ).toBeNull();
   });
 });

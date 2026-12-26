@@ -160,6 +160,7 @@ model User {
   passwordHash          String?
   avatarUrl             String?
   locale                String               @default("zh-CN")
+  mustChangePassword    Boolean              @default(false)
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
   memberships           WorkspaceMember[]
