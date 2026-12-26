@@ -272,6 +272,9 @@ describe("ppm helpers", () => {
     expect(summary.onHoldProjectCount).toBe(1);
     expect(summary.totalBac).toBe(700000);
     expect(summary.totalAc).toBe(350000);
+    // BAC-weighted across active/planning/on-hold projects (excluding ARCHIVED/CANCELLED & 0-BAC):
+    // (50*400k + 100*200k + 0*100k) / 700k = 57.14 -> 57
+    expect(summary.avgProgress).toBe(57);
     expect(summary.pendingDemandCount).toBe(3);
     expect(summary.highRaidCount).toBe(3);
 

@@ -407,6 +407,7 @@ export function computePortfolioRollups(
     programCount: programs.length,
     projectCount: activeItems.length,
     activeProjectCount,
+    avgProgress: grand.avgProgress,
     onHoldProjectCount: grand.onHoldProjectCount,
     excludedProjectCount,
     killReviewCount: grand.killReviewCount,

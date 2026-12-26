@@ -1069,6 +1069,7 @@ export interface ExecutiveSummaryDTO {
   programCount: number;
   projectCount: number;
   activeProjectCount: number;
+  avgProgress: number;
   onHoldProjectCount?: number;
   excludedProjectCount?: number;
   killReviewCount?: number;

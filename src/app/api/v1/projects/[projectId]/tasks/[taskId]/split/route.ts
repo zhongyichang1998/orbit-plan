@@ -5,7 +5,7 @@ import { requireApiAuth } from "@/lib/auth";
 import { serializeProject, serializeWbsTask } from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
-import { ensureProjectMember } from "@/lib/project-access";
+import { canManageProject, ensureProjectMember } from "@/lib/project-access";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import type { ProjectStatus } from "@/types/domain";
 
@@ -25,15 +25,13 @@ export async function POST(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json(
-      { error: "仅项目经理及以上角色可将 WBS 子树拆分为独立项目" },
-      { status: 403 }
-    );
-  }
-
   const workspaceId = auth.activeWorkspace.id;
   const { projectId: oldProjectId, taskId } = await context.params;
+
+  const access = await canManageProject(auth, oldProjectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
+  }
 
   const oldProject = await prisma.project.findFirst({
     where: { id: oldProjectId, workspaceId },

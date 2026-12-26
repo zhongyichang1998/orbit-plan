@@ -13,9 +13,11 @@ import {
   loadProjectFinanceBundle,
   validateProgramPortfolioHierarchy,
 } from "@/lib/project-finance";
-import { ensureProjectMember } from "@/lib/project-access";
+import { canManageProject, ensureProjectMember } from "@/lib/project-access";
+import { validateProjectStatusTransition } from "@/lib/project-governance";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import { addUtcDays, diffUtcDays, toUtcDay } from "@/lib/work-calendar";
+import type { ProjectStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -97,11 +99,12 @@ export async function PATCH(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "当前角色无权修改项目属性" }, { status: 403 });
+  const { projectId } = await context.params;
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId } = await context.params;
   const existing = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     include: { sourceDemand: { select: { id: true } } },
@@ -120,41 +123,29 @@ export async function PATCH(
       );
     }
 
-    const nextStatus = parsed.data.status ?? existing.status;
+    const nextStatus = (parsed.data.status ?? existing.status) as ProjectStatus;
 
-    // Demand intake gate on PLANNING -> ACTIVE for enterprise projects without approved demand
-    if (
-      auth.activeWorkspace.type === "ENTERPRISE" &&
-      existing.status === "PLANNING" &&
-      nextStatus === "ACTIVE" &&
-      !existing.sourceDemand &&
-      !auth.permissions.canManagePortfolio
-    ) {
+    let enforceDemandIntake = false;
+    if (auth.activeWorkspace.type === "ENTERPRISE" && nextStatus !== existing.status) {
       const ws = await prisma.workspace.findUnique({
         where: { id: auth.activeWorkspace.id },
         select: { enforceDemandIntake: true },
       });
-      if (ws?.enforceDemandIntake) {
-        return NextResponse.json(
-          {
-            error:
-              "已启用立项需求门禁，非 PMO 角色不可直接将未立项的规划项目切换为「进行中」",
-          },
-          { status: 403 }
-        );
-      }
+      enforceDemandIntake = Boolean(ws?.enforceDemandIntake);
     }
 
-    // Stop-loss CANCELLED requires PMO+ in enterprise workspaces
-    if (
-      parsed.data.status === "CANCELLED" &&
-      existing.status !== "CANCELLED" &&
-      auth.activeWorkspace.type === "ENTERPRISE" &&
-      !auth.permissions.canManagePortfolio
-    ) {
+    const transitionCheck = validateProjectStatusTransition({
+      workspaceType: auth.activeWorkspace.type,
+      enforceDemandIntake,
+      canManagePortfolio: auth.permissions.canManagePortfolio,
+      currentStatus: existing.status as ProjectStatus,
+      nextStatus,
+      hasSourceDemand: Boolean(existing.sourceDemand),
+    });
+    if (!transitionCheck.ok) {
       return NextResponse.json(
-        { error: "仅 PMO 及以上角色可执行项目止损终止操作" },
-        { status: 403 }
+        { error: transitionCheck.error },
+        { status: transitionCheck.status }
       );
     }
 

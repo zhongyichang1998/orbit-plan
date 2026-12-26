@@ -741,8 +741,14 @@ export function ProjectWorkspace({
                         !isPersonal &&
                         enforceDemandIntake &&
                         !canManagePortfolio &&
-                        project.status === "PLANNING" &&
+                        project.status !== "ACTIVE" &&
                         !project.sourceDemandId
+                      ) return false;
+                      if (
+                        s === "PLANNING" &&
+                        !isPersonal &&
+                        !canManagePortfolio &&
+                        project.status !== "PLANNING"
                       ) return false;
                       return true;
                     })

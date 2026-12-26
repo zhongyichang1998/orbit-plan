@@ -286,7 +286,7 @@ export function ProjectsClient({
                       >
                         {PROJECT_STATUS_LABELS[project.status]}
                       </span>
-                      {canCreate ? (
+                      {isPersonal || canManagePortfolio || project.ownerId === currentUserId ? (
                         <button
                           type="button"
                           aria-label={`编辑 ${project.name}`}
@@ -403,7 +403,7 @@ export function ProjectsClient({
                         {project.startDate ? format(new Date(project.startDate), "yyyy-MM-dd") : "—"} ~{" "}
                         {project.endDate ? format(new Date(project.endDate), "yyyy-MM-dd") : "—"}
                       </span>
-                      {canCreate ? (
+                      {isPersonal || canManagePortfolio || project.ownerId === currentUserId ? (
                         <button
                           type="button"
                           aria-label={`编辑 ${project.name}`}
@@ -490,9 +490,13 @@ export function ProjectsClient({
                 onChange={(e) => setStatus(e.target.value as ProjectStatus)}
               >
                 <option value="PLANNING">规划中</option>
-                {!demandGateActive ? <option value="ACTIVE">进行中</option> : null}
-                <option value="ON_HOLD">已暂停</option>
-                <option value="COMPLETED">已完成</option>
+                {!demandGateActive ? (
+                  <>
+                    <option value="ACTIVE">进行中</option>
+                    <option value="ON_HOLD">已暂停</option>
+                    <option value="COMPLETED">已完成</option>
+                  </>
+                ) : null}
               </Select>
             </div>
             <div className="space-y-1.5">

@@ -10,6 +10,7 @@ import {
   serializeWorkspaceHoliday,
 } from "@/lib/serializers";
 import { formatUtcDateKey, normalizeWeekStart } from "@/lib/timesheet";
+import { selectTrueLeafTasks } from "@/lib/project-governance";
 import { ResourcesClient } from "@/components/resources/resources-client";
 import type { ProjectStatus, TimesheetStatus } from "@/types/domain";
 
@@ -81,12 +82,10 @@ export default async function ResourcesPage() {
     prisma.wbsTask.findMany({
       where: {
         project: { workspaceId, status: { in: ["PLANNING", "ACTIVE"] } },
-        type: { not: "PHASE" },
-        status: { not: "DONE" },
-        assigneeId: { not: null },
       },
       select: {
         id: true,
+        parentId: true,
         projectId: true,
         wbsCode: true,
         title: true,
@@ -136,21 +135,24 @@ export default async function ResourcesPage() {
     )
   );
 
-  const wbsTaskOverlays = wbsTasksRaw.map((t) => ({
-    id: t.id,
-    projectId: t.projectId,
-    projectCode: t.project.code,
-    projectName: t.project.name,
-    projectStatus: t.project.status as ProjectStatus,
-    wbsCode: t.wbsCode,
-    title: t.title,
-    assigneeId: t.assigneeId,
-    status: t.status,
-    type: t.type,
-    startDate: t.startDate ? t.startDate.toISOString() : null,
-    endDate: t.endDate ? t.endDate.toISOString() : null,
-    estimatedHours: t.estimatedHours,
-  }));
+  const wbsTaskOverlays = selectTrueLeafTasks(wbsTasksRaw)
+    .filter((t) => t.status !== "DONE" && Boolean(t.assigneeId))
+    .map((t) => ({
+      id: t.id,
+      parentId: t.parentId,
+      projectId: t.projectId,
+      projectCode: t.project.code,
+      projectName: t.project.name,
+      projectStatus: t.project.status as ProjectStatus,
+      wbsCode: t.wbsCode,
+      title: t.title,
+      assigneeId: t.assigneeId,
+      status: t.status,
+      type: t.type,
+      startDate: t.startDate ? t.startDate.toISOString() : null,
+      endDate: t.endDate ? t.endDate.toISOString() : null,
+      estimatedHours: t.estimatedHours,
+    }));
 
   const timesheetOverlays = timesheetEntriesRaw.map((e) => {
     const matched = e.timesheet.projectApprovals.find((pa) => pa.projectId === e.projectId);

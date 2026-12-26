@@ -147,10 +147,7 @@ export default async function DashboardPage() {
 
   const projects = projectsRaw.map(serializeProject);
   const activeProjects = projects.filter((p) => p.status === "ACTIVE");
-  const avgProgress =
-    projects.length > 0
-      ? Math.round(projects.reduce((acc, p) => acc + p.progress, 0) / projects.length)
-      : 0;
+  const avgProgress = ppmOverview.summary.avgProgress;
   const upcomingMilestones = upcomingMilestonesRaw.map(serializeWbsTask);
   const myTasks = myTasksRaw.map(serializeWbsTask);
   const highRaidItems = highRaidRaw.map(serializeRaidItem);

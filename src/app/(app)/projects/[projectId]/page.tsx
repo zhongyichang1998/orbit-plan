@@ -15,6 +15,7 @@ import {
   serializeWorkspaceHoliday,
 } from "@/lib/serializers";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
+import { evaluateProjectManageAccess } from "@/lib/project-governance";
 import { computeTaskEffortSummary } from "@/lib/timesheet";
 import { compareWbsCodes } from "@/lib/wbs";
 import { ProjectWorkspace } from "@/components/projects/project-workspace";
@@ -224,11 +225,21 @@ export default async function ProjectDetailPage({
     auth.permissions.canManageWorkspace ||
     (auth.permissions.canCreateProject && project.ownerId === auth.user.id);
 
+  const myProjectMembership = projectMembers.find((pm) => pm.userId === auth.user.id);
   const isProjectMember =
     auth.activeWorkspace.type === "PERSONAL" ||
     auth.permissions.canManagePortfolio ||
     project.ownerId === auth.user.id ||
-    projectMembers.some((pm) => pm.userId === auth.user.id);
+    Boolean(myProjectMembership);
+
+  const canManageThisProject = evaluateProjectManageAccess({
+    workspaceType: auth.activeWorkspace.type,
+    canManagePortfolio: auth.permissions.canManagePortfolio,
+    canEditTask: auth.permissions.canEditTask,
+    userId: auth.user.id,
+    projectOwnerId: project.ownerId,
+    projectMemberRole: myProjectMembership?.role ?? null,
+  }).ok;
 
   return (
     <ProjectWorkspace
@@ -264,7 +275,7 @@ export default async function ProjectDetailPage({
       programs={programs.map(serializeProgram)}
       currentUserId={auth.user.id}
       canEditTask={auth.permissions.canEditTask && isProjectMember}
-      canEditProject={auth.permissions.canCreateProject}
+      canEditProject={canManageThisProject}
       canManagePortfolio={auth.permissions.canManagePortfolio}
       canDeleteProject={canDeleteProject}
       enforceDemandIntake={auth.activeWorkspace.enforceDemandIntake ?? true}

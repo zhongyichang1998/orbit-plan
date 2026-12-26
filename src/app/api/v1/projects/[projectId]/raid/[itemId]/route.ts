@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
+import { canMutateProjectTasks } from "@/lib/project-access";
 import { parseOptionalDate, serializeRaidItem } from "@/lib/serializers";
 
 export const dynamic = "force-dynamic";
@@ -24,17 +25,10 @@ export async function PATCH(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canEditTask) {
-    return NextResponse.json({ error: "当前只读角色无权更新 RAID 记录" }, { status: 403 });
-  }
-
   const { projectId, itemId } = await context.params;
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true },
-  });
-  if (!project) {
-    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  const access = await canMutateProjectTasks(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   const existing = await prisma.raidItem.findFirst({
@@ -87,12 +81,9 @@ export async function DELETE(
   if (response) return response;
 
   const { projectId, itemId } = await context.params;
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true },
-  });
-  if (!project) {
-    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  const access = await canMutateProjectTasks(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   const existing = await prisma.raidItem.findFirst({
@@ -103,8 +94,8 @@ export async function DELETE(
     return NextResponse.json({ error: "RAID 记录不存在" }, { status: 404 });
   }
 
-  if (!auth.permissions.canCreateProject && existing.ownerId !== auth.user.id) {
-    return NextResponse.json({ error: "仅项目经理及以上或记录负责人可删除" }, { status: 403 });
+  if (!access.isProjectManager && existing.ownerId !== auth.user.id) {
+    return NextResponse.json({ error: "仅项目负责人/PM/PMO 或记录负责人可删除" }, { status: 403 });
   }
 
   await prisma.raidItem.delete({ where: { id: itemId } });

@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { computeBudgetCapWarnings, loadProjectFinanceBundle } from "@/lib/project-finance";
+import { canManageProject } from "@/lib/project-access";
+import { evaluateBudgetCapGate } from "@/lib/project-governance";
 import { serializeBudgetLine } from "@/lib/serializers";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
@@ -15,6 +17,7 @@ const updateBudgetSchema = z.object({
   plannedAmount: z.coerce.number().min(0).max(1000000000).optional(),
   changeRaidItemId: z.string().nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
+  budgetCapOverrideReason: z.string().trim().max(1000).nullable().optional(),
 });
 
 export async function PATCH(
@@ -24,11 +27,12 @@ export async function PATCH(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "仅项目经理及以上角色可修改预算科目" }, { status: 403 });
+  const { projectId, budgetId } = await context.params;
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId, budgetId } = await context.params;
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     select: { id: true, code: true, name: true, status: true, portfolioId: true, programId: true },
@@ -79,15 +83,41 @@ export async function PATCH(
       }
     }
 
+    const nextAmount =
+      parsed.data.plannedAmount !== undefined
+        ? Math.round(parsed.data.plannedAmount * 100) / 100
+        : existing.plannedAmount;
+    const delta = Math.max(0, nextAmount - existing.plannedAmount);
+    const budgetCapWarnings =
+      delta > 0
+        ? await computeBudgetCapWarnings(auth.activeWorkspace.id, {
+            portfolioId: project.portfolioId,
+            programId: project.programId,
+            additionalBac: delta,
+          })
+        : [];
+    const capGate =
+      delta > 0
+        ? evaluateBudgetCapGate(budgetCapWarnings, parsed.data.budgetCapOverrideReason)
+        : { ok: true as const, overrideReason: null };
+    if (!capGate.ok) {
+      return NextResponse.json(
+        {
+          code: capGate.code,
+          error: capGate.error,
+          budgetCapWarnings: capGate.budgetCapWarnings,
+        },
+        { status: capGate.status }
+      );
+    }
+
     const updated = await prisma.budgetLine.update({
       where: { id: budgetId },
       data: {
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
         ...(parsed.data.type !== undefined ? { type: parsed.data.type } : {}),
         ...(parsed.data.category !== undefined ? { category: parsed.data.category } : {}),
-        ...(parsed.data.plannedAmount !== undefined
-          ? { plannedAmount: Math.round(parsed.data.plannedAmount * 100) / 100 }
-          : {}),
+        ...(parsed.data.plannedAmount !== undefined ? { plannedAmount: nextAmount } : {}),
         ...(parsed.data.changeRaidItemId !== undefined
           ? { changeRaidItemId: parsed.data.changeRaidItemId || null }
           : {}),
@@ -98,14 +128,7 @@ export async function PATCH(
       },
     });
 
-    const [bundle, budgetCapWarnings] = await Promise.all([
-      loadProjectFinanceBundle(auth.activeWorkspace.id, projectId),
-      computeBudgetCapWarnings(auth.activeWorkspace.id, {
-        portfolioId: project.portfolioId,
-        programId: project.programId,
-        additionalBac: 0,
-      }),
-    ]);
+    const bundle = await loadProjectFinanceBundle(auth.activeWorkspace.id, projectId);
 
     await emitGovernanceEvent({
       audit: {
@@ -115,12 +138,14 @@ export async function PATCH(
         entityType: "FINANCE",
         entityId: updated.id,
         entityLabel: project.code,
-        summary: `变更项目「${project.name}」预算科目「${updated.name}」（¥${existing.plannedAmount.toLocaleString("zh-CN")} → ¥${updated.plannedAmount.toLocaleString("zh-CN")}）`,
+        summary: `变更项目「${project.name}」预算科目「${updated.name}」（¥${existing.plannedAmount.toLocaleString("zh-CN")} → ¥${updated.plannedAmount.toLocaleString("zh-CN")}）${capGate.overrideReason ? `（超帽特批：${capGate.overrideReason}）` : ""}`,
         metadata: {
           projectId,
           beforeAmount: existing.plannedAmount,
           afterAmount: updated.plannedAmount,
           changeRaidItemId: updated.changeRaidItemId,
+          budgetCapWarnings,
+          budgetCapOverrideReason: capGate.overrideReason,
         },
         ...getRequestAuditMeta(req),
       },
@@ -144,11 +169,12 @@ export async function DELETE(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "仅项目经理及以上角色可删除预算科目" }, { status: 403 });
+  const { projectId, budgetId } = await context.params;
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId, budgetId } = await context.params;
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     select: { id: true, code: true, name: true, status: true },

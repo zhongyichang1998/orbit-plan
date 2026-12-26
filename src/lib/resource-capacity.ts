@@ -173,6 +173,7 @@ export function classifyUtilization(utilizationPct: number): UtilizationLevel {
 
 export interface CapacityOverlayTaskInput {
   id: string;
+  parentId?: string | null;
   projectId: string;
   projectCode: string;
   projectName: string;
@@ -234,9 +235,14 @@ export function computeCapacityHeatmap(
     allocsByUser.set(alloc.userId, list);
   }
 
+  const parentTaskIds = new Set(
+    (overlays?.wbsTasks ?? [])
+      .map((t) => t.parentId)
+      .filter((id): id is string => Boolean(id))
+  );
   const tasksByUser = new Map<string, Array<CapacityOverlayTaskInput & { start: Date; end: Date; totalWorkdays: number }>>();
   for (const task of overlays?.wbsTasks ?? []) {
-    if (!task.assigneeId || task.type === "PHASE" || task.status === "DONE") continue;
+    if (!task.assigneeId || task.type === "PHASE" || parentTaskIds.has(task.id) || task.status === "DONE") continue;
     if (task.projectStatus && INACTIVE_PROJECT_STATUSES.has(task.projectStatus)) continue;
     if (!task.startDate || !task.endDate) continue;
     const est = task.estimatedHours ?? 0;

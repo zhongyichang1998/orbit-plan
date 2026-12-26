@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
+import { canManageProject } from "@/lib/project-access";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
@@ -13,11 +14,12 @@ export async function DELETE(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "仅项目经理及以上角色可删除费用记录" }, { status: 403 });
+  const { projectId, costId } = await context.params;
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId, costId } = await context.params;
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     select: { id: true, code: true, name: true },

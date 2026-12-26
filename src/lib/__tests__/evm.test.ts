@@ -141,6 +141,29 @@ describe("evm financial engine", () => {
     expect(frozen.pvBasis).toBe("FROZEN");
     expect(frozen.pvFrozen).toBe(true);
     expect(frozen.pv).toBe(25000);
+
+    // Missing pausedAt falls back to fallbackPausedAt (e.g. updatedAt) instead of drifting with asOfDate
+    const frozenFallback = computeProjectEvm({
+      ...baseInput,
+      isOnHold: true,
+      pausedAt: null,
+      fallbackPausedAt: "2026-12-05", // 4/20 = 0.20 elapsed
+      asOfDate: "2026-12-21",
+    });
+    expect(frozenFallback.pvBasis).toBe("FROZEN");
+    expect(frozenFallback.pvFrozen).toBe(true);
+    expect(frozenFallback.pv).toBe(20000);
+
+    // Missing both pausedAt and fallbackPausedAt falls back to startDate (0% elapsed)
+    const frozenStart = computeProjectEvm({
+      ...baseInput,
+      isOnHold: true,
+      pausedAt: null,
+      fallbackPausedAt: null,
+      asOfDate: "2026-12-21",
+    });
+    expect(frozenStart.pvFrozen).toBe(true);
+    expect(frozenStart.pv).toBe(0);
   });
 
   it("computes BAC, CAPEX/OPEX breakdown with approved labor, and EVM indicators", () => {

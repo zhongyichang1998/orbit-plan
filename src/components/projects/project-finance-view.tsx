@@ -246,6 +246,8 @@ export function ProjectFinanceView({
   const [bAmount, setBAmount] = React.useState("100000");
   const [bChangeRaidId, setBChangeRaidId] = React.useState("");
   const [bNotes, setBNotes] = React.useState("");
+  const [bCapWarningsPending, setBCapWarningsPending] = React.useState<string[]>([]);
+  const [bCapOverrideReason, setBCapOverrideReason] = React.useState("");
   const [capWarnings, setCapWarnings] = React.useState<string[]>([]);
   const [savingBudget, setSavingBudget] = React.useState(false);
 
@@ -313,6 +315,8 @@ export function ProjectFinanceView({
     setBAmount(line ? String(line.plannedAmount) : "100000");
     setBChangeRaidId(line?.changeRaidItemId ?? "");
     setBNotes(line?.notes ?? "");
+    setBCapWarningsPending([]);
+    setBCapOverrideReason("");
     setBudgetModalOpen(true);
   };
 
@@ -334,14 +338,21 @@ export function ProjectFinanceView({
           plannedAmount: Number(bAmount),
           changeRaidItemId: bChangeRaidId || null,
           notes: bNotes || null,
+          budgetCapOverrideReason: bCapOverrideReason.trim() || null,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 409 && data.code === "BUDGET_CAP_EXCEEDED") {
+          setBCapWarningsPending(Array.isArray(data.budgetCapWarnings) ? data.budgetCapWarnings : []);
+          return;
+        }
         setFeedback({ type: "err", text: data.error ?? "保存预算科目失败" });
         return;
       }
       setCapWarnings(Array.isArray(data.budgetCapWarnings) ? data.budgetCapWarnings : []);
+      setBCapWarningsPending([]);
+      setBCapOverrideReason("");
       setBudgetModalOpen(false);
       await reloadBundle();
       setFeedback({ type: "ok", text: editingBudget ? "预算科目已更新" : "已新增预算科目" });
@@ -858,9 +869,37 @@ export function ProjectFinanceView({
             <label className="text-xs font-medium">备注（可选）</label>
             <Textarea value={bNotes} onChange={(e) => setBNotes(e.target.value)} />
           </div>
+          {bCapWarningsPending.length > 0 ? (
+            <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                <span>触发预算帽超限预警，需填写特批理由后二次确认</span>
+              </div>
+              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-rose-800">
+                {bCapWarningsPending.map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+              </ul>
+              <Textarea
+                value={bCapOverrideReason}
+                onChange={(e) => setBCapOverrideReason(e.target.value)}
+                placeholder="必填：说明本次超预算帽的特批依据（将写入审计日志）"
+                required
+              />
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setBudgetModalOpen(false)}>取消</Button>
-            <Button type="submit" disabled={savingBudget}>{savingBudget ? "保存中…" : "保存"}</Button>
+            <Button
+              type="submit"
+              disabled={savingBudget || (bCapWarningsPending.length > 0 && !bCapOverrideReason.trim())}
+            >
+              {savingBudget
+                ? "保存中…"
+                : bCapWarningsPending.length > 0
+                  ? "确认超帽特批保存"
+                  : "保存"}
+            </Button>
           </div>
         </form>
       </Dialog>

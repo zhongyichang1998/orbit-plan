@@ -389,6 +389,13 @@ export function PortfoliosClient({
   const [rejectNotes, setRejectNotes] = React.useState("");
   const [busyDemandId, setBusyDemandId] = React.useState<string | null>(null);
 
+  // Budget-cap override modal for APPROVE
+  const [capApproveTarget, setCapApproveTarget] = React.useState<{
+    demand: DemandRequestDTO;
+    warnings: string[];
+  } | null>(null);
+  const [capApproveReason, setCapApproveReason] = React.useState("");
+
   // Convert demand modal
   const [convertDemand, setConvertDemand] = React.useState<DemandRequestDTO | null>(null);
   const [convCode, setConvCode] = React.useState("");
@@ -397,7 +404,17 @@ export function PortfoliosClient({
   const [convTemplate, setConvTemplate] = React.useState<ProjectTemplate>("WATERFALL");
   const [convStart, setConvStart] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [convEnd, setConvEnd] = React.useState(() => addDaysIso(new Date().toISOString().slice(0, 10), 45));
+  const [convCapWarnings, setConvCapWarnings] = React.useState<string[]>([]);
+  const [convCapOverrideReason, setConvCapOverrideReason] = React.useState("");
   const [converting, setConverting] = React.useState(false);
+
+  const activeProjectFinancials = React.useMemo(
+    () =>
+      projectFinancials.filter(
+        (pf) => pf.project.status !== "ARCHIVED" && pf.project.status !== "CANCELLED"
+      ),
+    [projectFinancials]
+  );
 
   // Portfolio dialog
   const [ptfModalOpen, setPtfModalOpen] = React.useState(false);
@@ -671,20 +688,33 @@ export function PortfoliosClient({
   const handleDemandAction = async (
     demand: DemandRequestDTO,
     action: DemandAction,
-    reviewNotes?: string
-  ) => {
+    reviewNotes?: string,
+    budgetCapOverrideReason?: string
+  ): Promise<boolean> => {
     setBusyDemandId(demand.id);
     setFeedback(null);
     try {
       const res = await fetch(`/api/v1/ppm/demands/${demand.id}/action`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, reviewNotes: reviewNotes ?? null }),
+        body: JSON.stringify({
+          action,
+          reviewNotes: reviewNotes ?? null,
+          ...(budgetCapOverrideReason ? { budgetCapOverrideReason } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
+        if (action === "APPROVE" && res.status === 409 && data.code === "BUDGET_CAP_EXCEEDED") {
+          setCapApproveTarget({
+            demand,
+            warnings: Array.isArray(data.budgetCapWarnings) ? data.budgetCapWarnings : [],
+          });
+          setCapApproveReason("");
+          return false;
+        }
         setFeedback({ type: "err", text: data.error ?? "操作失败" });
-        return;
+        return false;
       }
       await refreshDemands();
       const warnText = formatCapWarnings(data.budgetCapWarnings);
@@ -692,8 +722,24 @@ export function PortfoliosClient({
         type: "ok",
         text: `需求 ${demand.code} 已更新为「${DEMAND_STATUS_LABELS[data.demand.status as DemandStatus]}」${warnText ? `（预警：${warnText}）` : ""}`,
       });
+      return true;
     } finally {
       setBusyDemandId(null);
+    }
+  };
+
+  const handleConfirmCapApprove = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!capApproveTarget || !capApproveReason.trim()) return;
+    const ok = await handleDemandAction(
+      capApproveTarget.demand,
+      "APPROVE",
+      undefined,
+      capApproveReason.trim()
+    );
+    if (ok) {
+      setCapApproveTarget(null);
+      setCapApproveReason("");
     }
   };
 
@@ -730,14 +776,21 @@ export function PortfoliosClient({
           template: convTemplate,
           startDate: convStart,
           endDate: convEnd,
+          budgetCapOverrideReason: convCapOverrideReason.trim() || null,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 409 && data.code === "BUDGET_CAP_EXCEEDED") {
+          setConvCapWarnings(Array.isArray(data.budgetCapWarnings) ? data.budgetCapWarnings : []);
+          return;
+        }
         setFeedback({ type: "err", text: data.error ?? "转立项失败" });
         return;
       }
       const warnText = formatCapWarnings(data.budgetCapWarnings);
+      setConvCapWarnings([]);
+      setConvCapOverrideReason("");
       setConvertDemand(null);
       await refreshDemands();
       router.refresh();
@@ -1126,7 +1179,7 @@ export function PortfoliosClient({
                 <CardDescription>气泡面积代表项目预算 BAC，点击气泡直达项目工作台</CardDescription>
               </CardHeader>
               <CardContent>
-                <EvmQuadrantChart items={projectFinancials} />
+                <EvmQuadrantChart items={activeProjectFinancials} />
               </CardContent>
             </Card>
 
@@ -1546,6 +1599,8 @@ export function PortfoliosClient({
                                     setConvTemplate("WATERFALL");
                                     setConvStart(today);
                                     setConvEnd(addDaysIso(today, 45));
+                                    setConvCapWarnings([]);
+                                    setConvCapOverrideReason("");
                                   }}
                                 >
                                   <Rocket className="h-3 w-3" />
@@ -2148,10 +2203,89 @@ export function PortfoliosClient({
               ))}
             </Select>
           </div>
+          {convCapWarnings.length > 0 ? (
+            <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                <span>触发预算帽超限预警，需填写特批理由后二次确认立项</span>
+              </div>
+              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-rose-800">
+                {convCapWarnings.map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+              </ul>
+              <Textarea
+                value={convCapOverrideReason}
+                onChange={(e) => setConvCapOverrideReason(e.target.value)}
+                placeholder="必填：说明本次超预算帽特批立项的依据（将写入审计日志）"
+                required
+              />
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setConvertDemand(null)}>取消</Button>
-            <Button type="submit" disabled={converting || !convEnd || !convOwnerId}>
-              {converting ? "立项中…" : "确认立项并创建项目"}
+            <Button
+              type="submit"
+              disabled={
+                converting ||
+                !convEnd ||
+                !convOwnerId ||
+                (convCapWarnings.length > 0 && !convCapOverrideReason.trim())
+              }
+            >
+              {converting
+                ? "立项中…"
+                : convCapWarnings.length > 0
+                  ? "确认超帽特批立项"
+                  : "确认立项并创建项目"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Budget Cap Override Dialog for Demand Approval */}
+      <Dialog
+        open={Boolean(capApproveTarget)}
+        onClose={() => setCapApproveTarget(null)}
+        title="超预算帽特批批准"
+        description={
+          capApproveTarget
+            ? `需求 ${capApproveTarget.demand.code}（预算 ${fmtMoney(capApproveTarget.demand.estimatedBudget)}）将超出所属组合/项目群预算帽`
+            : undefined
+        }
+      >
+        <form onSubmit={handleConfirmCapApprove} className="space-y-4">
+          {capApproveTarget ? (
+            <div className="space-y-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                <span>超帽预警明细</span>
+              </div>
+              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-rose-800">
+                {capApproveTarget.warnings.map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">特批理由（必填，写入审计日志）</label>
+            <Textarea
+              value={capApproveReason}
+              onChange={(e) => setCapApproveReason(e.target.value)}
+              placeholder="例如：经投资委员会决议批准从预备池调剂预算"
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setCapApproveTarget(null)}>
+              取消
+            </Button>
+            <Button
+              type="submit"
+              disabled={!capApproveReason.trim() || busyDemandId === capApproveTarget?.demand.id}
+            >
+              {busyDemandId === capApproveTarget?.demand.id ? "批准中…" : "确认特批批准"}
             </Button>
           </div>
         </form>

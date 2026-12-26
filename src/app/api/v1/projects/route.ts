@@ -8,6 +8,10 @@ import { buildTemplateTasks } from "@/lib/project-templates";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
 import { validateProgramPortfolioHierarchy } from "@/lib/project-finance";
 import { ensureProjectMember } from "@/lib/project-access";
+import {
+  resolveInitialAutoScheduleDates,
+  validateProjectCreateStatus,
+} from "@/lib/project-governance";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import type { ProjectStatus } from "@/types/domain";
 
@@ -37,7 +41,7 @@ const createProjectSchema = z.object({
   endDate: z.string().nullable().optional(),
   portfolioId: z.string().nullable().optional(),
   programId: z.string().nullable().optional(),
-  autoScheduleDates: z.boolean().optional().default(true),
+  autoScheduleDates: z.boolean().optional(),
   autoLaborCosting: z.boolean().optional().default(true),
   template: z.enum(["BLANK", "AGILE", "WATERFALL"]).optional().default("BLANK"),
 });
@@ -100,24 +104,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Demand Intake Gate: ordinary PMs cannot directly bypass the demand pool to open ACTIVE enterprise projects
+    // Demand Intake Gate: ordinary PMs can only create PLANNING projects when demand intake is enforced
     const workspaceRow = await prisma.workspace.findUnique({
       where: { id: auth.activeWorkspace.id },
       select: { type: true, enforceDemandIntake: true },
     });
-    if (
-      workspaceRow?.type === "ENTERPRISE" &&
-      workspaceRow.enforceDemandIntake &&
-      parsed.data.status === "ACTIVE" &&
-      !auth.permissions.canManagePortfolio
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "当前企业空间已启用立项需求门禁，普通项目经理不可绕过需求池直接创建「进行中」项目（请先创建「规划中」项目，或提交立项需求经 PMO 审批后转化）",
-        },
-        { status: 403 }
-      );
+    const statusCheck = validateProjectCreateStatus({
+      workspaceType: workspaceRow?.type === "ENTERPRISE" ? "ENTERPRISE" : "PERSONAL",
+      enforceDemandIntake: Boolean(workspaceRow?.enforceDemandIntake),
+      canManagePortfolio: auth.permissions.canManagePortfolio,
+      status: parsed.data.status,
+    });
+    if (!statusCheck.ok) {
+      return NextResponse.json({ error: statusCheck.error }, { status: statusCheck.status });
     }
 
     const code = parsed.data.code.toUpperCase();
@@ -161,6 +160,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "计划结束日期不能早于开始日期" }, { status: 400 });
     }
 
+    const autoScheduleDates = resolveInitialAutoScheduleDates(
+      endDate !== null,
+      parsed.data.autoScheduleDates
+    );
+
     const project = await prisma.$transaction(async (tx) => {
       const created = await tx.project.create({
         data: {
@@ -171,12 +175,13 @@ export async function POST(req: NextRequest) {
           name: parsed.data.name,
           description: parsed.data.description ?? null,
           status: parsed.data.status,
+          pausedAt: parsed.data.status === "ON_HOLD" ? new Date() : null,
           ragStatus: parsed.data.ragStatus,
           priority: parsed.data.priority,
           ownerId,
           startDate,
           endDate,
-          autoScheduleDates: parsed.data.autoScheduleDates,
+          autoScheduleDates,
           autoLaborCosting: parsed.data.autoLaborCosting,
           progress: 0,
         },

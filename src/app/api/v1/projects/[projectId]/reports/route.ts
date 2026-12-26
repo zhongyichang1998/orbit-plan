@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
+import { canManageProject } from "@/lib/project-access";
 import { parseOptionalDate, serializeStatusReport } from "@/lib/serializers";
 import {
   emitGovernanceEvent,
@@ -59,11 +60,12 @@ export async function POST(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "仅项目经理及以上角色可发布项目周报" }, { status: 403 });
+  const { projectId } = await context.params;
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId } = await context.params;
   const workspaceId = auth.activeWorkspace.id;
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId },

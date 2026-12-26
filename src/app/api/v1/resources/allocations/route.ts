@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { canManageProject } from "@/lib/project-access";
 import { detectAllocationConflicts } from "@/lib/resource-capacity";
 import { parseOptionalDate, serializeAllocation } from "@/lib/serializers";
 import type { AllocationConflictDTO, AllocationStatus } from "@/types/domain";
@@ -66,10 +67,6 @@ export async function POST(req: NextRequest) {
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "仅项目经理及以上角色可分配资源" }, { status: 403 });
-  }
-
   const workspaceId = auth.activeWorkspace.id;
 
   try {
@@ -80,6 +77,11 @@ export async function POST(req: NextRequest) {
         { error: parsed.error.issues[0]?.message ?? "参数校验失败" },
         { status: 400 }
       );
+    }
+
+    const access = await canManageProject(auth, parsed.data.projectId);
+    if (!access.ok) {
+      return NextResponse.json({ error: access.error }, { status: access.status });
     }
 
     const userId = parsed.data.userId || null;
@@ -146,14 +148,24 @@ export async function POST(req: NextRequest) {
 
     let conflicts: AllocationConflictDTO | null = null;
     if (userId) {
-      const existingAllocs = await prisma.resourceAllocation.findMany({
-        where: {
-          workspaceId,
-          userId,
-          project: { status: { in: ["PLANNING", "ACTIVE"] } },
-        },
-        include: allocationInclude,
-      });
+      const [existingAllocs, holidays, timeOffs] = await Promise.all([
+        prisma.resourceAllocation.findMany({
+          where: {
+            workspaceId,
+            userId,
+            project: { status: { in: ["PLANNING", "ACTIVE"] } },
+          },
+          include: allocationInclude,
+        }),
+        prisma.workspaceHoliday.findMany({
+          where: { workspaceId },
+          select: { date: true, name: true, isWorkday: true },
+        }),
+        prisma.userTimeOff.findMany({
+          where: { workspaceId, userId },
+          select: { userId: true, startDate: true, endDate: true, reason: true },
+        }),
+      ]);
       conflicts = detectAllocationConflicts(
         { userId, weeklyCapacityHours: profile?.weeklyCapacityHours ?? 40 },
         existingAllocs.map(serializeAllocation),
@@ -164,7 +176,8 @@ export async function POST(req: NextRequest) {
           startDate,
           endDate,
           allocatedHoursPerWeek: hoursPerWeek,
-        }
+        },
+        { holidays, timeOffs }
       );
     }
 

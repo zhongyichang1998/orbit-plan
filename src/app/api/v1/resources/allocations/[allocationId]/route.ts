@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { canManageProject } from "@/lib/project-access";
 import { detectAllocationConflicts } from "@/lib/resource-capacity";
 import { parseOptionalDate, serializeAllocation } from "@/lib/serializers";
 import type { AllocationConflictDTO, AllocationStatus } from "@/types/domain";
@@ -37,10 +38,6 @@ export async function PATCH(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "仅项目经理及以上角色可调整资源分配" }, { status: 403 });
-  }
-
   const workspaceId = auth.activeWorkspace.id;
   const { allocationId } = await context.params;
   const existing = await prisma.resourceAllocation.findFirst({
@@ -49,6 +46,11 @@ export async function PATCH(
   });
   if (!existing) {
     return NextResponse.json({ error: "资源分配记录不存在" }, { status: 404 });
+  }
+
+  const access = await canManageProject(auth, existing.projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   try {
@@ -134,15 +136,25 @@ export async function PATCH(
 
     let conflicts: AllocationConflictDTO | null = null;
     if (nextUserId) {
-      const existingAllocs = await prisma.resourceAllocation.findMany({
-        where: {
-          workspaceId,
-          userId: nextUserId,
-          id: { not: allocationId },
-          project: { status: { in: ["PLANNING", "ACTIVE"] } },
-        },
-        include: allocationInclude,
-      });
+      const [existingAllocs, holidays, timeOffs] = await Promise.all([
+        prisma.resourceAllocation.findMany({
+          where: {
+            workspaceId,
+            userId: nextUserId,
+            id: { not: allocationId },
+            project: { status: { in: ["PLANNING", "ACTIVE"] } },
+          },
+          include: allocationInclude,
+        }),
+        prisma.workspaceHoliday.findMany({
+          where: { workspaceId },
+          select: { date: true, name: true, isWorkday: true },
+        }),
+        prisma.userTimeOff.findMany({
+          where: { workspaceId, userId: nextUserId },
+          select: { userId: true, startDate: true, endDate: true, reason: true },
+        }),
+      ]);
       conflicts = detectAllocationConflicts(
         { userId: nextUserId, weeklyCapacityHours: profile?.weeklyCapacityHours ?? 40 },
         existingAllocs.map(serializeAllocation),
@@ -154,7 +166,8 @@ export async function PATCH(
           endDate: nextEnd,
           allocatedHoursPerWeek: nextHours,
           excludeAllocationId: allocationId,
-        }
+        },
+        { holidays, timeOffs }
       );
     }
 
@@ -238,10 +251,6 @@ export async function DELETE(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "仅项目经理及以上角色可删除资源分配" }, { status: 403 });
-  }
-
   const workspaceId = auth.activeWorkspace.id;
   const { allocationId } = await context.params;
   const existing = await prisma.resourceAllocation.findFirst({
@@ -250,6 +259,11 @@ export async function DELETE(
   });
   if (!existing) {
     return NextResponse.json({ error: "资源分配记录不存在" }, { status: 404 });
+  }
+
+  const access = await canManageProject(auth, existing.projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   await prisma.resourceAllocation.delete({ where: { id: allocationId } });

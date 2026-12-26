@@ -9,6 +9,10 @@ import {
   validateProgramPortfolioHierarchy,
 } from "@/lib/project-finance";
 import { ensureProjectMember } from "@/lib/project-access";
+import {
+  evaluateBudgetCapGate,
+  resolveInitialAutoScheduleDates,
+} from "@/lib/project-governance";
 import { parseOptionalDate, serializeDemandRequest, serializeProject } from "@/lib/serializers";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
 import {
@@ -37,6 +41,8 @@ const actionSchema = z.object({
   template: z.enum(["BLANK", "AGILE", "WATERFALL"]).optional().default("WATERFALL"),
   startDate: z.string().nullable().optional(),
   endDate: z.string().nullable().optional(),
+  autoScheduleDates: z.boolean().optional(),
+  budgetCapOverrideReason: z.string().trim().max(1000).nullable().optional(),
 });
 
 export async function POST(
@@ -147,6 +153,25 @@ export async function POST(
         programId: hierarchy.programId,
         additionalBac: existing.estimatedBudget,
       });
+      const capGate = evaluateBudgetCapGate(
+        budgetCapWarnings,
+        parsed.data.budgetCapOverrideReason
+      );
+      if (!capGate.ok) {
+        return NextResponse.json(
+          {
+            code: capGate.code,
+            error: capGate.error,
+            budgetCapWarnings: capGate.budgetCapWarnings,
+          },
+          { status: capGate.status }
+        );
+      }
+
+      const autoScheduleDates = resolveInitialAutoScheduleDates(
+        true,
+        parsed.data.autoScheduleDates
+      );
 
       const result = await prisma.$transaction(async (tx) => {
         const createdProject = await tx.project.create({
@@ -163,7 +188,7 @@ export async function POST(
             ownerId,
             startDate,
             endDate,
-            autoScheduleDates: true,
+            autoScheduleDates,
             autoLaborCosting: true,
             progress: 0,
           },
@@ -266,14 +291,16 @@ export async function POST(
           entityType: "DEMAND",
           entityId: result.updatedDemand.id,
           entityLabel: `${result.updatedDemand.code} → ${result.freshProject.code}`,
-          summary: `需求「${result.updatedDemand.title}」一键立项转化为项目 ${result.freshProject.code}`,
+          summary: `需求「${result.updatedDemand.title}」一键立项转化为项目 ${result.freshProject.code}${capGate.overrideReason ? `（超帽特批：${capGate.overrideReason}）` : ""}`,
           metadata: {
             demandCode: result.updatedDemand.code,
             projectId: result.freshProject.id,
             projectCode: result.freshProject.code,
             ownerId,
             template: parsed.data.template,
+            autoScheduleDates,
             budgetCapWarnings,
+            budgetCapOverrideReason: capGate.overrideReason,
           },
           ...getRequestAuditMeta(req),
         },
@@ -309,6 +336,29 @@ export async function POST(
       });
     }
 
+    const budgetCapWarnings =
+      action === "APPROVE"
+        ? await computeBudgetCapWarnings(workspaceId, {
+            portfolioId: existing.portfolioId,
+            programId: existing.programId,
+            additionalBac: existing.estimatedBudget,
+          })
+        : [];
+    const capGate =
+      action === "APPROVE"
+        ? evaluateBudgetCapGate(budgetCapWarnings, parsed.data.budgetCapOverrideReason)
+        : { ok: true as const, overrideReason: null };
+    if (!capGate.ok) {
+      return NextResponse.json(
+        {
+          code: capGate.code,
+          error: capGate.error,
+          budgetCapWarnings: capGate.budgetCapWarnings,
+        },
+        { status: capGate.status }
+      );
+    }
+
     const updated = await prisma.demandRequest.update({
       where: { id: existing.id },
       data: {
@@ -325,15 +375,6 @@ export async function POST(
       },
       include: demandInclude,
     });
-
-    const budgetCapWarnings =
-      action === "APPROVE"
-        ? await computeBudgetCapWarnings(workspaceId, {
-            portfolioId: updated.portfolioId,
-            programId: updated.programId,
-            additionalBac: updated.estimatedBudget,
-          })
-        : [];
 
     const actionAuditMap = {
       SUBMIT: "DEMAND_SUBMITTED",
@@ -356,8 +397,14 @@ export async function POST(
         entityType: "DEMAND",
         entityId: updated.id,
         entityLabel: updated.code,
-        summary: `需求「${updated.code} ${updated.title}」状态变更为 ${updated.status}`,
-        metadata: { code: updated.code, status: updated.status, reviewNotes: updated.reviewNotes },
+        summary: `需求「${updated.code} ${updated.title}」状态变更为 ${updated.status}${capGate.overrideReason ? `（超帽特批：${capGate.overrideReason}）` : ""}`,
+        metadata: {
+          code: updated.code,
+          status: updated.status,
+          reviewNotes: updated.reviewNotes,
+          budgetCapWarnings,
+          budgetCapOverrideReason: capGate.overrideReason,
+        },
         ...getRequestAuditMeta(req),
       },
       ...(recipientIds.length > 0

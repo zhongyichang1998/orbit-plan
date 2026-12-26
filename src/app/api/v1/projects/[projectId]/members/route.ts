@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
+import { canManageProject } from "@/lib/project-access";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
@@ -55,19 +56,17 @@ export async function POST(
   if (response) return response;
 
   const { projectId } = await context.params;
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
+  }
+
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     select: { id: true, code: true, name: true, ownerId: true },
   });
   if (!project) {
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
-  }
-
-  const canManage =
-    auth.permissions.canManagePortfolio ||
-    (auth.permissions.canCreateProject && project.ownerId === auth.user.id);
-  if (!canManage) {
-    return NextResponse.json({ error: "仅项目负责人或 PMO 及以上角色可维护项目成员" }, { status: 403 });
   }
 
   try {
@@ -146,19 +145,17 @@ export async function DELETE(
     return NextResponse.json({ error: "缺少 userId 参数" }, { status: 400 });
   }
 
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
+  }
+
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     select: { id: true, code: true, name: true, ownerId: true },
   });
   if (!project) {
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
-  }
-
-  const canManage =
-    auth.permissions.canManagePortfolio ||
-    (auth.permissions.canCreateProject && project.ownerId === auth.user.id);
-  if (!canManage) {
-    return NextResponse.json({ error: "仅项目负责人或 PMO 及以上角色可移除项目成员" }, { status: 403 });
   }
 
   if (userId === project.ownerId) {

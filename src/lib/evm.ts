@@ -180,6 +180,7 @@ export function computeProjectEvm(input: {
   }>;
   isOnHold?: boolean;
   pausedAt?: Date | string | null;
+  fallbackPausedAt?: Date | string | null;
   asOfDate?: Date | string;
 }): EvmMetricsDTO {
   let capexPlanned = 0;
@@ -223,8 +224,9 @@ export function computeProjectEvm(input: {
   opexActual += approvedOpexLaborCost;
   actualByCat.set("LABOR", (actualByCat.get("LABOR") ?? 0) + approvedLaborCost);
 
-  const effectiveAsOf =
-    input.isOnHold && input.pausedAt ? input.pausedAt : (input.asOfDate ?? new Date());
+  const effectiveAsOf = input.isOnHold
+    ? (input.pausedAt ?? input.fallbackPausedAt ?? input.startDate ?? input.asOfDate ?? new Date())
+    : (input.asOfDate ?? new Date());
 
   const baselinePct = input.baselineTasks
     ? computeTimePhasedPlannedPct(input.baselineTasks, effectiveAsOf)

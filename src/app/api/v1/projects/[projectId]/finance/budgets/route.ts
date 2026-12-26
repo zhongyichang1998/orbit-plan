@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { computeBudgetCapWarnings, loadProjectFinanceBundle } from "@/lib/project-finance";
+import { canManageProject } from "@/lib/project-access";
+import { evaluateBudgetCapGate } from "@/lib/project-governance";
 import { serializeBudgetLine } from "@/lib/serializers";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
@@ -15,6 +17,7 @@ const createBudgetSchema = z.object({
   plannedAmount: z.coerce.number().min(0, "预算金额不能为负数").max(1000000000),
   changeRaidItemId: z.string().nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
+  budgetCapOverrideReason: z.string().trim().max(1000).nullable().optional(),
 });
 
 export async function GET(
@@ -40,11 +43,12 @@ export async function POST(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "仅项目经理及以上角色可维护预算科目" }, { status: 403 });
+  const { projectId } = await context.params;
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId } = await context.params;
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     select: { id: true, code: true, name: true, status: true, portfolioId: true, programId: true },
@@ -89,6 +93,26 @@ export async function POST(
     }
 
     const plannedAmount = Math.round(parsed.data.plannedAmount * 100) / 100;
+    const budgetCapWarnings = await computeBudgetCapWarnings(auth.activeWorkspace.id, {
+      portfolioId: project.portfolioId,
+      programId: project.programId,
+      additionalBac: plannedAmount,
+    });
+    const capGate = evaluateBudgetCapGate(
+      budgetCapWarnings,
+      parsed.data.budgetCapOverrideReason
+    );
+    if (!capGate.ok) {
+      return NextResponse.json(
+        {
+          code: capGate.code,
+          error: capGate.error,
+          budgetCapWarnings: capGate.budgetCapWarnings,
+        },
+        { status: capGate.status }
+      );
+    }
+
     const created = await prisma.budgetLine.create({
       data: {
         projectId,
@@ -104,14 +128,7 @@ export async function POST(
       },
     });
 
-    const [bundle, budgetCapWarnings] = await Promise.all([
-      loadProjectFinanceBundle(auth.activeWorkspace.id, projectId),
-      computeBudgetCapWarnings(auth.activeWorkspace.id, {
-        portfolioId: project.portfolioId,
-        programId: project.programId,
-        additionalBac: 0,
-      }),
-    ]);
+    const bundle = await loadProjectFinanceBundle(auth.activeWorkspace.id, projectId);
 
     await emitGovernanceEvent({
       audit: {
@@ -121,13 +138,15 @@ export async function POST(
         entityType: "FINANCE",
         entityId: created.id,
         entityLabel: project.code,
-        summary: `为项目「${project.name}」新增预算科目「${created.name}」¥${plannedAmount.toLocaleString("zh-CN")}（${created.type}）`,
+        summary: `为项目「${project.name}」新增预算科目「${created.name}」¥${plannedAmount.toLocaleString("zh-CN")}（${created.type}）${capGate.overrideReason ? `（超帽特批：${capGate.overrideReason}）` : ""}`,
         metadata: {
           projectId,
           type: created.type,
           category: created.category,
           plannedAmount,
           changeRaidItemId: created.changeRaidItemId,
+          budgetCapWarnings,
+          budgetCapOverrideReason: capGate.overrideReason,
         },
         ...getRequestAuditMeta(req),
       },

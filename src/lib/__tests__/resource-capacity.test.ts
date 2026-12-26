@@ -447,4 +447,73 @@ describe("resource-capacity", () => {
     expect(conflict.weeks[0].capacityHours).toBe(16);
     expect(conflict.weeks[0].utilizationPct).toBe(125);
   });
+
+  it("excludes nested parent TASK nodes from WBS demand overlay and triggers holiday-based allocation conflict", () => {
+    const u1 = makeProfile({ userId: "u-1", weeklyCapacityHours: 40 });
+    const u2 = makeProfile({
+      userId: "u-2",
+      weeklyCapacityHours: 40,
+      user: { id: "u-2", name: "林策", email: "dev2@test.local", avatarUrl: null },
+    });
+    const buckets = buildWeekBuckets("2026-12-21", 1);
+    const heatmap = computeCapacityHeatmap([u1], [], buckets, {
+      wbsTasks: [
+        {
+          id: "task-parent",
+          parentId: null,
+          projectId: "prj-1",
+          projectCode: "PRJ-1",
+          projectName: "核心平台",
+          projectStatus: "ACTIVE",
+          wbsCode: "1",
+          title: "父级汇总任务",
+          assigneeId: "u-1",
+          status: "IN_PROGRESS",
+          type: "TASK",
+          startDate: "2026-12-21",
+          endDate: "2026-12-25",
+          estimatedHours: 40,
+        },
+        {
+          id: "task-child",
+          parentId: "task-parent",
+          projectId: "prj-1",
+          projectCode: "PRJ-1",
+          projectName: "核心平台",
+          projectStatus: "ACTIVE",
+          wbsCode: "1.1",
+          title: "叶子任务",
+          assigneeId: "u-1",
+          status: "IN_PROGRESS",
+          type: "TASK",
+          startDate: "2026-12-21",
+          endDate: "2026-12-25",
+          estimatedHours: 24,
+        },
+      ],
+    });
+    expect(heatmap.rows[0].cells[0].taskDemandHours).toBe(24);
+    expect(heatmap.rows[0].cells[0].taskItems?.map((i) => i.taskId)).toEqual(["task-child"]);
+
+    // Holiday reduces week cap to 32h -> 36h allocation overflows for u-2
+    const holidayConflict = detectAllocationConflicts(
+      u2,
+      [],
+      {
+        projectId: "prj-1",
+        projectCode: "PRJ-1",
+        projectName: "核心平台",
+        startDate: "2026-12-21",
+        endDate: "2026-12-25",
+        allocatedHoursPerWeek: 36,
+      },
+      {
+        holidays: [{ date: "2026-12-25", name: "假期", isWorkday: false }],
+        timeOffs: [{ userId: "u-1", startDate: "2026-12-22", endDate: "2026-12-22", reason: "年假" }],
+      }
+    );
+    expect(holidayConflict.hasConflict).toBe(true);
+    expect(holidayConflict.weeks[0].capacityHours).toBe(32);
+    expect(holidayConflict.weeks[0].utilizationPct).toBe(113);
+  });
 });

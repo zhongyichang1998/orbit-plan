@@ -2,6 +2,7 @@ import { getISOWeek, getISOWeekYear } from "date-fns";
 import { prisma } from "@/lib/db";
 import { computeProjectEvm, computeProjectLaborCosts } from "@/lib/evm";
 import { computePortfolioRollups, evaluateKillCriteria } from "@/lib/ppm";
+import { selectTrueLeafTasks } from "@/lib/project-governance";
 import { getEffectiveHourlyRate } from "@/lib/resource-capacity";
 import { formatUtcDateKey, normalizeWeekStart } from "@/lib/timesheet";
 import {
@@ -275,6 +276,7 @@ export async function loadProjectFinanceBundle(
       id: true,
       status: true,
       pausedAt: true,
+      updatedAt: true,
       progress: true,
       startDate: true,
       endDate: true,
@@ -294,8 +296,10 @@ export async function loadProjectFinanceBundle(
         },
       },
       tasks: {
-        where: { type: { not: "PHASE" } },
         select: {
+          id: true,
+          parentId: true,
+          type: true,
           startDate: true,
           endDate: true,
           estimatedHours: true,
@@ -365,6 +369,7 @@ export async function loadProjectFinanceBundle(
   const baselineLeafTasks = activeBaseline
     ? selectLeafBaselineTasks(activeBaseline.snapshots)
     : undefined;
+  const leafWbsTasks = selectTrueLeafTasks(project.tasks);
 
   const evm = computeProjectEvm({
     budgetLines: budgetLinesRaw.map((b) => ({
@@ -387,9 +392,10 @@ export async function loadProjectFinanceBundle(
     startDate: project.startDate,
     endDate: project.endDate,
     baselineTasks: baselineLeafTasks,
-    wbsTasks: project.tasks,
+    wbsTasks: leafWbsTasks,
     isOnHold: project.status === "ON_HOLD",
     pausedAt: project.pausedAt,
+    fallbackPausedAt: project.updatedAt,
   });
 
   const bundle: ProjectFinanceBundle = {
@@ -467,6 +473,8 @@ export async function loadWorkspacePpmOverview(
           },
           tasks: {
             select: {
+              id: true,
+              parentId: true,
               type: true,
               status: true,
               startDate: true,
@@ -548,7 +556,7 @@ export async function loadWorkspacePpmOverview(
 
   const projectFinancials: ProjectFinancialSummaryDTO[] = projectsRaw.map((p) => {
     const labor = computeProjectLaborCosts(tsByProject.get(p.id) ?? [], rateMap);
-    const leafTasks = p.tasks.filter((t) => t.type !== "PHASE");
+    const leafTasks = selectTrueLeafTasks(p.tasks);
     const totalEstimatedHours =
       Math.round(leafTasks.reduce((sum, t) => sum + Math.max(0, t.estimatedHours ?? 0), 0) * 10) /
       10;
@@ -581,6 +589,7 @@ export async function loadWorkspacePpmOverview(
       wbsTasks: leafTasks,
       isOnHold: p.status === "ON_HOLD",
       pausedAt: p.pausedAt,
+      fallbackPausedAt: p.updatedAt,
     });
 
     const criticalRaidCount = p.raidItems.filter((r) => r.severity === "CRITICAL").length;
