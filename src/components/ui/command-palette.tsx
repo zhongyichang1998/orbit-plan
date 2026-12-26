@@ -1,9 +1,27 @@
 "use client";
 
 import * as React from "react";
-import { Building2, CornerDownLeft, Palette, Search, User } from "lucide-react";
+import { toast } from "sonner";
+import {
+  Building2,
+  CornerDownLeft,
+  Keyboard,
+  Maximize2,
+  Monitor,
+  Moon,
+  Palette,
+  Plus,
+  Search,
+  Sun,
+  User,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
-import { FRESH_THEMES, useOrbitTheme, type OrbitThemeId } from "@/components/ui/theme-switcher";
+import {
+  ORBIT_ACCENTS,
+  useOrbitTheme,
+  type OrbitAccentId,
+  type OrbitAppearance,
+} from "@/components/ui/theme-switcher";
 import { ROLE_LABELS, type WorkspaceSummary } from "@/types/domain";
 
 export interface CommandNavItem {
@@ -21,6 +39,8 @@ interface CommandPaletteProps {
   activeWorkspaceId: string;
   onNavigate: (href: string) => void;
   onSwitchWorkspace: (workspace: WorkspaceSummary) => void;
+  onCreateWorkspace?: () => void;
+  onOpenShortcuts?: () => void;
 }
 
 interface PaletteEntry {
@@ -43,8 +63,18 @@ export function CommandPalette({
   activeWorkspaceId,
   onNavigate,
   onSwitchWorkspace,
+  onCreateWorkspace,
+  onOpenShortcuts,
 }: CommandPaletteProps) {
-  const { theme, setTheme } = useOrbitTheme();
+  const {
+    appearance,
+    resolvedAppearance,
+    setAppearance,
+    accent,
+    setAccent,
+    density,
+    setDensity,
+  } = useOrbitTheme();
   const [rendered, setRendered] = React.useState(open);
   const [closing, setClosing] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -71,6 +101,18 @@ export function CommandPalette({
   }, [open, rendered]);
 
   const entries = React.useMemo<PaletteEntry[]>(() => {
+    const appearanceActions: Array<{
+      id: OrbitAppearance;
+      label: string;
+      desc: string;
+      icon: React.ComponentType<{ className?: string }>;
+      kw: string;
+    }> = [
+      { id: "light", label: "外观：温润瓷白浅色", desc: "Porcelain Light", icon: Sun, kw: "light 浅色 瓷白 日间" },
+      { id: "dark", label: "外观：曜石深色模式", desc: "Obsidian Dark", icon: Moon, kw: "dark 深色 暗黑 曜石 夜间" },
+      { id: "system", label: "外观：跟随系统偏好", desc: "System Auto", icon: Monitor, kw: "system auto 跟随系统" },
+    ];
+
     const list: PaletteEntry[] = [
       ...navItems.map((item) => ({
         id: `nav-${item.href}`,
@@ -84,6 +126,52 @@ export function CommandPalette({
           onNavigate(item.href);
         },
       })),
+      ...(onCreateWorkspace
+        ? [
+            {
+              id: "act-create-ws",
+              group: "快捷行动",
+              label: "新建企业工作空间",
+              subtitle: "创建独立的团队协作与治理租户",
+              keywords: "create new workspace 新建 企业 空间 租户",
+              icon: Plus,
+              onSelect: () => {
+                onClose();
+                onCreateWorkspace();
+              },
+            },
+          ]
+        : []),
+      {
+        id: "act-toggle-density",
+        group: "快捷行动",
+        label: `切换信息密度（当前：${density === "balanced" ? "优雅平衡" : "高效紧凑"}）`,
+        subtitle: "影响工作台表格、甘特图与卡片留白",
+        keywords: "density compact balanced 密度 紧凑 优雅 留白",
+        icon: Maximize2,
+        onSelect: () => {
+          const next = density === "balanced" ? "compact" : "balanced";
+          setDensity(next);
+          toast.success(`信息密度已切换为「${next === "balanced" ? "优雅平衡" : "高效紧凑"}」`);
+          onClose();
+        },
+      },
+      ...(onOpenShortcuts
+        ? [
+            {
+              id: "act-shortcuts",
+              group: "快捷行动",
+              label: "查看键盘快捷键速查表",
+              subtitle: "快捷键 ?",
+              keywords: "shortcut keyboard help 快捷键 帮助 ?",
+              icon: Keyboard,
+              onSelect: () => {
+                onClose();
+                onOpenShortcuts();
+              },
+            },
+          ]
+        : []),
       ...workspaces.map((ws) => ({
         id: `ws-${ws.id}`,
         group: "切换工作空间",
@@ -97,17 +185,32 @@ export function CommandPalette({
           onSwitchWorkspace(ws);
         },
       })),
-      ...FRESH_THEMES.map((t) => ({
-        id: `theme-${t.id}`,
-        group: "清新配色主题",
-        label: `主题：${t.label}`,
-        subtitle: t.description,
-        keywords: `主题 配色 theme ${t.id} ${t.label} ${t.shortLabel} ${t.description}`.toLowerCase(),
-        swatch: t.swatch,
-        icon: Palette,
-        active: theme === (t.id as OrbitThemeId),
+      ...appearanceActions.map((a) => ({
+        id: `app-${a.id}`,
+        group: "外观与点缀色",
+        label: a.label,
+        subtitle: a.desc,
+        keywords: a.kw.toLowerCase(),
+        icon: a.icon,
+        active: appearance === a.id,
         onSelect: () => {
-          setTheme(t.id);
+          setAppearance(a.id);
+          toast.success(a.label.replace("外观：", "已切换至"));
+          onClose();
+        },
+      })),
+      ...ORBIT_ACCENTS.map((item) => ({
+        id: `accent-${item.id}`,
+        group: "外观与点缀色",
+        label: `点缀色：${item.label}`,
+        subtitle: item.description,
+        keywords: `主题 配色 点缀色 accent ${item.id} ${item.label} ${item.shortLabel}`.toLowerCase(),
+        swatch: resolvedAppearance === "dark" ? item.darkSwatch : item.lightSwatch,
+        icon: Palette,
+        active: accent === (item.id as OrbitAccentId),
+        onSelect: () => {
+          setAccent(item.id);
+          toast.success(`已应用「${item.label}」点缀色`);
           onClose();
         },
       })),
@@ -121,7 +224,24 @@ export function CommandPalette({
         entry.label.toLowerCase().includes(q) ||
         (entry.subtitle ?? "").toLowerCase().includes(q)
     );
-  }, [navItems, workspaces, activeWorkspaceId, theme, query, onClose, onNavigate, onSwitchWorkspace, setTheme]);
+  }, [
+    navItems,
+    workspaces,
+    activeWorkspaceId,
+    appearance,
+    resolvedAppearance,
+    accent,
+    density,
+    query,
+    onClose,
+    onNavigate,
+    onSwitchWorkspace,
+    onCreateWorkspace,
+    onOpenShortcuts,
+    setAppearance,
+    setAccent,
+    setDensity,
+  ]);
 
   React.useEffect(() => {
     setActiveIndex(0);
@@ -164,21 +284,21 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[12vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[11vh]"
       role="dialog"
       aria-modal="true"
-      aria-label="快捷命令面板"
+      aria-label="全能行动中心"
     >
       <div
         className={cn(
-          "fixed inset-0 bg-slate-900/20 backdrop-blur-[6px]",
+          "fixed inset-0 bg-[var(--backdrop-scrim)] backdrop-blur-[6px]",
           closing ? "orbit-backdrop-out" : "orbit-backdrop-in"
         )}
         onClick={onClose}
       />
       <div
         className={cn(
-          "relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--card-solid)]/95 shadow-[var(--shadow-float)] backdrop-blur-xl",
+          "relative z-10 w-full max-w-xl overflow-hidden rounded-[20px] border border-[var(--border-strong)] bg-[var(--card-elevated)] shadow-[var(--shadow-float)] backdrop-blur-2xl",
           closing ? "orbit-dialog-out" : "orbit-dialog-in"
         )}
       >
@@ -188,10 +308,10 @@ export function CommandPalette({
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索页面、切换工作空间或清新配色主题…"
-            className="w-full bg-transparent text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
+            placeholder="搜索页面、切换瓷白/曜石、点缀色、密度或执行操作…"
+            className="w-full bg-transparent text-sm text-[var(--foreground)] placeholder:text-[var(--subtle-foreground)] focus:outline-none"
           />
-          <kbd className="hidden rounded-md border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted-foreground)] sm:inline-block">
+          <kbd className="hidden rounded-md border border-[var(--border-strong)] bg-[var(--card-solid)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)] sm:inline-block">
             ESC
           </kbd>
         </div>
@@ -204,7 +324,7 @@ export function CommandPalette({
           ) : (
             grouped.map((group) => (
               <div key={group.name} className="mb-2 last:mb-0">
-                <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+                <div className="px-2.5 py-1.5 text-[11px] font-semibold tracking-wider text-[var(--subtle-foreground)]">
                   {group.name}
                 </div>
                 <div className="space-y-0.5">
@@ -221,20 +341,20 @@ export function CommandPalette({
                           "flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors duration-150",
                           selected
                             ? "bg-[var(--secondary)] text-[var(--secondary-foreground)]"
-                            : "text-[var(--foreground)] hover:bg-[var(--muted)]/80"
+                            : "text-[var(--foreground)] hover:bg-[var(--muted)]"
                         )}
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           {item.swatch ? (
                             <span
-                              className="h-4 w-4 shrink-0 rounded-full ring-2 ring-white/80"
+                              className="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white/50"
                               style={{ backgroundColor: item.swatch }}
                             />
                           ) : Icon ? (
                             <Icon className="h-4 w-4 shrink-0 opacity-80" />
                           ) : null}
                           <div className="min-w-0">
-                            <div className="truncate text-sm font-medium">{item.label}</div>
+                            <div className="truncate text-[13px] font-medium">{item.label}</div>
                             {item.subtitle ? (
                               <div className="truncate text-[11px] opacity-70">{item.subtitle}</div>
                             ) : null}
@@ -242,7 +362,7 @@ export function CommandPalette({
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
                           {item.active ? (
-                            <span className="rounded-full bg-[var(--primary)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--primary)]">
+                            <span className="rounded-full bg-[var(--primary)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--primary)]">
                               当前
                             </span>
                           ) : null}
@@ -259,9 +379,9 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--muted)]/40 px-4 py-2 text-[11px] text-[var(--muted-foreground)]">
-          <span>↑↓ 选择 · Enter 执行 · Esc 关闭</span>
-          <span>⌘K / Ctrl+K 随时唤醒</span>
+        <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--muted)]/45 px-4 py-2 text-[11px] text-[var(--muted-foreground)]">
+          <span>↑↓ 移动 · Enter 执行 · Esc 关闭</span>
+          <span className="font-mono">⌘K / ? 快捷键</span>
         </div>
       </div>
     </div>

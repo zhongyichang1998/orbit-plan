@@ -80,20 +80,20 @@ export function AnimatedTabs<T extends string>({
       className={cn(
         "relative inline-flex max-w-full flex-wrap items-center",
         isPill
-          ? "gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--muted)]/75 p-1 backdrop-blur-sm"
+          ? "gap-0.5 rounded-full border border-[var(--border)] bg-[var(--muted)] p-[3px]"
           : "w-full gap-1 border-b border-[var(--border)]",
         className
       )}
     >
-      {/* Sliding indicator */}
+      {/* Sliding Apple-style segmented indicator */}
       <span
         aria-hidden="true"
         className={cn(
           "pointer-events-none absolute transition-all duration-300",
           indicator.ready ? "opacity-100" : "opacity-0",
           isPill
-            ? "rounded-lg border border-[var(--border)] bg-[var(--card-solid)] shadow-[0_2px_8px_rgba(15,36,33,0.06)]"
-            : "bottom-0 h-[2.5px] rounded-full bg-[var(--primary)]"
+            ? "rounded-full bg-[var(--pill-active-bg)] shadow-[var(--pill-active-shadow)]"
+            : "bottom-0 h-[2px] rounded-full bg-[var(--primary)]"
         )}
         style={{
           transitionTimingFunction: "var(--ease-spring)",
@@ -124,19 +124,19 @@ export function AnimatedTabs<T extends string>({
             className={cn(
               "relative z-10 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40",
               isPill
-                ? "rounded-lg px-3 py-1.5 text-xs font-medium"
-                : "px-4 py-2.5 text-sm font-medium",
+                ? "rounded-full px-3 py-1.5 text-xs font-medium"
+                : "px-4 py-2.5 text-[13px] font-medium",
               active
-                ? "text-[var(--primary)]"
+                ? "font-semibold text-[var(--foreground)]"
                 : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             )}
           >
             {Icon ? (
               <Icon
                 className={cn(
-                  "shrink-0 transition-transform duration-200",
+                  "shrink-0 transition-colors duration-200",
                   isPill ? "h-3.5 w-3.5" : "h-4 w-4",
-                  active && "scale-105"
+                  active && "text-[var(--primary)]"
                 )}
               />
             ) : null}
@@ -144,12 +144,12 @@ export function AnimatedTabs<T extends string>({
             {badgeCount > 0 ? (
               <span
                 className={cn(
-                  "rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums transition-colors",
+                  "rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums transition-colors",
                   item.badgeTone === "danger"
-                    ? "bg-rose-100 text-rose-700"
+                    ? "bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
                     : active
                       ? "bg-[var(--secondary)] text-[var(--secondary-foreground)]"
-                      : "bg-[var(--card-solid)]/80 text-[var(--muted-foreground)]"
+                      : "bg-[var(--card-solid)] text-[var(--muted-foreground)]"
                 )}
               >
                 {badgeCount}

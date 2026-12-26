@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Orbit } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,11 +28,14 @@ export default function RegisterPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, password }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+      };
       if (!res.ok) {
-        setError(data.error ?? "注册失败，请检查输入信息");
+        setError(data.error ?? `注册失败（HTTP ${res.status}）`);
         return;
       }
+      toast.success("账号创建成功，正在进入个人空间");
       router.push("/my-day");
       router.refresh();
     } catch {
@@ -42,31 +46,31 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center px-4 py-12">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[var(--background)] px-4 py-12">
       <div className="fixed right-5 top-5 z-20">
         <ThemeSwitcher />
       </div>
 
-      <Link href="/" className="orbit-fade-up group mb-8 flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-[var(--primary-foreground)] shadow-[var(--shadow-primary)] transition-transform duration-300 group-hover:rotate-12 group-hover:scale-105">
+      <Link href="/" className="orbit-fade-up group mb-7 flex items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] shadow-[var(--shadow-primary)] transition-transform duration-300 group-hover:scale-105">
           <Orbit className="h-5 w-5" />
         </div>
         <div>
-          <div className="text-base font-semibold tracking-tight text-[var(--foreground)]">
+          <div className="text-[15px] font-bold tracking-tight text-[var(--foreground)]">
             星轨 · OrbitPlan
           </div>
-          <div className="text-xs text-[var(--muted-foreground)]">
+          <div className="text-xs text-[var(--subtle-foreground)]">
             注册后自动创建专属个人空间
           </div>
         </div>
       </Link>
 
-      <Card className="orbit-fade-up w-full max-w-md border-[var(--border-strong)] p-1 shadow-[var(--shadow-float)]">
-        <CardHeader>
-          <CardTitle>创建账号</CardTitle>
+      <Card className="orbit-fade-up w-full max-w-[400px] border-[var(--border-strong)] p-1 shadow-[var(--shadow-float)]">
+        <CardHeader className="pb-4">
+          <CardTitle className="text-lg">创建账号</CardTitle>
           <CardDescription>开启个人日常管理与企业级项目管理体验</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-4">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="reg-name" className="text-xs font-medium text-[var(--foreground)]">
@@ -98,7 +102,10 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="reg-password" className="text-xs font-medium text-[var(--foreground)]">
+              <label
+                htmlFor="reg-password"
+                className="text-xs font-medium text-[var(--foreground)]"
+              >
                 登录密码（至少 8 位）
               </label>
               <Input
@@ -114,7 +121,7 @@ export default function RegisterPage() {
             </div>
 
             {error ? (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="rounded-[10px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger)]">
                 {error}
               </div>
             ) : null}
@@ -124,7 +131,7 @@ export default function RegisterPage() {
             </Button>
           </form>
 
-          <p className="text-center text-xs text-[var(--muted-foreground)]">
+          <p className="pt-1 text-center text-xs text-[var(--muted-foreground)]">
             已有账号？{" "}
             <Link href="/login" className="font-medium text-[var(--primary)] hover:underline">
               返回登录
