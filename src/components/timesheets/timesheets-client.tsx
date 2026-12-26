@@ -8,11 +8,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Lock,
   Plus,
   RotateCcw,
   Save,
   Send,
+  ShieldAlert,
   Sparkles,
   Trash2,
   XCircle,
@@ -22,7 +24,9 @@ import {
   getInitials,
   TIMESHEET_STATUS_LABELS,
   TIMESHEET_STATUS_STYLES,
+  type BudgetType,
   type TimesheetDTO,
+  type TimesheetProjectApprovalDTO,
   type TimesheetStatus,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
@@ -62,12 +66,31 @@ interface HistoryItem {
   reviewComment: string | null;
 }
 
-interface ApprovalTimesheetItem extends TimesheetDTO {
+interface ApprovalTimesheetItem {
+  id: string;
+  timesheetId: string;
+  projectId: string;
+  project: { id: string; code: string; name: string; ownerId?: string | null };
+  userId: string;
+  user: { id: string; name: string; email: string };
+  weekStart: string;
+  status: TimesheetStatus;
+  totalHours: number;
+  submittedAt: string | null;
+  reviewedById: string | null;
+  reviewedBy: { id: string; name: string; email: string } | null;
+  reviewedAt: string | null;
+  reviewComment: string | null;
   departmentName: string | null;
   jobRoleName: string | null;
   weeklyCapacityHours: number;
+  weeklyTotalHours: number;
   effectiveHourlyRate: number;
   estimatedCost: number;
+  canReview: boolean;
+  canReopen: boolean;
+  isSelf: boolean;
+  entries: TimesheetDTO["entries"];
 }
 
 interface MatrixRow {
@@ -75,6 +98,7 @@ interface MatrixRow {
   projectId: string;
   taskId: string;
   billable: boolean;
+  costType: BudgetType;
   days: Record<string, string>;
 }
 
@@ -82,6 +106,8 @@ interface TimesheetsClientProps {
   currentUserId: string;
   canEdit: boolean;
   canApprove: boolean;
+  isPmoPlus: boolean;
+  financialClosedThrough: string | null;
   initialWeekStart: string;
   initialCapacityHours: number;
   initialTimesheet: TimesheetDTO | null;
@@ -110,7 +136,8 @@ function buildRowsFromTimesheet(ts: TimesheetDTO | null): MatrixRow[] {
 
   for (const entry of ts.entries) {
     const taskId = entry.taskId ?? "";
-    const groupKey = `${entry.projectId}__${taskId}__${entry.billable ? "1" : "0"}`;
+    const costType: BudgetType = entry.costType === "CAPEX" ? "CAPEX" : "OPEX";
+    const groupKey = `${entry.projectId}__${taskId}__${entry.billable ? "1" : "0"}__${costType}`;
     const dateKey = entry.workDate.slice(0, 10);
     const existing = rowMap.get(groupKey);
     if (existing) {
@@ -122,6 +149,7 @@ function buildRowsFromTimesheet(ts: TimesheetDTO | null): MatrixRow[] {
         projectId: entry.projectId,
         taskId,
         billable: entry.billable,
+        costType,
         days: { [dateKey]: String(round1(entry.hours)) },
       });
     }
@@ -134,6 +162,8 @@ export function TimesheetsClient({
   currentUserId,
   canEdit,
   canApprove,
+  isPmoPlus,
+  financialClosedThrough,
   initialWeekStart,
   initialCapacityHours,
   initialTimesheet,
@@ -163,15 +193,60 @@ export function TimesheetsClient({
   const [loadingApprovals, setLoadingApprovals] = React.useState(false);
   const [reviewBusyId, setReviewBusyId] = React.useState<string | null>(null);
 
-  // Reject dialog
+  // Reject & Reopen dialogs
   const [rejectTarget, setRejectTarget] = React.useState<ApprovalTimesheetItem | null>(null);
   const [rejectComment, setRejectComment] = React.useState("");
+  const [reopenTarget, setReopenTarget] = React.useState<ApprovalTimesheetItem | null>(null);
+  const [reopenComment, setReopenComment] = React.useState("");
 
   const weekDates = React.useMemo(() => getWeekDates(weekStart), [weekStart]);
   const weekEnd = weekDates[6] ?? weekStart;
 
+  const closedDateKey = financialClosedThrough ? financialClosedThrough.slice(0, 10) : null;
+  const isPeriodClosed = Boolean(closedDateKey && weekStart <= closedDateKey);
+
   const status: TimesheetStatus = timesheet?.status ?? "DRAFT";
-  const isLocked = status === "SUBMITTED" || status === "APPROVED" || !canEdit;
+  const projectApprovals: TimesheetProjectApprovalDTO[] = React.useMemo(
+    () => timesheet?.projectApprovals ?? [],
+    [timesheet]
+  );
+  const sliceByProject = React.useMemo(() => {
+    const map = new Map<string, TimesheetProjectApprovalDTO>();
+    for (const pa of projectApprovals) {
+      map.set(pa.projectId, pa);
+    }
+    return map;
+  }, [projectApprovals]);
+
+  const isRowLocked = React.useCallback(
+    (projectId: string) => {
+      if (isPeriodClosed || !canEdit) return true;
+      const sliceStatus = sliceByProject.get(projectId)?.status;
+      return sliceStatus === "SUBMITTED" || sliceStatus === "APPROVED";
+    },
+    [isPeriodClosed, canEdit, sliceByProject]
+  );
+
+  const isAllLocked =
+    isPeriodClosed ||
+    !canEdit ||
+    (rows.length > 0 && rows.every((r) => isRowLocked(r.projectId)) && projects.every((p) => {
+      const s = sliceByProject.get(p.id)?.status;
+      return s === "SUBMITTED" || s === "APPROVED";
+    }));
+  const hasUnlockedHours = React.useMemo(
+    () =>
+      !isPeriodClosed &&
+      canEdit &&
+      rows.some((r) => {
+        if (isRowLocked(r.projectId)) return false;
+        return weekDates.some((d) => {
+          const val = Number.parseFloat(r.days[d] ?? "");
+          return Number.isFinite(val) && val > 0;
+        });
+      }),
+    [isPeriodClosed, canEdit, rows, isRowLocked, weekDates]
+  );
 
   const tasksByProject = React.useMemo(() => {
     const map = new Map<string, TaskOption[]>();
@@ -243,15 +318,17 @@ export function TimesheetsClient({
   };
 
   const addEmptyRow = () => {
-    if (projects.length === 0) return;
+    const firstUnlocked = projects.find((p) => !isRowLocked(p.id)) ?? projects[0];
+    if (!firstUnlocked) return;
     const key = `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setRows((prev) => [
       ...prev,
       {
         rowKey: key,
-        projectId: projects[0].id,
+        projectId: firstUnlocked.id,
         taskId: "",
         billable: true,
+        costType: "OPEX",
         days: {},
       },
     ]);
@@ -259,10 +336,13 @@ export function TimesheetsClient({
 
   const importAssignedTasks = () => {
     const mine = tasks.filter(
-      (t) => t.assigneeId === currentUserId && t.status !== "DONE"
+      (t) =>
+        t.assigneeId === currentUserId &&
+        t.status !== "DONE" &&
+        !isRowLocked(t.projectId)
     );
     if (mine.length === 0) {
-      setFeedback({ type: "ok", text: "当前暂无未完成的指派任务可导入" });
+      setFeedback({ type: "ok", text: "当前暂无可填报的未完成指派任务" });
       return;
     }
 
@@ -279,6 +359,7 @@ export function TimesheetsClient({
           projectId: task.projectId,
           taskId: task.id,
           billable: true,
+          costType: "OPEX",
           days: {},
         });
         added += 1;
@@ -290,6 +371,64 @@ export function TimesheetsClient({
       type: "ok",
       text: added > 0 ? `已导入 ${added} 条指派任务行` : "指派任务已在当前工时表中",
     });
+  };
+
+  const copyLastWeekRows = async () => {
+    const lastWeekStart = addDaysKey(weekStart, -7);
+    setLoadingWeek(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/v1/timesheets?scope=mine&weekStart=${lastWeekStart}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: "err", text: data.error ?? "读取上周工时单失败" });
+        return;
+      }
+      const prevTs = data.timesheet as TimesheetDTO | null;
+      if (!prevTs || prevTs.entries.length === 0) {
+        setFeedback({ type: "ok", text: `上周（${lastWeekStart}）无工时记录可复制` });
+        return;
+      }
+      const activeProjectIds = new Set(projects.map((p) => p.id));
+      let added = 0;
+      setRows((prev) => {
+        const existingKeys = new Set(
+          prev.map(
+            (r) => `${r.projectId}__${r.taskId}__${r.billable ? "1" : "0"}__${r.costType}`
+          )
+        );
+        const next = [...prev];
+        for (const e of prevTs.entries) {
+          if (!activeProjectIds.has(e.projectId) || isRowLocked(e.projectId)) continue;
+          const taskId = e.taskId ?? "";
+          const costType: BudgetType = e.costType === "CAPEX" ? "CAPEX" : "OPEX";
+          const key = `${e.projectId}__${taskId}__${e.billable ? "1" : "0"}__${costType}`;
+          if (existingKeys.has(key)) continue;
+          existingKeys.add(key);
+          next.push({
+            rowKey: `cpy-${key}-${Date.now()}`,
+            projectId: e.projectId,
+            taskId,
+            billable: e.billable,
+            costType,
+            days: {},
+          });
+          added += 1;
+        }
+        return next;
+      });
+      setFeedback({
+        type: "ok",
+        text:
+          added > 0
+            ? `已从上周（${lastWeekStart}）复制 ${added} 条项目行（工时待填写）`
+            : "上周可用项目行均已在当前工时表中",
+      });
+    } catch {
+      setFeedback({ type: "err", text: "网络异常，复制上周项目行失败" });
+    } finally {
+      setLoadingWeek(false);
+    }
   };
 
   const updateRowField = (rowKey: string, patch: Partial<MatrixRow>) => {
@@ -317,9 +456,10 @@ export function TimesheetsClient({
       workDate: string;
       hours: number;
       billable: boolean;
+      costType: BudgetType;
     }> = [];
     for (const row of rows) {
-      if (!row.projectId) continue;
+      if (!row.projectId || isRowLocked(row.projectId)) continue;
       for (const dateKey of weekDates) {
         const raw = row.days[dateKey];
         if (!raw || raw.trim() === "") continue;
@@ -331,6 +471,7 @@ export function TimesheetsClient({
           workDate: dateKey,
           hours: round1(hours),
           billable: row.billable,
+          costType: row.costType,
         });
       }
     }
@@ -376,7 +517,7 @@ export function TimesheetsClient({
     setFeedback(null);
     try {
       const saved = await saveDraftInternal();
-      if (saved) setFeedback({ type: "ok", text: `草稿已保存（共 ${saved.totalHours}h）` });
+      if (saved) setFeedback({ type: "ok", text: `草稿已保存（本周合计 ${saved.totalHours}h）` });
     } finally {
       setSaving(false);
     }
@@ -404,6 +545,7 @@ export function TimesheetsClient({
       }
       const updated = data.timesheet as TimesheetDTO;
       setTimesheet(updated);
+      setRows(buildRowsFromTimesheet(updated));
       setHistory((prev) =>
         prev.map((h) =>
           h.id === updated.id
@@ -412,13 +554,13 @@ export function TimesheetsClient({
         )
       );
       if (canApprove) void loadApprovals(approvalFilter);
-      setFeedback({ type: "ok", text: "已提交工时审批，等待项目经理审核" });
+      setFeedback({ type: "ok", text: "已按项目拆分提交工时审批，已通知对应项目负责人" });
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleRecall = async () => {
+  const handleRecall = async (projectId?: string) => {
     if (!timesheet) return;
     setSubmitting(true);
     setFeedback(null);
@@ -426,7 +568,7 @@ export function TimesheetsClient({
       const res = await fetch(`/api/v1/timesheets/${timesheet.id}/action`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "RECALL" }),
+        body: JSON.stringify({ action: "RECALL", ...(projectId ? { projectId } : {}) }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -435,11 +577,15 @@ export function TimesheetsClient({
       }
       const updated = data.timesheet as TimesheetDTO;
       setTimesheet(updated);
+      setRows(buildRowsFromTimesheet(updated));
       setHistory((prev) =>
         prev.map((h) => (h.id === updated.id ? { ...h, status: updated.status } : h))
       );
       if (canApprove) void loadApprovals(approvalFilter);
-      setFeedback({ type: "ok", text: "已撤回为草稿状态，可继续编辑" });
+      setFeedback({
+        type: "ok",
+        text: projectId ? "已撤回该项目工时分片为草稿，可继续编辑" : "已撤回待审工时分片为草稿，可继续编辑",
+      });
     } finally {
       setSubmitting(false);
     }
@@ -449,10 +595,10 @@ export function TimesheetsClient({
     setReviewBusyId(item.id);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/v1/timesheets/${item.id}/action`, {
+      const res = await fetch(`/api/v1/timesheets/${item.timesheetId}/action`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "APPROVE" }),
+        body: JSON.stringify({ action: "APPROVE", projectId: item.projectId }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -460,10 +606,15 @@ export function TimesheetsClient({
         return;
       }
       await loadApprovals(approvalFilter);
-      if (item.id === timesheet?.id) {
-        setTimesheet(data.timesheet as TimesheetDTO);
+      if (item.timesheetId === timesheet?.id) {
+        const updated = data.timesheet as TimesheetDTO;
+        setTimesheet(updated);
+        setRows(buildRowsFromTimesheet(updated));
       }
-      setFeedback({ type: "ok", text: `已批准「${item.user?.name ?? "成员"}」的周工时单` });
+      setFeedback({
+        type: "ok",
+        text: `已批准「${item.user?.name ?? "成员"}」在「${item.project.code}」的 ${item.totalHours}h 工时并固化费率`,
+      });
     } finally {
       setReviewBusyId(null);
     }
@@ -475,10 +626,14 @@ export function TimesheetsClient({
     setReviewBusyId(rejectTarget.id);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/v1/timesheets/${rejectTarget.id}/action`, {
+      const res = await fetch(`/api/v1/timesheets/${rejectTarget.timesheetId}/action`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "REJECT", comment: rejectComment }),
+        body: JSON.stringify({
+          action: "REJECT",
+          projectId: rejectTarget.projectId,
+          comment: rejectComment,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -488,10 +643,46 @@ export function TimesheetsClient({
       setRejectTarget(null);
       setRejectComment("");
       await loadApprovals(approvalFilter);
-      if (rejectTarget.id === timesheet?.id) {
-        setTimesheet(data.timesheet as TimesheetDTO);
+      if (rejectTarget.timesheetId === timesheet?.id) {
+        const updated = data.timesheet as TimesheetDTO;
+        setTimesheet(updated);
+        setRows(buildRowsFromTimesheet(updated));
       }
-      setFeedback({ type: "ok", text: "已驳回该工时单并通知填报人修改" });
+      setFeedback({ type: "ok", text: "已驳回该项目工时分片并通知填报人修改" });
+    } finally {
+      setReviewBusyId(null);
+    }
+  };
+
+  const handleConfirmReopen = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reopenTarget) return;
+    setReviewBusyId(reopenTarget.id);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/v1/timesheets/${reopenTarget.timesheetId}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "REOPEN",
+          projectId: reopenTarget.projectId,
+          comment: reopenComment,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: "err", text: data.error ?? "冲红重开失败" });
+        return;
+      }
+      setReopenTarget(null);
+      setReopenComment("");
+      await loadApprovals(approvalFilter);
+      if (reopenTarget.timesheetId === timesheet?.id) {
+        const updated = data.timesheet as TimesheetDTO;
+        setTimesheet(updated);
+        setRows(buildRowsFromTimesheet(updated));
+      }
+      setFeedback({ type: "ok", text: "已冲红重开该项目工时分片，费率快照已清除并退回草稿" });
     } finally {
       setReviewBusyId(null);
     }
@@ -623,43 +814,92 @@ export function TimesheetsClient({
             </CardContent>
           </Card>
 
-          {/* Status Banners */}
-          {status === "REJECTED" && timesheet?.reviewComment ? (
-            <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-              <div>
-                <div className="font-semibold">
-                  审批已驳回（审核人：{timesheet.reviewedBy?.name ?? "项目经理"}）
-                </div>
-                <div className="mt-0.5">驳回原因：{timesheet.reviewComment}</div>
-              </div>
-            </div>
-          ) : null}
-
-          {status === "SUBMITTED" ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
-              <div className="flex items-center gap-2">
-                <Lock className="h-4 w-4 shrink-0 text-amber-600" />
-                <span>该周工时单已提交审批并暂时锁定，如需修改请先撤回为草稿。</span>
-              </div>
-              {canEdit ? (
-                <Button size="sm" variant="outline" disabled={submitting} onClick={handleRecall}>
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  撤回修改
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-
-          {status === "APPROVED" ? (
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          {/* Status & Closed Period Banners */}
+          {isPeriodClosed ? (
+            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600" />
               <span>
-                该周工时已获批准并计入项目实际工时统计（审核人：
-                {timesheet?.reviewedBy?.name ?? "项目经理"}）。
+                当前周已处于财务关账期间（关账截止日：{closedDateKey}），禁止新增、修改、提交、审批或冲红重开。
               </span>
             </div>
           ) : null}
+
+          {projectApprovals.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-xs">
+              <span className="font-medium text-[var(--muted-foreground)]">按项目审批状态：</span>
+              {projectApprovals.map((pa) => (
+                <div
+                  key={pa.id}
+                  className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border)] bg-slate-50/70 px-2.5 py-1"
+                  title={pa.reviewComment ?? undefined}
+                >
+                  <span className="font-mono font-semibold text-[var(--foreground)]">
+                    {pa.project?.code ?? "PRJ"}
+                  </span>
+                  <span className="tabular-nums text-[var(--muted-foreground)]">{pa.totalHours}h</span>
+                  <span
+                    className={cn(
+                      "rounded-full border px-1.5 py-0.2 text-[10px] font-medium",
+                      TIMESHEET_STATUS_STYLES[pa.status]
+                    )}
+                  >
+                    {TIMESHEET_STATUS_LABELS[pa.status]}
+                  </span>
+                  {pa.status === "REJECTED" && pa.reviewComment ? (
+                    <span className="text-[11px] text-rose-700">（{pa.reviewComment}）</span>
+                  ) : null}
+                  {pa.status === "SUBMITTED" && !isPeriodClosed && canEdit ? (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleRecall(pa.projectId)}
+                      className="ml-0.5 inline-flex items-center gap-0.5 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 hover:bg-amber-100"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" />
+                      撤回
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <>
+              {status === "REJECTED" && timesheet?.reviewComment ? (
+                <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                  <div>
+                    <div className="font-semibold">
+                      审批已驳回（审核人：{timesheet.reviewedBy?.name ?? "项目经理"}）
+                    </div>
+                    <div className="mt-0.5">驳回原因：{timesheet.reviewComment}</div>
+                  </div>
+                </div>
+              ) : null}
+              {status === "SUBMITTED" && !isPeriodClosed ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+                  <div className="flex items-center gap-2">
+                    <Lock className="h-4 w-4 shrink-0 text-amber-600" />
+                    <span>该周工时单已提交审批并暂时锁定，如需修改请先撤回为草稿。</span>
+                  </div>
+                  {canEdit ? (
+                    <Button size="sm" variant="outline" disabled={submitting} onClick={() => handleRecall()}>
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      撤回修改
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+              {status === "APPROVED" ? (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>
+                    该周工时已获批准并计入项目实际工时统计（审核人：
+                    {timesheet?.reviewedBy?.name ?? "项目经理"}）。
+                  </span>
+                </div>
+              ) : null}
+            </>
+          )}
 
           {/* Matrix Actions */}
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -667,7 +907,7 @@ export function TimesheetsClient({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={isLocked || projects.length === 0}
+                disabled={isAllLocked || projects.length === 0}
                 onClick={importAssignedTasks}
               >
                 <Sparkles className="h-3.5 w-3.5" />
@@ -676,7 +916,16 @@ export function TimesheetsClient({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={isLocked || projects.length === 0}
+                disabled={isAllLocked || loadingWeek || projects.length === 0}
+                onClick={() => void copyLastWeekRows()}
+              >
+                <Copy className="h-3.5 w-3.5" />
+                复制上周项目行
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={isAllLocked || projects.length === 0}
                 onClick={addEmptyRow}
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -687,7 +936,7 @@ export function TimesheetsClient({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={isLocked || saving || submitting}
+                disabled={isPeriodClosed || !canEdit || saving || submitting}
                 onClick={handleSaveDraft}
               >
                 <Save className="h-3.5 w-3.5" />
@@ -695,7 +944,7 @@ export function TimesheetsClient({
               </Button>
               <Button
                 size="sm"
-                disabled={isLocked || saving || submitting || weeklyTotal <= 0}
+                disabled={isPeriodClosed || !canEdit || saving || submitting || !hasUnlockedHours}
                 onClick={handleSubmitForApproval}
               >
                 <Send className="h-3.5 w-3.5" />
@@ -707,11 +956,12 @@ export function TimesheetsClient({
           {/* Weekly Matrix */}
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1040px] border-collapse text-left text-xs">
+              <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
                 <thead className="border-b border-[var(--border)] bg-slate-50/80 text-[var(--muted-foreground)]">
                   <tr>
-                    <th className="min-w-[230px] px-3 py-3 font-medium">项目</th>
-                    <th className="min-w-[240px] px-2 py-3 font-medium">WBS 任务（可选）</th>
+                    <th className="min-w-[220px] px-3 py-3 font-medium">项目</th>
+                    <th className="min-w-[220px] px-2 py-3 font-medium">WBS 任务（可选）</th>
+                    <th className="w-24 whitespace-nowrap px-1.5 py-3 text-center font-medium">成本类型</th>
                     <th className="w-11 whitespace-nowrap px-1.5 py-3 text-center font-medium">计费</th>
                     {weekDates.map((dateKey, idx) => (
                       <th key={dateKey} className="w-16 px-1 py-3 text-center font-medium">
@@ -731,7 +981,7 @@ export function TimesheetsClient({
                   {rows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={12}
+                        colSpan={13}
                         className="py-12 text-center text-sm text-[var(--muted-foreground)]"
                       >
                         本周暂未添加工时行，点击「一键导入指派任务」或「添加一行」开始录入
@@ -740,6 +990,8 @@ export function TimesheetsClient({
                   ) : (
                     rows.map((row) => {
                       const projectTasks = tasksByProject.get(row.projectId) ?? [];
+                      const rowLocked = isRowLocked(row.projectId);
+                      const rowSliceStatus = sliceByProject.get(row.projectId)?.status;
                       const rowTotal = round1(
                         weekDates.reduce((sum, d) => {
                           const v = Number.parseFloat(row.days[d] ?? "");
@@ -748,30 +1000,40 @@ export function TimesheetsClient({
                       );
 
                       return (
-                        <tr key={row.rowKey} className="hover:bg-slate-50/40">
+                        <tr
+                          key={row.rowKey}
+                          className={cn(rowLocked ? "bg-slate-50/60" : "hover:bg-slate-50/40")}
+                        >
                           <td className="px-3 py-2">
-                            <Select
-                              value={row.projectId}
-                              disabled={isLocked}
-                              onChange={(e) =>
-                                updateRowField(row.rowKey, {
-                                  projectId: e.target.value,
-                                  taskId: "",
-                                })
-                              }
-                              className="h-8 text-xs"
-                            >
-                              {projects.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.code} · {p.name}
-                                </option>
-                              ))}
-                            </Select>
+                            <div className="flex items-center gap-1.5">
+                              <Select
+                                value={row.projectId}
+                                disabled={rowLocked}
+                                onChange={(e) =>
+                                  updateRowField(row.rowKey, {
+                                    projectId: e.target.value,
+                                    taskId: "",
+                                  })
+                                }
+                                className="h-8 text-xs"
+                              >
+                                {projects.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.code} · {p.name}
+                                  </option>
+                                ))}
+                              </Select>
+                              {rowLocked && rowSliceStatus ? (
+                                <span title={`该项目分片已锁定（${TIMESHEET_STATUS_LABELS[rowSliceStatus]}）`}>
+                                  <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                </span>
+                              ) : null}
+                            </div>
                           </td>
                           <td className="px-2 py-2">
                             <Select
                               value={row.taskId}
-                              disabled={isLocked}
+                              disabled={rowLocked}
                               onChange={(e) =>
                                 updateRowField(row.rowKey, { taskId: e.target.value })
                               }
@@ -785,10 +1047,26 @@ export function TimesheetsClient({
                               ))}
                             </Select>
                           </td>
+                          <td className="px-1.5 py-2">
+                            <Select
+                              value={row.costType}
+                              disabled={rowLocked}
+                              onChange={(e) =>
+                                updateRowField(row.rowKey, {
+                                  costType: e.target.value as BudgetType,
+                                })
+                              }
+                              className="h-8 text-[11px]"
+                              aria-label="成本类型"
+                            >
+                              <option value="OPEX">OPEX</option>
+                              <option value="CAPEX">CAPEX</option>
+                            </Select>
+                          </td>
                           <td className="px-2 py-2 text-center">
                             <input
                               type="checkbox"
-                              disabled={isLocked}
+                              disabled={rowLocked}
                               checked={row.billable}
                               onChange={(e) =>
                                 updateRowField(row.rowKey, { billable: e.target.checked })
@@ -804,7 +1082,7 @@ export function TimesheetsClient({
                                 min={0}
                                 max={24}
                                 step={0.5}
-                                disabled={isLocked}
+                                disabled={rowLocked}
                                 value={row.days[dateKey] ?? ""}
                                 placeholder="0"
                                 onChange={(e) =>
@@ -818,7 +1096,7 @@ export function TimesheetsClient({
                             {rowTotal}h
                           </td>
                           <td className="px-2 py-2 text-center">
-                            {!isLocked ? (
+                            {!rowLocked ? (
                               <button
                                 type="button"
                                 onClick={() => removeRow(row.rowKey)}
@@ -836,7 +1114,7 @@ export function TimesheetsClient({
                 </tbody>
                 <tfoot className="border-t border-[var(--border)] bg-slate-50/70 font-semibold">
                   <tr>
-                    <td colSpan={3} className="px-3 py-2.5 text-right text-[var(--muted-foreground)]">
+                    <td colSpan={4} className="px-3 py-2.5 text-right text-[var(--muted-foreground)]">
                       每日合计
                     </td>
                     {weekDates.map((dateKey) => {
@@ -949,35 +1227,42 @@ export function TimesheetsClient({
           ) : approvals.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center text-sm text-[var(--muted-foreground)]">
-                当前筛选下暂无工时单
+                当前筛选下暂无工时审批分片
               </CardContent>
             </Card>
           ) : (
             <div className="space-y-4">
               {approvals.map((item) => {
-                // Aggregate entries by project + task for compact review table
                 const grouped = new Map<
                   string,
-                  { projectCode: string; projectName: string; taskLabel: string; billable: boolean; hours: number }
+                  {
+                    taskLabel: string;
+                    billable: boolean;
+                    costType: BudgetType;
+                    hours: number;
+                    unitRateSnapshot: number | null;
+                  }
                 >();
                 for (const e of item.entries) {
-                  const key = `${e.projectId}__${e.taskId ?? ""}__${e.billable ? "1" : "0"}`;
+                  const costType: BudgetType = e.costType === "CAPEX" ? "CAPEX" : "OPEX";
+                  const key = `${e.taskId ?? ""}__${e.billable ? "1" : "0"}__${costType}`;
                   const cur = grouped.get(key);
                   if (cur) {
                     cur.hours = round1(cur.hours + e.hours);
                   } else {
                     grouped.set(key, {
-                      projectCode: e.project?.code ?? "PRJ",
-                      projectName: e.project?.name ?? "项目",
                       taskLabel: e.task ? `${e.task.wbsCode} ${e.task.title}` : "未关联具体任务",
                       billable: e.billable,
+                      costType,
                       hours: round1(e.hours),
+                      unitRateSnapshot: e.unitRateSnapshot ?? null,
                     });
                   }
                 }
                 const groupedRows = Array.from(grouped.values());
                 const wkStart = item.weekStart.slice(0, 10);
                 const wkEnd = addDaysKey(wkStart, 6);
+                const sliceClosed = Boolean(closedDateKey && wkStart <= closedDateKey);
 
                 return (
                   <Card key={item.id}>
@@ -990,6 +1275,9 @@ export function TimesheetsClient({
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
                               <CardTitle className="text-base">{item.user?.name}</CardTitle>
+                              <span className="rounded-md border border-[var(--primary)]/25 bg-[var(--secondary)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--secondary-foreground)]">
+                                {item.project.code} · {item.project.name}
+                              </span>
                               <span
                                 className={cn(
                                   "rounded-full border px-2 py-0.5 text-[11px] font-medium",
@@ -998,6 +1286,11 @@ export function TimesheetsClient({
                               >
                                 {TIMESHEET_STATUS_LABELS[item.status]}
                               </span>
+                              {item.status === "APPROVED" ? (
+                                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                                  已固化费率 ¥{item.effectiveHourlyRate}/h
+                                </span>
+                              ) : null}
                             </div>
                             <CardDescription className="mt-0.5">
                               {item.departmentName ?? "未分配部门"}
@@ -1009,19 +1302,19 @@ export function TimesheetsClient({
 
                         <div className="flex flex-wrap items-center gap-4 text-xs">
                           <div className="text-right">
-                            <div className="text-[var(--muted-foreground)]">总工时 / 产能</div>
+                            <div className="text-[var(--muted-foreground)]">本项目 / 周总工时 / 产能</div>
                             <div
                               className={cn(
                                 "mt-0.5 flex items-center justify-end font-semibold tabular-nums",
-                                item.totalHours > item.weeklyCapacityHours
+                                item.weeklyTotalHours > item.weeklyCapacityHours
                                   ? "text-rose-600"
                                   : "text-[var(--foreground)]"
                               )}
                             >
                               <span>
-                                {item.totalHours}h / {item.weeklyCapacityHours}h
+                                {item.totalHours}h / {item.weeklyTotalHours}h / {item.weeklyCapacityHours}h
                               </span>
-                              {item.totalHours > item.weeklyCapacityHours ? (
+                              {item.weeklyTotalHours > item.weeklyCapacityHours ? (
                                 <span className="ml-1.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
                                   超产能
                                 </span>
@@ -1029,7 +1322,7 @@ export function TimesheetsClient({
                             </div>
                           </div>
                           <div className="text-right">
-                            <div className="text-[var(--muted-foreground)]">估算人力成本</div>
+                            <div className="text-[var(--muted-foreground)]">核算人力成本</div>
                             <div className="mt-0.5 font-semibold tabular-nums text-emerald-700">
                               ¥{item.estimatedCost.toLocaleString("zh-CN")}
                               <span className="ml-1 font-normal text-[var(--muted-foreground)]">
@@ -1046,8 +1339,8 @@ export function TimesheetsClient({
                         <table className="w-full text-left text-xs">
                           <thead className="border-b border-[var(--border)] bg-slate-50/70 text-[var(--muted-foreground)]">
                             <tr>
-                              <th className="px-3 py-2 font-medium">项目</th>
                               <th className="px-3 py-2 font-medium">WBS 任务</th>
+                              <th className="px-3 py-2 font-medium">成本归属</th>
                               <th className="px-3 py-2 font-medium">计费</th>
                               <th className="px-3 py-2 text-right font-medium">工时</th>
                             </tr>
@@ -1055,11 +1348,20 @@ export function TimesheetsClient({
                           <tbody className="divide-y divide-[var(--border)]">
                             {groupedRows.map((gr, idx) => (
                               <tr key={`${item.id}-g-${idx}`}>
-                                <td className="px-3 py-2 font-medium text-[var(--foreground)]">
-                                  {gr.projectCode} · {gr.projectName}
-                                </td>
                                 <td className="px-3 py-2 text-[var(--muted-foreground)]">
                                   {gr.taskLabel}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <span
+                                    className={cn(
+                                      "rounded border px-1.5 py-0.5 text-[10px] font-medium",
+                                      gr.costType === "CAPEX"
+                                        ? "border-violet-200 bg-violet-50 text-violet-700"
+                                        : "border-slate-200 bg-slate-50 text-slate-600"
+                                    )}
+                                  >
+                                    {gr.costType}
+                                  </span>
                                 </td>
                                 <td className="px-3 py-2">{gr.billable ? "可计费" : "内部"}</td>
                                 <td className="px-3 py-2 text-right font-semibold tabular-nums">
@@ -1077,31 +1379,63 @@ export function TimesheetsClient({
                         </div>
                       ) : null}
 
-                      {item.status === "SUBMITTED" ? (
-                        <div className="flex justify-end gap-2 pt-1">
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                        {sliceClosed ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
+                            <Lock className="h-3 w-3" />
+                            财务已关账，只读
+                          </span>
+                        ) : null}
+
+                        {item.status === "SUBMITTED" && item.isSelf ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800">
+                            <ShieldAlert className="h-3 w-3" />
+                            禁止自审，需其他项目负责人或 PMO 审核
+                          </span>
+                        ) : null}
+
+                        {item.status === "SUBMITTED" && item.canReview && !sliceClosed ? (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                              disabled={reviewBusyId === item.id}
+                              onClick={() => {
+                                setRejectTarget(item);
+                                setRejectComment("");
+                              }}
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              驳回
+                            </Button>
+                            <Button
+                              size="sm"
+                              disabled={reviewBusyId === item.id}
+                              onClick={() => handleApprove(item)}
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              批准通过
+                            </Button>
+                          </>
+                        ) : null}
+
+                        {item.status === "APPROVED" && item.canReopen && isPmoPlus && !sliceClosed ? (
                           <Button
                             size="sm"
                             variant="outline"
-                            className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                            className="border-amber-300 text-amber-800 hover:bg-amber-50"
                             disabled={reviewBusyId === item.id}
                             onClick={() => {
-                              setRejectTarget(item);
-                              setRejectComment("");
+                              setReopenTarget(item);
+                              setReopenComment("");
                             }}
                           >
-                            <XCircle className="h-3.5 w-3.5" />
-                            驳回
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            冲红重开
                           </Button>
-                          <Button
-                            size="sm"
-                            disabled={reviewBusyId === item.id}
-                            onClick={() => handleApprove(item)}
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                            批准通过
-                          </Button>
-                        </div>
-                      ) : null}
+                        ) : null}
+                      </div>
                     </CardContent>
                   </Card>
                 );
@@ -1115,10 +1449,10 @@ export function TimesheetsClient({
       <Dialog
         open={Boolean(rejectTarget)}
         onClose={() => setRejectTarget(null)}
-        title="驳回工时单"
+        title="驳回项目工时分片"
         description={
           rejectTarget
-            ? `请填写驳回原因，退回给「${rejectTarget.user?.name}」修改后重新提交`
+            ? `请填写驳回原因，退回给「${rejectTarget.user?.name}」（项目 ${rejectTarget.project.code}）修改后重新提交`
             : undefined
         }
       >
@@ -1144,6 +1478,44 @@ export function TimesheetsClient({
               className="bg-rose-600 text-white hover:bg-rose-700"
             >
               确认驳回
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Reopen (冲红重开) Dialog */}
+      <Dialog
+        open={Boolean(reopenTarget)}
+        onClose={() => setReopenTarget(null)}
+        title="冲红重开已批准工时"
+        description={
+          reopenTarget
+            ? `将「${reopenTarget.user?.name}」在「${reopenTarget.project.code}」的 ${reopenTarget.totalHours}h 工时退回草稿，同时清除当前费率快照并记录审计日志`
+            : undefined
+        }
+      >
+        <form onSubmit={handleConfirmReopen} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[var(--foreground)]">
+              冲红原因（必填，写入审计日志）
+            </label>
+            <Textarea
+              placeholder="例如：CAPEX/OPEX 归属填错，需重新拆分后入账。"
+              value={reopenComment}
+              onChange={(e) => setReopenComment(e.target.value)}
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setReopenTarget(null)}>
+              取消
+            </Button>
+            <Button
+              type="submit"
+              disabled={!reopenComment.trim() || reviewBusyId === reopenTarget?.id}
+              className="bg-amber-600 text-white hover:bg-amber-700"
+            >
+              确认冲红重开
             </Button>
           </div>
         </form>

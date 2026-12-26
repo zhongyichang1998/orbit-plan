@@ -113,7 +113,13 @@ export default async function DashboardPage() {
       take: 6,
     }),
     auth.permissions.canApproveTimesheet
-      ? prisma.timesheet.count({ where: { workspaceId, status: "SUBMITTED" } })
+      ? prisma.timesheetProjectApproval.count({
+          where: {
+            status: "SUBMITTED",
+            timesheet: { workspaceId, userId: { not: auth.user.id } },
+            ...(!auth.permissions.canManagePortfolio ? { project: { ownerId: auth.user.id } } : {}),
+          },
+        })
       : Promise.resolve(0),
     prisma.workspaceMember.findMany({
       where: { workspaceId },
@@ -127,7 +133,10 @@ export default async function DashboardPage() {
       },
     }),
     prisma.resourceAllocation.findMany({
-      where: { workspaceId },
+      where: {
+        workspaceId,
+        project: { status: { in: ["PLANNING", "ACTIVE"] } },
+      },
       include: {
         project: { select: { id: true, code: true, name: true, status: true } },
         user: { select: { id: true, name: true, email: true } },
@@ -138,10 +147,7 @@ export default async function DashboardPage() {
 
   const projects = projectsRaw.map(serializeProject);
   const activeProjects = projects.filter((p) => p.status === "ACTIVE");
-  const avgProgress =
-    projects.length > 0
-      ? Math.round(projects.reduce((acc, p) => acc + p.progress, 0) / projects.length)
-      : 0;
+  const avgProgress = ppmOverview.summary.avgProgress;
   const upcomingMilestones = upcomingMilestonesRaw.map(serializeWbsTask);
   const myTasks = myTasksRaw.map(serializeWbsTask);
   const highRaidItems = highRaidRaw.map(serializeRaidItem);

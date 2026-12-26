@@ -7,6 +7,7 @@ import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import { serializeWbsTask } from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
+import { canMutateProjectTasks, ensureProjectMember } from "@/lib/project-access";
 
 export const dynamic = "force-dynamic";
 
@@ -22,11 +23,12 @@ export async function POST(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canEditTask) {
-    return NextResponse.json({ error: "当前只读角色无权批量导入 WBS 任务" }, { status: 403 });
+  const { projectId } = await context.params;
+  const access = await canMutateProjectTasks(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId } = await context.params;
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     select: { id: true, code: true, name: true, startDate: true },
@@ -123,9 +125,9 @@ export async function POST(
             : row.endDate
               ? new Date(`${row.endDate}T00:00:00.000Z`)
               : new Date(startDate.getTime() + 3 * 86400000);
-        const assigneeId =
-          (row.assigneeEmail ? emailToUserId.get(row.assigneeEmail) : undefined) ??
-          auth.user.id;
+        const assigneeId = row.assigneeEmail
+          ? (emailToUserId.get(row.assigneeEmail) ?? null)
+          : null;
 
         const created = await tx.wbsTask.create({
           data: {
@@ -145,6 +147,9 @@ export async function POST(
             progress: row.progress,
           },
         });
+        if (assigneeId) {
+          await ensureProjectMember(tx, projectId, assigneeId, "MEMBER");
+        }
         codeToId.set(row.wbsCode, created.id);
       }
 

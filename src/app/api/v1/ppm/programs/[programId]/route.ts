@@ -12,6 +12,7 @@ const updateProgramSchema = z.object({
   portfolioId: z.string().nullable().optional(),
   status: z.enum(["ACTIVE", "ON_HOLD", "ARCHIVED"]).optional(),
   ragStatus: z.enum(["GREEN", "AMBER", "RED"]).optional(),
+  ragOverrideReason: z.string().trim().max(300).nullable().optional(),
   managerId: z.string().nullable().optional(),
   budgetCap: z.coerce.number().min(0, "预算上限不能为负数").optional(),
   startDate: z.string().nullable().optional(),
@@ -60,28 +61,47 @@ export async function PATCH(
 
     const startDate = parseOptionalDate(parsed.data.startDate);
     const endDate = parseOptionalDate(parsed.data.endDate);
-    const updated = await prisma.program.update({
-      where: { id: programId },
-      data: {
-        ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
-        ...(parsed.data.description !== undefined
-          ? { description: parsed.data.description || null }
-          : {}),
-        ...(parsed.data.portfolioId !== undefined
-          ? { portfolioId: parsed.data.portfolioId || null }
-          : {}),
-        ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
-        ...(parsed.data.ragStatus !== undefined ? { ragStatus: parsed.data.ragStatus } : {}),
-        ...(parsed.data.managerId !== undefined ? { managerId: parsed.data.managerId || null } : {}),
-        ...(parsed.data.budgetCap !== undefined ? { budgetCap: parsed.data.budgetCap } : {}),
-        ...(startDate !== undefined ? { startDate } : {}),
-        ...(endDate !== undefined ? { endDate } : {}),
-      },
-      include: {
-        portfolio: { select: { id: true, code: true, name: true } },
-        manager: { select: { id: true, name: true, email: true } },
-        _count: { select: { projects: true } },
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const saved = await tx.program.update({
+        where: { id: programId },
+        data: {
+          ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+          ...(parsed.data.description !== undefined
+            ? { description: parsed.data.description || null }
+            : {}),
+          ...(parsed.data.portfolioId !== undefined
+            ? { portfolioId: parsed.data.portfolioId || null }
+            : {}),
+          ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
+          ...(parsed.data.ragStatus !== undefined ? { ragStatus: parsed.data.ragStatus } : {}),
+          ...(parsed.data.ragOverrideReason !== undefined
+            ? { ragOverrideReason: parsed.data.ragOverrideReason || null }
+            : {}),
+          ...(parsed.data.managerId !== undefined ? { managerId: parsed.data.managerId || null } : {}),
+          ...(parsed.data.budgetCap !== undefined ? { budgetCap: parsed.data.budgetCap } : {}),
+          ...(startDate !== undefined ? { startDate } : {}),
+          ...(endDate !== undefined ? { endDate } : {}),
+        },
+        include: {
+          portfolio: { select: { id: true, code: true, name: true } },
+          manager: { select: { id: true, name: true, email: true } },
+          _count: { select: { projects: true } },
+        },
+      });
+
+      // Keep child project.portfolioId consistent when a program moves portfolios
+      if (parsed.data.portfolioId !== undefined) {
+        await tx.project.updateMany({
+          where: { programId },
+          data: { portfolioId: parsed.data.portfolioId || null },
+        });
+        await tx.demandRequest.updateMany({
+          where: { programId, status: { not: "CONVERTED" } },
+          data: { portfolioId: parsed.data.portfolioId || null },
+        });
+      }
+
+      return saved;
     });
 
     return NextResponse.json({ program: serializeProgram(updated) });

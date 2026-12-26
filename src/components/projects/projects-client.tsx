@@ -9,6 +9,7 @@ import {
   FolderKanban,
   LayoutGrid,
   List,
+  Pencil,
   Plus,
   Search,
 } from "lucide-react";
@@ -21,7 +22,9 @@ import {
   RAG_LABELS,
   TEMPLATE_LABELS,
   type MemberDTO,
+  type PortfolioDTO,
   type Priority,
+  type ProgramDTO,
   type ProjectDTO,
   type ProjectStatus,
   type ProjectTemplate,
@@ -35,12 +38,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
+import { ProjectEditDrawer } from "@/components/projects/project-edit-drawer";
 
 interface ProjectsClientProps {
   initialProjects: ProjectDTO[];
   members: MemberDTO[];
+  portfolios: PortfolioDTO[];
+  programs: ProgramDTO[];
   currentUserId: string;
   canCreate: boolean;
+  canManagePortfolio: boolean;
+  enforceDemandIntake: boolean;
   isPersonal: boolean;
 }
 
@@ -50,13 +58,18 @@ const STATUS_TABS: Array<{ value: string; label: string }> = [
   { value: "PLANNING", label: "规划中" },
   { value: "ON_HOLD", label: "已暂停" },
   { value: "COMPLETED", label: "已完成" },
+  { value: "CANCELLED", label: "已终止" },
 ];
 
 export function ProjectsClient({
   initialProjects,
   members,
+  portfolios,
+  programs,
   currentUserId,
   canCreate,
+  canManagePortfolio,
+  enforceDemandIntake,
   isPersonal,
 }: ProjectsClientProps) {
   const router = useRouter();
@@ -69,7 +82,9 @@ export function ProjectsClient({
   const [code, setCode] = React.useState("");
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
-  const [status, setStatus] = React.useState<ProjectStatus>("ACTIVE");
+  const demandGateActive = !isPersonal && enforceDemandIntake && !canManagePortfolio;
+  const [status, setStatus] = React.useState<ProjectStatus>(demandGateActive ? "PLANNING" : "ACTIVE");
+  const [editingProject, setEditingProject] = React.useState<ProjectDTO | null>(null);
   const [ragStatus, setRagStatus] = React.useState<RagStatus>("GREEN");
   const [priority, setPriority] = React.useState<Priority>("MEDIUM");
   const [ownerId, setOwnerId] = React.useState(currentUserId);
@@ -85,7 +100,7 @@ export function ProjectsClient({
     setCode(`${prefix}-${new Date().getFullYear()}-${seq}`);
     setName("");
     setDescription("");
-    setStatus("ACTIVE");
+    setStatus(demandGateActive ? "PLANNING" : "ACTIVE");
     setRagStatus("GREEN");
     setPriority("MEDIUM");
     setOwnerId(currentUserId);
@@ -271,6 +286,20 @@ export function ProjectsClient({
                       >
                         {PROJECT_STATUS_LABELS[project.status]}
                       </span>
+                      {isPersonal || canManagePortfolio || project.ownerId === currentUserId ? (
+                        <button
+                          type="button"
+                          aria-label={`编辑 ${project.name}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setEditingProject(project);
+                          }}
+                          className="rounded p-1 text-slate-400 transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                   <CardTitle className="line-clamp-1 pt-1 text-base group-hover:text-[var(--primary)]">
@@ -369,8 +398,22 @@ export function ProjectsClient({
                     </div>
                   </td>
                   <td className="px-5 py-3.5 text-right text-xs tabular-nums text-[var(--muted-foreground)]">
-                    {project.startDate ? format(new Date(project.startDate), "yyyy-MM-dd") : "—"} ~{" "}
-                    {project.endDate ? format(new Date(project.endDate), "yyyy-MM-dd") : "—"}
+                    <div className="inline-flex items-center gap-2">
+                      <span>
+                        {project.startDate ? format(new Date(project.startDate), "yyyy-MM-dd") : "—"} ~{" "}
+                        {project.endDate ? format(new Date(project.endDate), "yyyy-MM-dd") : "—"}
+                      </span>
+                      {isPersonal || canManagePortfolio || project.ownerId === currentUserId ? (
+                        <button
+                          type="button"
+                          aria-label={`编辑 ${project.name}`}
+                          onClick={() => setEditingProject(project)}
+                          className="rounded p-1 text-slate-400 hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -447,9 +490,13 @@ export function ProjectsClient({
                 onChange={(e) => setStatus(e.target.value as ProjectStatus)}
               >
                 <option value="PLANNING">规划中</option>
-                <option value="ACTIVE">进行中</option>
-                <option value="ON_HOLD">已暂停</option>
-                <option value="COMPLETED">已完成</option>
+                {!demandGateActive ? (
+                  <>
+                    <option value="ACTIVE">进行中</option>
+                    <option value="ON_HOLD">已暂停</option>
+                    <option value="COMPLETED">已完成</option>
+                  </>
+                ) : null}
               </Select>
             </div>
             <div className="space-y-1.5">
@@ -522,6 +569,21 @@ export function ProjectsClient({
           </div>
         </form>
       </Dialog>
+
+      <ProjectEditDrawer
+        open={Boolean(editingProject)}
+        onClose={() => setEditingProject(null)}
+        project={editingProject}
+        members={members}
+        portfolios={portfolios}
+        programs={programs}
+        canManagePortfolio={canManagePortfolio}
+        isPersonal={isPersonal}
+        onUpdated={(updated) => {
+          setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+          router.refresh();
+        }}
+      />
     </div>
   );
 }

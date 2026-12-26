@@ -3,7 +3,9 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
+import { canManageProject } from "@/lib/project-access";
 import { parseOptionalDate, serializeCostEntry } from "@/lib/serializers";
+import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
 
@@ -25,14 +27,15 @@ export async function POST(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "仅项目经理及以上角色可录入项目费用" }, { status: 403 });
+  const { projectId } = await context.params;
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId } = await context.params;
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true },
+    select: { id: true, code: true, name: true, autoLaborCosting: true },
   });
   if (!project) {
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
@@ -45,6 +48,17 @@ export async function POST(
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "参数校验失败" },
         { status: 400 }
+      );
+    }
+
+    // Anti-double-counting guard
+    if (project.autoLaborCosting && parsed.data.category === "LABOR") {
+      return NextResponse.json(
+        {
+          error:
+            "该项目已开启工时自动核算人力成本，禁止重复手工录入「人力成本」费用（外包请选择「外包/供应商」，或在项目设置中关闭工时自动核算）",
+        },
+        { status: 409 }
       );
     }
 
@@ -63,6 +77,7 @@ export async function POST(
       }
     }
 
+    const amount = Math.round(parsed.data.amount * 100) / 100;
     const created = await prisma.costEntry.create({
       data: {
         projectId,
@@ -70,7 +85,7 @@ export async function POST(
         title: parsed.data.title,
         type: parsed.data.type,
         category: parsed.data.category,
-        amount: Math.round(parsed.data.amount * 100) / 100,
+        amount,
         incurredDate,
         vendor: parsed.data.vendor || null,
         notes: parsed.data.notes || null,
@@ -79,6 +94,20 @@ export async function POST(
       include: {
         budgetLine: { select: { id: true, name: true } },
         recordedBy: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    await emitGovernanceEvent({
+      audit: {
+        workspaceId: auth.activeWorkspace.id,
+        actorId: auth.user.id,
+        action: "COST_RECORDED",
+        entityType: "FINANCE",
+        entityId: created.id,
+        entityLabel: project.code,
+        summary: `登记费用支出「${created.title}」¥${amount.toLocaleString("zh-CN")}（${created.type} / ${created.category}）`,
+        metadata: { projectId, amount, type: created.type, category: created.category, vendor: created.vendor },
+        ...getRequestAuditMeta(req),
       },
     });
 

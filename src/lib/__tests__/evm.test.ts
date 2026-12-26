@@ -4,6 +4,7 @@ import {
   computeProjectEvm,
   computeProjectLaborCosts,
   computeSchedulePlannedPct,
+  computeTimePhasedPlannedPct,
 } from "@/lib/evm";
 
 describe("evm financial engine", () => {
@@ -28,6 +29,48 @@ describe("evm financial engine", () => {
     expect(result.pendingLaborCost).toBe(4300);
   });
 
+  it("uses frozen unitRateSnapshot on APPROVED entries and tracks CAPEX/OPEX and billable splits", () => {
+    const updatedRateMap = new Map<string, number>([
+      ["u-arch", 900], // rate increased after approval
+      ["u-dev", 500],
+    ]);
+    const result = computeProjectLaborCosts(
+      [
+        {
+          userId: "u-arch",
+          hours: 10,
+          status: "APPROVED",
+          unitRateSnapshot: 600,
+          costType: "CAPEX",
+          billable: true,
+        }, // 6000 frozen (NOT 9000)
+        {
+          userId: "u-dev",
+          hours: 8,
+          status: "APPROVED",
+          unitRateSnapshot: 400,
+          costType: "OPEX",
+          billable: false,
+        }, // 3200 frozen non-billable OPEX
+        {
+          userId: "u-arch",
+          hours: 4,
+          status: "SUBMITTED",
+          unitRateSnapshot: 600, // ignored because not APPROVED
+          costType: "OPEX",
+        }, // 4 * 900 = 3600 pending
+      ],
+      updatedRateMap
+    );
+
+    expect(result.approvedLaborCost).toBe(9200);
+    expect(result.approvedCapexLaborCost).toBe(6000);
+    expect(result.approvedOpexLaborCost).toBe(3200);
+    expect(result.billableLaborCost).toBe(6000);
+    expect(result.nonBillableLaborCost).toBe(3200);
+    expect(result.pendingLaborCost).toBe(3600);
+  });
+
   it("classifies EVM health thresholds accurately", () => {
     expect(classifyEvmHealth(1.05, 0.98)).toBe("HEALTHY");
     expect(classifyEvmHealth(0.95, 0.95)).toBe("HEALTHY");
@@ -44,6 +87,85 @@ describe("evm financial engine", () => {
     expect(computeSchedulePlannedPct(null, "2026-12-11", "2026-12-06")).toBe(0);
   });
 
+  it("computes time-phased planned pct weighted by estimatedHours", () => {
+    // Task A (80h): 100% done by 12-11; Task B (20h): 0% elapsed by 12-11 -> 0.8
+    expect(
+      computeTimePhasedPlannedPct(
+        [
+          { startDate: "2026-12-01", endDate: "2026-12-10", estimatedHours: 80 },
+          { startDate: "2026-12-15", endDate: "2026-12-25", estimatedHours: 20 },
+        ],
+        "2026-12-11"
+      )
+    ).toBe(0.8);
+    expect(computeTimePhasedPlannedPct([{ startDate: null, endDate: null }], "2026-12-11")).toBeNull();
+  });
+
+  it("prioritizes BASELINE -> WBS -> LINEAR for PV and freezes PV when ON_HOLD", () => {
+    const baseInput = {
+      budgetLines: [{ type: "OPEX" as const, category: "LABOR" as const, plannedAmount: 100000 }],
+      manualCosts: [],
+      approvedLaborCost: 20000,
+      progressPct: 50,
+      startDate: "2026-12-01",
+      endDate: "2026-12-21",
+      asOfDate: "2026-12-11", // LINEAR = 0.5
+    };
+
+    const withBaseline = computeProjectEvm({
+      ...baseInput,
+      baselineTasks: [{ startDate: "2026-12-01", endDate: "2026-12-11", estimatedHours: 40 }], // 1.0
+      wbsTasks: [{ startDate: "2026-12-20", endDate: "2026-12-30", estimatedHours: 40 }], // 0.0
+    });
+    expect(withBaseline.pvBasis).toBe("BASELINE");
+    expect(withBaseline.pv).toBe(100000);
+    expect(withBaseline.pvFrozen).toBe(false);
+
+    const withWbs = computeProjectEvm({
+      ...baseInput,
+      wbsTasks: [{ startDate: "2026-12-01", endDate: "2026-12-05", estimatedHours: 20 }], // 1.0
+    });
+    expect(withWbs.pvBasis).toBe("WBS");
+    expect(withWbs.pv).toBe(100000);
+
+    const withLinear = computeProjectEvm(baseInput);
+    expect(withLinear.pvBasis).toBe("LINEAR");
+    expect(withLinear.pv).toBe(50000);
+
+    const frozen = computeProjectEvm({
+      ...baseInput,
+      isOnHold: true,
+      pausedAt: "2026-12-06", // 5/20 = 0.25 elapsed
+      asOfDate: "2026-12-21", // would be 1.0 if not frozen
+    });
+    expect(frozen.pvBasis).toBe("FROZEN");
+    expect(frozen.pvFrozen).toBe(true);
+    expect(frozen.pv).toBe(25000);
+
+    // Missing pausedAt falls back to fallbackPausedAt (e.g. updatedAt) instead of drifting with asOfDate
+    const frozenFallback = computeProjectEvm({
+      ...baseInput,
+      isOnHold: true,
+      pausedAt: null,
+      fallbackPausedAt: "2026-12-05", // 4/20 = 0.20 elapsed
+      asOfDate: "2026-12-21",
+    });
+    expect(frozenFallback.pvBasis).toBe("FROZEN");
+    expect(frozenFallback.pvFrozen).toBe(true);
+    expect(frozenFallback.pv).toBe(20000);
+
+    // Missing both pausedAt and fallbackPausedAt falls back to startDate (0% elapsed)
+    const frozenStart = computeProjectEvm({
+      ...baseInput,
+      isOnHold: true,
+      pausedAt: null,
+      fallbackPausedAt: null,
+      asOfDate: "2026-12-21",
+    });
+    expect(frozenStart.pvFrozen).toBe(true);
+    expect(frozenStart.pv).toBe(0);
+  });
+
   it("computes BAC, CAPEX/OPEX breakdown with approved labor, and EVM indicators", () => {
     const evm = computeProjectEvm({
       budgetLines: [
@@ -55,6 +177,10 @@ describe("evm financial engine", () => {
         { type: "OPEX", category: "VENDOR", amount: 50000 },
       ],
       approvedLaborCost: 50000,
+      approvedCapexLaborCost: 20000,
+      approvedOpexLaborCost: 30000,
+      billableLaborCost: 40000,
+      nonBillableLaborCost: 10000,
       pendingLaborCost: 12000,
       progressPct: 60,
       startDate: "2026-12-01",
@@ -65,8 +191,8 @@ describe("evm financial engine", () => {
     expect(evm.bac).toBe(500000);
     expect(evm.capexPlanned).toBe(200000);
     expect(evm.opexPlanned).toBe(300000);
-    expect(evm.capexActual).toBe(150000);
-    expect(evm.opexActual).toBe(100000); // 50k vendor + 50k approved labor
+    expect(evm.capexActual).toBe(170000); // 150k hardware + 20k CAPEX labor
+    expect(evm.opexActual).toBe(80000); // 50k vendor + 30k OPEX labor
     expect(evm.ac).toBe(250000);
     expect(evm.pv).toBe(250000);
     expect(evm.ev).toBe(300000);
@@ -81,6 +207,8 @@ describe("evm financial engine", () => {
     expect(evm.budgetBurnPct).toBe(50);
     expect(evm.health).toBe("HEALTHY");
     expect(evm.pendingLaborCost).toBe(12000);
+    expect(evm.billableLaborCost).toBe(40000);
+    expect(evm.nonBillableLaborCost).toBe(10000);
 
     const laborRow = evm.byCategory.find((c) => c.category === "LABOR");
     expect(laborRow).toMatchObject({ planned: 300000, actual: 50000, burnPct: 17 });

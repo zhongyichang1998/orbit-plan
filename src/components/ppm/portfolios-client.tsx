@@ -19,6 +19,7 @@ import {
   Plus,
   Rocket,
   Send,
+  SlidersHorizontal,
   Trash2,
   TrendingUp,
   Wallet,
@@ -34,13 +35,16 @@ import {
   PORTFOLIO_STATUS_STYLES,
   PRIORITY_LABELS,
   PRIORITY_STYLES,
+  PROJECT_STATUS_LABELS,
   RAG_DOT_STYLES,
   RAG_LABELS,
   TEMPLATE_LABELS,
   type DemandAction,
   type DemandRequestDTO,
+  type DemandRoleEstimateDTO,
   type DemandStatus,
   type ExecutiveSummaryDTO,
+  type JobRoleDTO,
   type MemberDTO,
   type PortfolioDTO,
   type PortfolioStatus,
@@ -49,6 +53,7 @@ import {
   type ProjectFinancialSummaryDTO,
   type ProjectTemplate,
   type RagStatus,
+  type RoleCapacityForecastDTO,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -69,6 +74,8 @@ interface PortfoliosClientProps {
   initialPrograms: ProgramDTO[];
   initialDemands: DemandRequestDTO[];
   projectFinancials: ProjectFinancialSummaryDTO[];
+  jobRoles?: JobRoleDTO[];
+  roleCapacityForecast?: RoleCapacityForecastDTO[];
   members: MemberDTO[];
   currentUserId: string;
   canCreateDemand: boolean;
@@ -86,10 +93,24 @@ function fmtWan(amount: number): string {
   return fmtMoney(amount);
 }
 
+function addDaysIso(baseDateStr: string, days: number): string {
+  const [y, m, d] = baseDateStr.split("-").map((v) => Number.parseInt(v, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d) + days * 86400000);
+  return dt.toISOString().slice(0, 10);
+}
+
 function ratioTone(val: number): string {
   if (val < 0.85) return "text-rose-600";
   if (val < 0.95) return "text-amber-600";
   return "text-emerald-600";
+}
+
+function formatCapWarnings(warnings?: unknown): string {
+  if (!Array.isArray(warnings) || warnings.length === 0) return "";
+  return warnings
+    .map((w) => (typeof w === "string" ? w : (w as { message?: string })?.message ?? ""))
+    .filter(Boolean)
+    .join("；");
 }
 
 function EvmQuadrantChart({ items }: { items: ProjectFinancialSummaryDTO[] }) {
@@ -182,7 +203,7 @@ function EvmQuadrantChart({ items }: { items: ProjectFinancialSummaryDTO[] }) {
           <Link key={item.project.id} href={`/projects/${item.project.id}`}>
             <g className="cursor-pointer transition-opacity hover:opacity-80">
               <title>
-                {`${item.project.code} ${item.project.name}\nBAC: ${fmtMoney(item.evm.bac)}\nCPI: ${item.evm.cpi.toFixed(2)} | SPI: ${item.evm.spi.toFixed(2)}`}
+                {`${item.project.code} ${item.project.name}${item.evm.pvFrozen ? " (暂停PV冻结)" : ""}\nBAC: ${fmtMoney(item.evm.bac)}\nCPI: ${item.evm.cpi.toFixed(2)} | SPI: ${item.evm.spi.toFixed(2)}`}
               </title>
               <circle cx={cx} cy={cy} r={r} fill={fill} fillOpacity={0.82} stroke="#fff" strokeWidth={2} />
               <text
@@ -300,6 +321,8 @@ export function PortfoliosClient({
   initialPrograms,
   initialDemands,
   projectFinancials,
+  jobRoles = [],
+  roleCapacityForecast = [],
   members,
   currentUserId,
   canCreateDemand,
@@ -315,8 +338,23 @@ export function PortfoliosClient({
   const [collapsedPrograms, setCollapsedPrograms] = React.useState<Set<string>>(new Set());
   const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
 
+  const forecastByRoleId = React.useMemo(
+    () => new Map(roleCapacityForecast.map((f) => [f.jobRoleId, f])),
+    [roleCapacityForecast]
+  );
+  const roleById = React.useMemo(
+    () => new Map(jobRoles.map((r) => [r.id, r])),
+    [jobRoles]
+  );
+
+  const defaultPmId = React.useMemo(() => {
+    const pm = members.find((m) => m.role === "PROJECT_MANAGER");
+    return pm?.userId ?? members[0]?.userId ?? currentUserId;
+  }, [members, currentUserId]);
+
   // Demand create/edit modal
   const [demandModalOpen, setDemandModalOpen] = React.useState(false);
+  const [editingDemand, setEditingDemand] = React.useState<DemandRequestDTO | null>(null);
   const [dTitle, setDTitle] = React.useState("");
   const [dDesc, setDDesc] = React.useState("");
   const [dBusinessCase, setDBusinessCase] = React.useState("");
@@ -325,24 +363,58 @@ export function PortfoliosClient({
   const [dProgramId, setDProgramId] = React.useState("");
   const [dBudget, setDBudget] = React.useState("300000");
   const [dBenefit, setDBenefit] = React.useState("650000");
+  const [dRoleEstimates, setDRoleEstimates] = React.useState<DemandRoleEstimateDTO[]>([]);
   const [dStrategic, setDStrategic] = React.useState(4);
   const [dValue, setDValue] = React.useState(4);
   const [dUrgency, setDUrgency] = React.useState(3);
   const [dRisk, setDRisk] = React.useState(2);
   const [savingDemand, setSavingDemand] = React.useState(false);
 
+  // PMO Review Calibration modal
+  const [calibratingDemand, setCalibratingDemand] = React.useState<DemandRequestDTO | null>(null);
+  const [cStrategic, setCStrategic] = React.useState(3);
+  const [cValue, setCValue] = React.useState(3);
+  const [cUrgency, setCUrgency] = React.useState(3);
+  const [cRisk, setCRisk] = React.useState(3);
+  const [cNotes, setCNotes] = React.useState("");
+  const [savingCalibration, setSavingCalibration] = React.useState(false);
+
+  // Kill review termination modal
+  const [killTarget, setKillTarget] = React.useState<ProjectFinancialSummaryDTO | null>(null);
+  const [killReason, setKillReason] = React.useState("");
+  const [killing, setKilling] = React.useState(false);
+
   // Reject demand modal
   const [rejectDemand, setRejectDemand] = React.useState<DemandRequestDTO | null>(null);
   const [rejectNotes, setRejectNotes] = React.useState("");
   const [busyDemandId, setBusyDemandId] = React.useState<string | null>(null);
 
+  // Budget-cap override modal for APPROVE
+  const [capApproveTarget, setCapApproveTarget] = React.useState<{
+    demand: DemandRequestDTO;
+    warnings: string[];
+  } | null>(null);
+  const [capApproveReason, setCapApproveReason] = React.useState("");
+
   // Convert demand modal
   const [convertDemand, setConvertDemand] = React.useState<DemandRequestDTO | null>(null);
   const [convCode, setConvCode] = React.useState("");
   const [convName, setConvName] = React.useState("");
+  const [convOwnerId, setConvOwnerId] = React.useState(defaultPmId);
   const [convTemplate, setConvTemplate] = React.useState<ProjectTemplate>("WATERFALL");
   const [convStart, setConvStart] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [convEnd, setConvEnd] = React.useState(() => addDaysIso(new Date().toISOString().slice(0, 10), 45));
+  const [convCapWarnings, setConvCapWarnings] = React.useState<string[]>([]);
+  const [convCapOverrideReason, setConvCapOverrideReason] = React.useState("");
   const [converting, setConverting] = React.useState(false);
+
+  const activeProjectFinancials = React.useMemo(
+    () =>
+      projectFinancials.filter(
+        (pf) => pf.project.status !== "ARCHIVED" && pf.project.status !== "CANCELLED"
+      ),
+    [projectFinancials]
+  );
 
   // Portfolio dialog
   const [ptfModalOpen, setPtfModalOpen] = React.useState(false);
@@ -353,6 +425,7 @@ export function PortfoliosClient({
   const [ptfYear, setPtfYear] = React.useState("2026");
   const [ptfCap, setPtfCap] = React.useState("2000000");
   const [ptfRag, setPtfRag] = React.useState<RagStatus>("GREEN");
+  const [ptfRagOverrideReason, setPtfRagOverrideReason] = React.useState("");
   const [ptfStatus, setPtfStatus] = React.useState<PortfolioStatus>("ACTIVE");
   const [ptfOwnerId, setPtfOwnerId] = React.useState(currentUserId);
   const [ptfDesc, setPtfDesc] = React.useState("");
@@ -366,6 +439,7 @@ export function PortfoliosClient({
   const [prgPortfolioId, setPrgPortfolioId] = React.useState("");
   const [prgCap, setPrgCap] = React.useState("1000000");
   const [prgRag, setPrgRag] = React.useState<RagStatus>("GREEN");
+  const [prgRagOverrideReason, setPrgRagOverrideReason] = React.useState("");
   const [prgStatus, setPrgStatus] = React.useState<PortfolioStatus>("ACTIVE");
   const [prgManagerId, setPrgManagerId] = React.useState(currentUserId);
   const [prgDesc, setPrgDesc] = React.useState("");
@@ -377,7 +451,18 @@ export function PortfoliosClient({
     urgencyScore: dUrgency,
     riskScore: dRisk,
   });
+  const liveCalibratedScore = computeDemandWeightedScore({
+    strategicScore: cStrategic,
+    valueScore: cValue,
+    urgencyScore: cUrgency,
+    riskScore: cRisk,
+  });
   const liveRoiPct = computeDemandRoiPct(Number(dBudget), Number(dBenefit));
+
+  const availableDemandPrograms = React.useMemo(() => {
+    if (!dPortfolioId) return programs;
+    return programs.filter((p) => !p.portfolioId || p.portfolioId === dPortfolioId);
+  }, [programs, dPortfolioId]);
 
   const filteredDemands = React.useMemo(() => {
     if (demandFilter === "ALL") return demands;
@@ -422,70 +507,239 @@ export function PortfoliosClient({
     router.refresh();
   };
 
-  const handleCreateDemand = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const openCreateDemandModal = () => {
+    setEditingDemand(null);
+    setDTitle("");
+    setDDesc("");
+    setDBusinessCase("");
+    setDPriority("HIGH");
+    setDPortfolioId(portfolios[0]?.id ?? "");
+    setDProgramId("");
+    setDBudget("300000");
+    setDBenefit("650000");
+    setDRoleEstimates([]);
+    setDStrategic(4);
+    setDValue(4);
+    setDUrgency(3);
+    setDRisk(2);
+    setDemandModalOpen(true);
+  };
+
+  const openEditDemandModal = (dm: DemandRequestDTO) => {
+    setEditingDemand(dm);
+    setDTitle(dm.title);
+    setDDesc(dm.description ?? "");
+    setDBusinessCase(dm.businessCase ?? "");
+    setDPriority(dm.priority);
+    setDPortfolioId(dm.portfolioId ?? "");
+    setDProgramId(dm.programId ?? "");
+    setDBudget(String(dm.estimatedBudget));
+    setDBenefit(String(dm.expectedBenefit));
+    setDRoleEstimates(Array.isArray(dm.roleEstimates) ? dm.roleEstimates.map((r) => ({ ...r })) : []);
+    setDStrategic(dm.strategicScore);
+    setDValue(dm.valueScore);
+    setDUrgency(dm.urgencyScore);
+    setDRisk(dm.riskScore);
+    setDemandModalOpen(true);
+  };
+
+  const openCalibrationModal = (dm: DemandRequestDTO) => {
+    setCalibratingDemand(dm);
+    setCStrategic(dm.reviewerStrategicScore ?? dm.strategicScore);
+    setCValue(dm.reviewerValueScore ?? dm.valueScore);
+    setCUrgency(dm.reviewerUrgencyScore ?? dm.urgencyScore);
+    setCRisk(dm.reviewerRiskScore ?? dm.riskScore);
+    setCNotes(dm.reviewNotes ?? "");
+  };
+
+  const handleSaveDemand = async (resubmit = false) => {
     setSavingDemand(true);
     setFeedback(null);
     try {
-      const res = await fetch("/api/v1/ppm/demands", {
-        method: "POST",
+      const cleanedEstimates = dRoleEstimates.filter(
+        (r) => r.jobRoleId && Number.isFinite(r.personMonths) && r.personMonths > 0
+      );
+      const payload = {
+        mode: "EDIT" as const,
+        title: dTitle,
+        description: dDesc || null,
+        businessCase: dBusinessCase || null,
+        priority: dPriority,
+        portfolioId: dPortfolioId || null,
+        programId: dProgramId || null,
+        estimatedBudget: Number(dBudget),
+        expectedBenefit: Number(dBenefit),
+        roleEstimates: cleanedEstimates,
+        strategicScore: dStrategic,
+        valueScore: dValue,
+        urgencyScore: dUrgency,
+        riskScore: dRisk,
+      };
+      const url = editingDemand
+        ? `/api/v1/ppm/demands/${editingDemand.id}`
+        : "/api/v1/ppm/demands";
+      const res = await fetch(url, {
+        method: editingDemand ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: "err", text: data.error ?? (editingDemand ? "更新需求失败" : "提交需求失败") });
+        return;
+      }
+
+      const warnText = formatCapWarnings(data.budgetCapWarnings);
+      const savedDemand = data.demand as DemandRequestDTO;
+
+      if (resubmit && savedDemand?.id) {
+        const subRes = await fetch(`/api/v1/ppm/demands/${savedDemand.id}/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "SUBMIT" }),
+        });
+        const subData = await subRes.json();
+        if (!subRes.ok) {
+          setDemandModalOpen(false);
+          await refreshDemands();
+          setFeedback({ type: "err", text: `草稿已保存，但重新提交失败：${subData.error ?? "未知错误"}` });
+          return;
+        }
+      }
+
+      setDemandModalOpen(false);
+      setEditingDemand(null);
+      await refreshDemands();
+      setFeedback({
+        type: "ok",
+        text: `${editingDemand ? (resubmit ? "已保存并重新提交需求" : "已更新需求") : "已创建立项需求"} ${savedDemand.code}${warnText ? `（预警：${warnText}）` : ""}`,
+      });
+    } finally {
+      setSavingDemand(false);
+    }
+  };
+
+  const handleConfirmCalibration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!calibratingDemand) return;
+    setSavingCalibration(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/v1/ppm/demands/${calibratingDemand.id}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: dTitle,
-          description: dDesc || null,
-          businessCase: dBusinessCase || null,
-          priority: dPriority,
-          portfolioId: dPortfolioId || null,
-          programId: dProgramId || null,
-          estimatedBudget: Number(dBudget),
-          expectedBenefit: Number(dBenefit),
-          strategicScore: dStrategic,
-          valueScore: dValue,
-          urgencyScore: dUrgency,
-          riskScore: dRisk,
+          mode: "REVIEW_CALIBRATION",
+          reviewerStrategicScore: cStrategic,
+          reviewerValueScore: cValue,
+          reviewerUrgencyScore: cUrgency,
+          reviewerRiskScore: cRisk,
+          reviewNotes: cNotes || null,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setFeedback({ type: "err", text: data.error ?? "提交需求失败" });
+        setFeedback({ type: "err", text: data.error ?? "保存评审打分失败" });
         return;
       }
-      setDemandModalOpen(false);
-      setDTitle("");
-      setDDesc("");
-      setDBusinessCase("");
+      const warnText = formatCapWarnings(data.budgetCapWarnings);
+      setCalibratingDemand(null);
       await refreshDemands();
-      setFeedback({ type: "ok", text: `已创建立项需求 ${data.demand.code}` });
+      setFeedback({
+        type: "ok",
+        text: `已保存「${calibratingDemand.code}」的 PMO 校准评分（${data.demand.reviewerWeightedScore ?? liveCalibratedScore} 分）${warnText ? `（预警：${warnText}）` : ""}`,
+      });
     } finally {
-      setSavingDemand(false);
+      setSavingCalibration(false);
+    }
+  };
+
+  const handleConfirmKill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!killTarget) return;
+    setKilling(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/v1/projects/${killTarget.project.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "CANCELLED",
+          cancelReason: killReason.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: "err", text: data.error ?? "止损终止项目失败" });
+        return;
+      }
+      setKillTarget(null);
+      setKillReason("");
+      router.refresh();
+      setFeedback({
+        type: "ok",
+        text: `已止损终止项目「${killTarget.project.code} ${killTarget.project.name}」，沉没成本已保留并释放剩余预算与未来资源分配`,
+      });
+    } finally {
+      setKilling(false);
     }
   };
 
   const handleDemandAction = async (
     demand: DemandRequestDTO,
     action: DemandAction,
-    reviewNotes?: string
-  ) => {
+    reviewNotes?: string,
+    budgetCapOverrideReason?: string
+  ): Promise<boolean> => {
     setBusyDemandId(demand.id);
     setFeedback(null);
     try {
       const res = await fetch(`/api/v1/ppm/demands/${demand.id}/action`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, reviewNotes: reviewNotes ?? null }),
+        body: JSON.stringify({
+          action,
+          reviewNotes: reviewNotes ?? null,
+          ...(budgetCapOverrideReason ? { budgetCapOverrideReason } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
+        if (action === "APPROVE" && res.status === 409 && data.code === "BUDGET_CAP_EXCEEDED") {
+          setCapApproveTarget({
+            demand,
+            warnings: Array.isArray(data.budgetCapWarnings) ? data.budgetCapWarnings : [],
+          });
+          setCapApproveReason("");
+          return false;
+        }
         setFeedback({ type: "err", text: data.error ?? "操作失败" });
-        return;
+        return false;
       }
       await refreshDemands();
+      const warnText = formatCapWarnings(data.budgetCapWarnings);
       setFeedback({
         type: "ok",
-        text: `需求 ${demand.code} 已更新为「${DEMAND_STATUS_LABELS[data.demand.status as DemandStatus]}」`,
+        text: `需求 ${demand.code} 已更新为「${DEMAND_STATUS_LABELS[data.demand.status as DemandStatus]}」${warnText ? `（预警：${warnText}）` : ""}`,
       });
+      return true;
     } finally {
       setBusyDemandId(null);
+    }
+  };
+
+  const handleConfirmCapApprove = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!capApproveTarget || !capApproveReason.trim()) return;
+    const ok = await handleDemandAction(
+      capApproveTarget.demand,
+      "APPROVE",
+      undefined,
+      capApproveReason.trim()
+    );
+    if (ok) {
+      setCapApproveTarget(null);
+      setCapApproveReason("");
     }
   };
 
@@ -500,6 +754,14 @@ export function PortfoliosClient({
   const handleConfirmConvert = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!convertDemand) return;
+    if (!convEnd) {
+      setFeedback({ type: "err", text: "请填写计划结束日期（用于准确计算 SPI）" });
+      return;
+    }
+    if (!convOwnerId) {
+      setFeedback({ type: "err", text: "请指定项目经理（负责人）" });
+      return;
+    }
     setConverting(true);
     setFeedback(null);
     try {
@@ -510,21 +772,31 @@ export function PortfoliosClient({
           action: "CONVERT",
           projectCode: convCode || undefined,
           projectName: convName || convertDemand.title,
+          ownerId: convOwnerId,
           template: convTemplate,
           startDate: convStart,
+          endDate: convEnd,
+          budgetCapOverrideReason: convCapOverrideReason.trim() || null,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 409 && data.code === "BUDGET_CAP_EXCEEDED") {
+          setConvCapWarnings(Array.isArray(data.budgetCapWarnings) ? data.budgetCapWarnings : []);
+          return;
+        }
         setFeedback({ type: "err", text: data.error ?? "转立项失败" });
         return;
       }
+      const warnText = formatCapWarnings(data.budgetCapWarnings);
+      setConvCapWarnings([]);
+      setConvCapOverrideReason("");
       setConvertDemand(null);
       await refreshDemands();
       router.refresh();
       setFeedback({
         type: "ok",
-        text: `已成功立项为项目 ${data.project.code}（${data.project.name}）`,
+        text: `已成功立项为项目 ${data.project.code}（${data.project.name}）${warnText ? `（预算帽预警：${warnText}）` : ""}`,
       });
     } finally {
       setConverting(false);
@@ -539,6 +811,7 @@ export function PortfoliosClient({
     setPtfYear(String(ptf?.fiscalYear ?? 2026));
     setPtfCap(String(ptf?.budgetCap ?? 2000000));
     setPtfRag(ptf?.ragStatus ?? "GREEN");
+    setPtfRagOverrideReason(ptf?.ragOverrideReason ?? "");
     setPtfStatus(ptf?.status ?? "ACTIVE");
     setPtfOwnerId(ptf?.ownerId ?? currentUserId);
     setPtfDesc(ptf?.description ?? "");
@@ -563,6 +836,7 @@ export function PortfoliosClient({
           fiscalYear: Number(ptfYear),
           budgetCap: Number(ptfCap),
           ragStatus: ptfRag,
+          ragOverrideReason: ptfRagOverrideReason.trim() || null,
           status: ptfStatus,
           ownerId: ptfOwnerId || null,
           description: ptfDesc || null,
@@ -600,6 +874,7 @@ export function PortfoliosClient({
     setPrgPortfolioId(prg?.portfolioId ?? portfolios[0]?.id ?? "");
     setPrgCap(String(prg?.budgetCap ?? 1000000));
     setPrgRag(prg?.ragStatus ?? "GREEN");
+    setPrgRagOverrideReason(prg?.ragOverrideReason ?? "");
     setPrgStatus(prg?.status ?? "ACTIVE");
     setPrgManagerId(prg?.managerId ?? currentUserId);
     setPrgDesc(prg?.description ?? "");
@@ -623,6 +898,7 @@ export function PortfoliosClient({
           portfolioId: prgPortfolioId || null,
           budgetCap: Number(prgCap),
           ragStatus: prgRag,
+          ragOverrideReason: prgRagOverrideReason.trim() || null,
           status: prgStatus,
           managerId: prgManagerId || null,
           description: prgDesc || null,
@@ -656,7 +932,7 @@ export function PortfoliosClient({
   const renderProjectRow = (pf: ProjectFinancialSummaryDTO, indentPx: number) => (
     <tr key={pf.project.id} className="hover:bg-slate-50/70">
       <td className="px-4 py-2.5">
-        <div className="flex items-center gap-2" style={{ paddingLeft: indentPx }}>
+        <div className="flex flex-wrap items-center gap-1.5" style={{ paddingLeft: indentPx }}>
           <FolderKanban className="h-3.5 w-3.5 shrink-0 text-slate-400" />
           <Link
             href={`/projects/${pf.project.id}`}
@@ -667,6 +943,35 @@ export function PortfoliosClient({
           <span className="shrink-0 font-mono text-[10px] text-[var(--muted-foreground)]">
             {pf.project.code}
           </span>
+          {pf.isOnHold || pf.evm.pvFrozen ? (
+            <span
+              className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
+              title="项目处于暂停状态，PV 已冻结计提"
+            >
+              {PROJECT_STATUS_LABELS.ON_HOLD} · PV冻结
+            </span>
+          ) : null}
+          {pf.needsKillReview ? (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700"
+              title={(pf.killReviewReasons ?? []).join("；") || "绩效严重偏差，建议止损复审"}
+            >
+              <AlertTriangle className="h-2.5 w-2.5" />
+              建议止损复审
+            </span>
+          ) : null}
+          {pf.needsKillReview && canManagePortfolio ? (
+            <button
+              type="button"
+              onClick={() => {
+                setKillTarget(pf);
+                setKillReason("");
+              }}
+              className="rounded border border-rose-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-rose-700 transition-colors hover:bg-rose-50"
+            >
+              止损终止
+            </button>
+          ) : null}
         </div>
       </td>
       <td className="whitespace-nowrap px-3 py-2.5">
@@ -732,7 +1037,7 @@ export function PortfoliosClient({
             导出 PPM 报表
           </a>
           {canCreateDemand ? (
-            <Button onClick={() => setDemandModalOpen(true)}>
+            <Button onClick={openCreateDemandModal}>
               <Plus className="h-4 w-4" />
               提交立项需求
             </Button>
@@ -787,6 +1092,12 @@ export function PortfoliosClient({
                   </p>
                   <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
                     {initialSummary.portfolioCount} 组合 · {initialSummary.projectCount} 项目
+                    {(initialSummary.onHoldProjectCount ?? 0) > 0
+                      ? ` · 暂停 ${initialSummary.onHoldProjectCount}`
+                      : ""}
+                    {(initialSummary.excludedProjectCount ?? 0) > 0
+                      ? `（已排除 ${initialSummary.excludedProjectCount}）`
+                      : ""}
                   </p>
                 </div>
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--secondary)] text-[var(--primary)]">
@@ -836,7 +1147,7 @@ export function PortfoliosClient({
                   <p className={cn("mt-1 text-2xl font-bold tabular-nums", ratioTone(initialSummary.overallSpi))}>
                     {initialSummary.overallSpi.toFixed(2)}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
                     <span
                       className={cn(
                         "inline-flex rounded-full border px-1.5 py-0.2 text-[10px] font-medium",
@@ -845,6 +1156,12 @@ export function PortfoliosClient({
                     >
                       {EVM_HEALTH_LABELS[initialSummary.overallHealth]}
                     </span>
+                    {(initialSummary.killReviewCount ?? 0) > 0 ? (
+                      <span className="inline-flex items-center gap-0.5 rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.2 text-[10px] font-medium text-rose-700">
+                        <AlertTriangle className="h-2.5 w-2.5" />
+                        建议止损 {initialSummary.killReviewCount}
+                      </span>
+                    ) : null}
                   </p>
                 </div>
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
@@ -862,14 +1179,14 @@ export function PortfoliosClient({
                 <CardDescription>气泡面积代表项目预算 BAC，点击气泡直达项目工作台</CardDescription>
               </CardHeader>
               <CardContent>
-                <EvmQuadrantChart items={projectFinancials} />
+                <EvmQuadrantChart items={activeProjectFinancials} />
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-base">CAPEX vs OPEX 预算与执行对比</CardTitle>
-                <CardDescription>已自动汇入第三阶段已批准工时核算的人力成本（计入 OPEX）</CardDescription>
+                <CardDescription>按工时批准时的固化费率快照与 CAPEX/OPEX 归属自动核算</CardDescription>
               </CardHeader>
               <CardContent>
                 <CapexOpexChart
@@ -887,17 +1204,17 @@ export function PortfoliosClient({
             <CardHeader className="pb-3">
               <CardTitle className="text-base">战略组合三级聚合视图</CardTitle>
               <CardDescription>
-                按 Portfolio → Program → Project 实时汇总预算、成本、挣值指数与高优风险（自动去重防双计）
+                按 BAC（无预算时按总工时）加权聚合进度，默认排除已归档与已终止项目；ON_HOLD 冻结 PV 计提
               </CardDescription>
             </CardHeader>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[920px] text-left text-sm">
+              <table className="w-full min-w-[960px] text-left text-sm">
                 <thead className="border-y border-[var(--border)] bg-slate-50/80 text-xs text-[var(--muted-foreground)]">
                   <tr>
-                    <th className="min-w-[280px] whitespace-nowrap px-4 py-2.5 font-medium">层级 / 名称</th>
-                    <th className="w-20 whitespace-nowrap px-3 py-2.5 font-medium">健康度</th>
-                    <th className="w-32 whitespace-nowrap px-3 py-2.5 font-medium">进度</th>
-                    <th className="w-24 whitespace-nowrap px-3 py-2.5 text-right font-medium">预算 BAC</th>
+                    <th className="min-w-[300px] whitespace-nowrap px-4 py-2.5 font-medium">层级 / 名称</th>
+                    <th className="w-28 whitespace-nowrap px-3 py-2.5 font-medium">健康度</th>
+                    <th className="w-32 whitespace-nowrap px-3 py-2.5 font-medium">加权进度</th>
+                    <th className="w-28 whitespace-nowrap px-3 py-2.5 text-right font-medium">预算 BAC</th>
                     <th className="w-24 whitespace-nowrap px-3 py-2.5 text-right font-medium">实际 AC</th>
                     <th className="w-16 whitespace-nowrap px-3 py-2.5 text-right font-medium">CPI</th>
                     <th className="w-16 whitespace-nowrap px-3 py-2.5 text-right font-medium">SPI</th>
@@ -907,6 +1224,10 @@ export function PortfoliosClient({
                 <tbody className="divide-y divide-[var(--border)]">
                   {initialSummary.portfolios.map((ptfRoll) => {
                     const ptfCollapsed = collapsedPortfolios.has(ptfRoll.portfolio.id);
+                    const ptfEffRag = ptfRoll.effectiveRagStatus ?? ptfRoll.portfolio.ragStatus;
+                    const ptfTip = ptfRoll.ragOverridden
+                      ? `自动派生：${RAG_LABELS[ptfRoll.derivedRagStatus ?? ptfEffRag]}；人工覆盖原因：${ptfRoll.portfolio.ragOverrideReason ?? "未填写"}`
+                      : undefined;
                     return (
                       <React.Fragment key={ptfRoll.portfolio.id}>
                         <tr className="bg-[var(--secondary)]/35 font-semibold">
@@ -914,7 +1235,7 @@ export function PortfoliosClient({
                             <button
                               type="button"
                               onClick={() => toggleSet(setCollapsedPortfolios, ptfRoll.portfolio.id)}
-                              className="flex items-center gap-2 text-left"
+                              className="flex flex-wrap items-center gap-2 text-left"
                             >
                               {ptfCollapsed ? (
                                 <ChevronRight className="h-4 w-4 text-[var(--primary)]" />
@@ -928,10 +1249,15 @@ export function PortfoliosClient({
                               </span>
                             </button>
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3 text-xs font-normal">
+                          <td className="whitespace-nowrap px-3 py-3 text-xs font-normal" title={ptfTip}>
                             <span className="inline-flex items-center gap-1.5">
-                              <span className={cn("h-2 w-2 rounded-full", RAG_DOT_STYLES[ptfRoll.portfolio.ragStatus])} />
-                              {RAG_LABELS[ptfRoll.portfolio.ragStatus]}
+                              <span className={cn("h-2 w-2 rounded-full", RAG_DOT_STYLES[ptfEffRag])} />
+                              {RAG_LABELS[ptfEffRag]}
+                              {ptfRoll.ragOverridden ? (
+                                <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0.2 text-[9px] text-amber-700">
+                                  人工覆盖
+                                </span>
+                              ) : null}
                             </span>
                           </td>
                           <td className="px-3 py-3">
@@ -940,7 +1266,21 @@ export function PortfoliosClient({
                               <span className="w-8 text-xs tabular-nums">{ptfRoll.avgProgress}%</span>
                             </div>
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3 text-right text-xs tabular-nums">{fmtWan(ptfRoll.bac)}</td>
+                          <td className="whitespace-nowrap px-3 py-3 text-right text-xs tabular-nums">
+                            <div>{fmtWan(ptfRoll.bac)}</div>
+                            {ptfRoll.budgetCapUsagePct != null ? (
+                              <div
+                                className={cn(
+                                  "mt-0.5 text-[10px] font-normal",
+                                  ptfRoll.isOverBudgetCap ? "font-semibold text-rose-600" : "text-[var(--muted-foreground)]"
+                                )}
+                                title={`预算上限 ${fmtWan(ptfRoll.portfolio.budgetCap)}`}
+                              >
+                                帽用 {ptfRoll.budgetCapUsagePct}%
+                                {ptfRoll.isOverBudgetCap ? " 超帽" : ""}
+                              </div>
+                            ) : null}
+                          </td>
                           <td className="whitespace-nowrap px-3 py-3 text-right text-xs tabular-nums">{fmtWan(ptfRoll.ac)}</td>
                           <td className={cn("whitespace-nowrap px-3 py-3 text-right text-xs tabular-nums", ratioTone(ptfRoll.cpi))}>{ptfRoll.cpi.toFixed(2)}</td>
                           <td className={cn("whitespace-nowrap px-3 py-3 text-right text-xs tabular-nums", ratioTone(ptfRoll.spi))}>{ptfRoll.spi.toFixed(2)}</td>
@@ -950,6 +1290,10 @@ export function PortfoliosClient({
                         {!ptfCollapsed
                           ? ptfRoll.programs.map((prgRoll) => {
                               const prgCollapsed = collapsedPrograms.has(prgRoll.program.id);
+                              const prgEffRag = prgRoll.effectiveRagStatus ?? prgRoll.program.ragStatus;
+                              const prgTip = prgRoll.ragOverridden
+                                ? `自动派生：${RAG_LABELS[prgRoll.derivedRagStatus ?? prgEffRag]}；人工覆盖原因：${prgRoll.program.ragOverrideReason ?? "未填写"}`
+                                : undefined;
                               return (
                                 <React.Fragment key={prgRoll.program.id}>
                                   <tr className="bg-slate-50/70">
@@ -958,7 +1302,7 @@ export function PortfoliosClient({
                                         type="button"
                                         style={{ paddingLeft: 20 }}
                                         onClick={() => toggleSet(setCollapsedPrograms, prgRoll.program.id)}
-                                        className="flex items-center gap-2 text-left text-xs font-semibold text-slate-800"
+                                        className="flex flex-wrap items-center gap-2 text-left text-xs font-semibold text-slate-800"
                                       >
                                         {prgCollapsed ? (
                                           <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
@@ -972,10 +1316,15 @@ export function PortfoliosClient({
                                         </span>
                                       </button>
                                     </td>
-                                    <td className="whitespace-nowrap px-3 py-2.5 text-xs">
+                                    <td className="whitespace-nowrap px-3 py-2.5 text-xs" title={prgTip}>
                                       <span className="inline-flex items-center gap-1.5">
-                                        <span className={cn("h-2 w-2 rounded-full", RAG_DOT_STYLES[prgRoll.program.ragStatus])} />
-                                        {RAG_LABELS[prgRoll.program.ragStatus]}
+                                        <span className={cn("h-2 w-2 rounded-full", RAG_DOT_STYLES[prgEffRag])} />
+                                        {RAG_LABELS[prgEffRag]}
+                                        {prgRoll.ragOverridden ? (
+                                          <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0.2 text-[9px] text-amber-700">
+                                            覆盖
+                                          </span>
+                                        ) : null}
                                       </span>
                                     </td>
                                     <td className="px-3 py-2.5">
@@ -984,7 +1333,21 @@ export function PortfoliosClient({
                                         <span className="w-8 text-xs tabular-nums">{prgRoll.avgProgress}%</span>
                                       </div>
                                     </td>
-                                    <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs tabular-nums">{fmtWan(prgRoll.bac)}</td>
+                                    <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs tabular-nums">
+                                      <div>{fmtWan(prgRoll.bac)}</div>
+                                      {prgRoll.budgetCapUsagePct != null ? (
+                                        <div
+                                          className={cn(
+                                            "mt-0.5 text-[10px]",
+                                            prgRoll.isOverBudgetCap ? "font-semibold text-rose-600" : "text-[var(--muted-foreground)]"
+                                          )}
+                                          title={`预算上限 ${fmtWan(prgRoll.program.budgetCap)}`}
+                                        >
+                                          帽用 {prgRoll.budgetCapUsagePct}%
+                                          {prgRoll.isOverBudgetCap ? " 超帽" : ""}
+                                        </div>
+                                      ) : null}
+                                    </td>
                                     <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs tabular-nums">{fmtWan(prgRoll.ac)}</td>
                                     <td className={cn("whitespace-nowrap px-3 py-2.5 text-right text-xs font-medium tabular-nums", ratioTone(prgRoll.cpi))}>{prgRoll.cpi.toFixed(2)}</td>
                                     <td className={cn("whitespace-nowrap px-3 py-2.5 text-right text-xs font-medium tabular-nums", ratioTone(prgRoll.spi))}>{prgRoll.spi.toFixed(2)}</td>
@@ -1042,16 +1405,16 @@ export function PortfoliosClient({
 
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1040px] text-left text-xs">
+              <table className="w-full min-w-[1080px] text-left text-xs">
                 <thead className="border-b border-[var(--border)] bg-slate-50/80 text-[var(--muted-foreground)]">
                   <tr>
                     <th className="min-w-[260px] px-4 py-3 font-medium">需求 / 归属组合</th>
                     <th className="w-28 whitespace-nowrap px-3 py-3 text-right font-medium">预算 / 收益</th>
                     <th className="w-16 whitespace-nowrap px-2 py-3 text-right font-medium">ROI</th>
-                    <th className="w-36 whitespace-nowrap px-3 py-3 font-medium">四维评分 (战/价/急/险)</th>
-                    <th className="w-28 whitespace-nowrap px-3 py-3 font-medium">加权得分</th>
+                    <th className="w-40 whitespace-nowrap px-3 py-3 font-medium">四维评分 (战/价/急/险)</th>
+                    <th className="w-32 whitespace-nowrap px-3 py-3 font-medium">加权得分</th>
                     <th className="w-20 whitespace-nowrap px-3 py-3 font-medium">状态</th>
-                    <th className="min-w-[190px] whitespace-nowrap px-4 py-3 text-right font-medium">操作</th>
+                    <th className="min-w-[240px] whitespace-nowrap px-4 py-3 text-right font-medium">操作</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
@@ -1065,6 +1428,7 @@ export function PortfoliosClient({
                     filteredDemands.map((dm) => {
                       const roi = computeDemandRoiPct(dm.estimatedBudget, dm.expectedBenefit);
                       const isRequester = dm.requesterId === currentUserId;
+                      const hasCalibrated = dm.reviewerWeightedScore != null;
                       return (
                         <tr key={dm.id} className="hover:bg-slate-50/60">
                           <td className="px-4 py-3">
@@ -1076,8 +1440,38 @@ export function PortfoliosClient({
                               </span>
                             </div>
                             <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
-                              {dm.portfolio?.name ?? "未指定组合"} · 发起：{dm.requester?.name ?? "—"}
+                              {dm.portfolio?.name ?? "未指定组合"}
+                              {dm.program ? ` / ${dm.program.name}` : ""} · 发起：{dm.requester?.name ?? "—"}
                             </div>
+                            {dm.roleEstimates && dm.roleEstimates.length > 0 ? (
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {dm.roleEstimates.map((est) => {
+                                  const role = roleById.get(est.jobRoleId);
+                                  const fc = forecastByRoleId.get(est.jobRoleId);
+                                  const isShort = fc ? est.personMonths > fc.surplusPersonMonths : false;
+                                  return (
+                                    <span
+                                      key={est.jobRoleId}
+                                      title={
+                                        fc
+                                          ? `未来12周可用余量 ${fc.surplusPersonMonths} 人月（供给 ${fc.totalSupplyHours}h）`
+                                          : undefined
+                                      }
+                                      className={cn(
+                                        "rounded border px-1.5 py-0.2 text-[10px] tabular-nums",
+                                        isShort
+                                          ? "border-rose-200 bg-rose-50 font-medium text-rose-700"
+                                          : "border-slate-200 bg-slate-50 text-slate-600"
+                                      )}
+                                    >
+                                      {role?.name ?? "岗位"} {est.personMonths}人月
+                                      {fc ? ` / 余${fc.surplusPersonMonths}` : ""}
+                                      {isShort ? " 缺口" : ""}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            ) : null}
                             {dm.reviewNotes ? (
                               <div className="mt-1 rounded bg-slate-50 px-2 py-1 text-[11px] text-slate-600">
                                 评审意见：{dm.reviewNotes}
@@ -1098,7 +1492,12 @@ export function PortfoliosClient({
                             )}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 font-mono text-[11px] text-slate-600">
-                            {dm.strategicScore} / {dm.valueScore} / {dm.urgencyScore} / {dm.riskScore}
+                            <div>自评 {dm.strategicScore}/{dm.valueScore}/{dm.urgencyScore}/{dm.riskScore}</div>
+                            {hasCalibrated ? (
+                              <div className="mt-0.5 text-[10px] font-semibold text-[var(--primary)]">
+                                评审 {dm.reviewerStrategicScore}/{dm.reviewerValueScore}/{dm.reviewerUrgencyScore}/{dm.reviewerRiskScore}
+                              </div>
+                            ) : null}
                           </td>
                           <td className="px-3 py-3">
                             <div className="flex items-center gap-2">
@@ -1107,6 +1506,9 @@ export function PortfoliosClient({
                                 {dm.weightedScore}
                               </span>
                             </div>
+                            {hasCalibrated ? (
+                              <div className="mt-0.5 text-[10px] text-[var(--primary)]">PMO 校准生效</div>
+                            ) : null}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
                             <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium", DEMAND_STATUS_STYLES[dm.status])}>
@@ -1114,18 +1516,29 @@ export function PortfoliosClient({
                             </span>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right">
-                            <div className="inline-flex items-center justify-end gap-1.5">
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                               {(dm.status === "DRAFT" || dm.status === "REJECTED") && (isRequester || canManagePortfolio) ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 px-2 text-xs"
-                                  disabled={busyDemandId === dm.id}
-                                  onClick={() => handleDemandAction(dm, "SUBMIT")}
-                                >
-                                  <Send className="h-3 w-3" />
-                                  提交
-                                </Button>
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 px-2 text-xs"
+                                    onClick={() => openEditDemandModal(dm)}
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                    编辑
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 px-2 text-xs"
+                                    disabled={busyDemandId === dm.id}
+                                    onClick={() => handleDemandAction(dm, "SUBMIT")}
+                                  >
+                                    <Send className="h-3 w-3" />
+                                    提交
+                                  </Button>
+                                </>
                               ) : null}
                               {dm.status === "SUBMITTED" && canManagePortfolio ? (
                                 <Button
@@ -1140,6 +1553,15 @@ export function PortfoliosClient({
                               ) : null}
                               {(dm.status === "SUBMITTED" || dm.status === "REVIEWING") && canManagePortfolio ? (
                                 <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 px-2 text-xs"
+                                    onClick={() => openCalibrationModal(dm)}
+                                  >
+                                    <SlidersHorizontal className="h-3 w-3" />
+                                    评审打分
+                                  </Button>
                                   <Button
                                     size="sm"
                                     className="h-7 px-2 text-xs"
@@ -1169,11 +1591,16 @@ export function PortfoliosClient({
                                   size="sm"
                                   className="h-7 bg-[var(--primary)] px-2.5 text-xs hover:bg-[var(--primary-hover)]"
                                   onClick={() => {
+                                    const today = new Date().toISOString().slice(0, 10);
                                     setConvertDemand(dm);
                                     setConvCode("");
                                     setConvName(dm.title);
+                                    setConvOwnerId(defaultPmId);
                                     setConvTemplate("WATERFALL");
-                                    setConvStart(new Date().toISOString().slice(0, 10));
+                                    setConvStart(today);
+                                    setConvEnd(addDaysIso(today, 45));
+                                    setConvCapWarnings([]);
+                                    setConvCapOverrideReason("");
                                   }}
                                 >
                                   <Rocket className="h-3 w-3" />
@@ -1239,6 +1666,11 @@ export function PortfoliosClient({
                         <div className="mt-1 text-xs text-[var(--muted-foreground)]">
                           财年 {ptf.fiscalYear} · 预算上限 {fmtWan(ptf.budgetCap)} · 主题：{ptf.strategicTheme ?? "—"}
                         </div>
+                        {ptf.ragOverrideReason ? (
+                          <div className="mt-1 text-[11px] text-amber-700">
+                            健康灯人工覆盖说明：{ptf.ragOverrideReason}
+                          </div>
+                        ) : null}
                         {ptf.description ? (
                           <p className="mt-1 text-xs text-slate-600">{ptf.description}</p>
                         ) : null}
@@ -1294,6 +1726,11 @@ export function PortfoliosClient({
                         <div className="mt-1 text-xs text-[var(--muted-foreground)]">
                           所属组合：{prg.portfolio?.name ?? "未绑定"} · 预算上限 {fmtWan(prg.budgetCap)}
                         </div>
+                        {prg.ragOverrideReason ? (
+                          <div className="mt-1 text-[11px] text-amber-700">
+                            健康灯人工覆盖说明：{prg.ragOverrideReason}
+                          </div>
+                        ) : null}
                         {prg.description ? (
                           <p className="mt-1 text-xs text-slate-600">{prg.description}</p>
                         ) : null}
@@ -1317,14 +1754,23 @@ export function PortfoliosClient({
         </div>
       ) : null}
 
-      {/* Create Demand Dialog */}
+      {/* Create / Edit Demand Dialog */}
       <Dialog
         open={demandModalOpen}
-        onClose={() => setDemandModalOpen(false)}
-        title="提交立项需求"
-        description="录入商业论证与四维打分，系统实时计算加权优先级得分与 ROI"
+        onClose={() => {
+          setDemandModalOpen(false);
+          setEditingDemand(null);
+        }}
+        title={editingDemand ? `编辑立项需求（${editingDemand.code}）` : "提交立项需求"}
+        description="录入商业论证与发起人自评四维打分，系统实时计算加权优先级得分与 ROI"
       >
-        <form onSubmit={handleCreateDemand} className="space-y-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSaveDemand(false);
+          }}
+          className="space-y-4"
+        >
           <div className="space-y-1.5">
             <label className="text-xs font-medium">需求标题</label>
             <Input value={dTitle} onChange={(e) => setDTitle(e.target.value)} required placeholder="例如：智能风控引擎升级" />
@@ -1332,7 +1778,17 @@ export function PortfoliosClient({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label className="text-xs font-medium">目标项目组合</label>
-              <Select value={dPortfolioId} onChange={(e) => setDPortfolioId(e.target.value)}>
+              <Select
+                value={dPortfolioId}
+                onChange={(e) => {
+                  const nextPtf = e.target.value;
+                  setDPortfolioId(nextPtf);
+                  const currentPrg = programs.find((p) => p.id === dProgramId);
+                  if (currentPrg && nextPtf && currentPrg.portfolioId && currentPrg.portfolioId !== nextPtf) {
+                    setDProgramId("");
+                  }
+                }}
+              >
                 <option value="">暂不指定</option>
                 {portfolios.map((ptf) => (
                   <option key={ptf.id} value={ptf.id}>{ptf.name}</option>
@@ -1341,9 +1797,17 @@ export function PortfoliosClient({
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium">目标项目群</label>
-              <Select value={dProgramId} onChange={(e) => setDProgramId(e.target.value)}>
+              <Select
+                value={dProgramId}
+                onChange={(e) => {
+                  const nextPrg = e.target.value;
+                  setDProgramId(nextPrg);
+                  const found = programs.find((p) => p.id === nextPrg);
+                  if (found?.portfolioId) setDPortfolioId(found.portfolioId);
+                }}
+              >
                 <option value="">暂不指定</option>
-                {programs.map((prg) => (
+                {availableDemandPrograms.map((prg) => (
                   <option key={prg.id} value={prg.id}>{prg.name}</option>
                 ))}
               </Select>
@@ -1369,7 +1833,7 @@ export function PortfoliosClient({
           </div>
           <div className="rounded-lg border border-[var(--border)] bg-slate-50/70 p-3">
             <div className="mb-2 flex items-center justify-between text-xs">
-              <span className="font-semibold text-[var(--foreground)]">四维评分（1~5 分，风险分越高得分越低）</span>
+              <span className="font-semibold text-[var(--foreground)]">发起人自评四维打分（1~5 分，风险越高得分越低）</span>
               <span className="font-semibold tabular-nums text-[var(--secondary-foreground)]">
                 加权分 {liveWeightedScore} · ROI {liveRoiPct === null ? "—" : `${liveRoiPct >= 0 ? "+" : ""}${liveRoiPct}%`}
               </span>
@@ -1392,13 +1856,282 @@ export function PortfoliosClient({
               ))}
             </div>
           </div>
+          {jobRoles.length > 0 ? (
+            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-slate-50/50 p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--foreground)]">关键岗位预估人月（可选，160h = 1 人月）</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => {
+                    const unused = jobRoles.find(
+                      (r) => !dRoleEstimates.some((est) => est.jobRoleId === r.id)
+                    );
+                    setDRoleEstimates((prev) => [
+                      ...prev,
+                      { jobRoleId: (unused ?? jobRoles[0]).id, personMonths: 1 },
+                    ]);
+                  }}
+                >
+                  <Plus className="h-3 w-3" />
+                  添加岗位
+                </Button>
+              </div>
+              {dRoleEstimates.length === 0 ? (
+                <p className="text-[11px] text-[var(--muted-foreground)]">
+                  暂未填写岗位投入预估；补充后评审视图将自动并排对比未来 12 周容量余量
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {dRoleEstimates.map((est, idx) => {
+                    const fc = forecastByRoleId.get(est.jobRoleId);
+                    const isShort = fc ? est.personMonths > fc.surplusPersonMonths : false;
+                    return (
+                      <div key={idx} className="flex flex-wrap items-center gap-2 text-xs">
+                        <Select
+                          value={est.jobRoleId}
+                          onChange={(e) =>
+                            setDRoleEstimates((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, jobRoleId: e.target.value } : row
+                              )
+                            )
+                          }
+                          className="h-8 min-w-[140px] flex-1 text-xs"
+                        >
+                          {jobRoles.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </Select>
+                        <Input
+                          type="number"
+                          min={0.1}
+                          step={0.1}
+                          value={est.personMonths}
+                          onChange={(e) =>
+                            setDRoleEstimates((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? { ...row, personMonths: Number(e.target.value) }
+                                  : row
+                              )
+                            )
+                          }
+                          className="h-8 w-24 text-xs tabular-nums"
+                        />
+                        <span className="text-[11px] text-[var(--muted-foreground)]">人月</span>
+                        {fc ? (
+                          <span
+                            className={cn(
+                              "rounded px-1.5 py-0.5 text-[10px] tabular-nums",
+                              isShort
+                                ? "bg-rose-50 font-medium text-rose-700"
+                                : "bg-emerald-50 text-emerald-700"
+                            )}
+                          >
+                            12周余 {fc.surplusPersonMonths}
+                            {isShort ? " (缺口)" : ""}
+                          </span>
+                        ) : null}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50"
+                          onClick={() =>
+                            setDRoleEstimates((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <label className="text-xs font-medium">商业论证 / 需求说明</label>
             <Textarea value={dBusinessCase} onChange={(e) => setDBusinessCase(e.target.value)} placeholder="简述背景、收益测算与关键里程碑目标" />
           </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setDemandModalOpen(false)}>取消</Button>
-            <Button type="submit" disabled={savingDemand}>{savingDemand ? "提交中…" : "保存草稿"}</Button>
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setDemandModalOpen(false);
+                setEditingDemand(null);
+              }}
+            >
+              取消
+            </Button>
+            <Button type="submit" variant="outline" disabled={savingDemand}>
+              {savingDemand ? "保存中…" : editingDemand ? "保存修改" : "保存草稿"}
+            </Button>
+            <Button
+              type="button"
+              disabled={savingDemand || !dTitle.trim()}
+              onClick={() => void handleSaveDemand(true)}
+            >
+              <Send className="h-3.5 w-3.5" />
+              {savingDemand ? "提交中…" : editingDemand ? "保存并重新提交" : "保存并提交"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* PMO Review Calibration Dialog */}
+      <Dialog
+        open={Boolean(calibratingDemand)}
+        onClose={() => setCalibratingDemand(null)}
+        title={calibratingDemand ? `PMO 评审打分校准（${calibratingDemand.code}）` : "评审打分校准"}
+        description="独立校准四维评分（不覆盖发起人原始自评，系统自动采用校准分进行排序与立项决策）"
+      >
+        {calibratingDemand ? (
+          <form onSubmit={handleConfirmCalibration} className="space-y-4">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              <div className="font-medium text-slate-800">{calibratingDemand.title}</div>
+              <div className="mt-1 tabular-nums">
+                发起人自评：战略 {calibratingDemand.strategicScore} / 价值 {calibratingDemand.valueScore} / 紧迫 {calibratingDemand.urgencyScore} / 风险 {calibratingDemand.riskScore}
+                （加权分 {computeDemandWeightedScore(calibratingDemand)}）
+              </div>
+            </div>
+            {calibratingDemand.roleEstimates && calibratingDemand.roleEstimates.length > 0 ? (
+              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <div className="mb-2 text-xs font-semibold text-[var(--foreground)]">
+                  关键岗位预估需求 vs 未来 12 周容量余量（160h = 1 人月）
+                </div>
+                <div className="space-y-1.5">
+                  {calibratingDemand.roleEstimates.map((est) => {
+                    const role = roleById.get(est.jobRoleId);
+                    const fc = forecastByRoleId.get(est.jobRoleId);
+                    const diff = fc ? Math.round((fc.surplusPersonMonths - est.personMonths) * 10) / 10 : null;
+                    const isShort = diff !== null && diff < 0;
+                    return (
+                      <div
+                        key={est.jobRoleId}
+                        className={cn(
+                          "flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs tabular-nums",
+                          isShort
+                            ? "border-rose-200 bg-rose-50/70 text-rose-800"
+                            : "border-emerald-200/70 bg-emerald-50/40 text-slate-700"
+                        )}
+                      >
+                        <span className="font-medium">
+                          {role?.name ?? "岗位"}
+                          {fc ? `（${fc.headcount} 人）` : ""}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span>需求 {est.personMonths} 人月</span>
+                          {fc ? (
+                            <>
+                              <span className="text-[var(--muted-foreground)]">
+                                12周余量 {fc.surplusPersonMonths} 人月（已锁 {fc.confirmedHours}h · 申请 {fc.proposedHours}h · 占位 {fc.placeholderHours}h）
+                              </span>
+                              <span
+                                className={cn(
+                                  "rounded px-1.5 py-0.2 font-semibold",
+                                  isShort
+                                    ? "bg-rose-100 text-rose-700"
+                                    : "bg-emerald-100 text-emerald-800"
+                                )}
+                              >
+                                {isShort ? `缺口 ${Math.abs(diff!)} 人月` : `盈余 +${diff} 人月`}
+                              </span>
+                            </>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+            <div className="rounded-lg border border-[var(--primary)]/25 bg-[var(--secondary)]/30 p-3">
+              <div className="mb-2 flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--foreground)]">PMO 评审校准评分</span>
+                <span className="font-bold tabular-nums text-[var(--primary)]">
+                  校准加权分 {liveCalibratedScore}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                {[
+                  { label: "战略契合 (35%)", val: cStrategic, set: setCStrategic },
+                  { label: "商业价值 (30%)", val: cValue, set: setCValue },
+                  { label: "紧迫程度 (20%)", val: cUrgency, set: setCUrgency },
+                  { label: "实施风险 (15%反向)", val: cRisk, set: setCRisk },
+                ].map((s) => (
+                  <label key={s.label} className="space-y-1">
+                    <span className="text-[var(--muted-foreground)]">{s.label}</span>
+                    <Select value={String(s.val)} onChange={(e) => s.set(Number(e.target.value))} className="h-8 text-xs">
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <option key={n} value={n}>{n} 分</option>
+                      ))}
+                    </Select>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium">评审意见 / 校准说明</label>
+              <Textarea
+                value={cNotes}
+                onChange={(e) => setCNotes(e.target.value)}
+                placeholder="说明调分依据、预算帽评估或资源排期约束"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setCalibratingDemand(null)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={savingCalibration}>
+                {savingCalibration ? "保存中…" : "保存校准评分"}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </Dialog>
+
+      {/* Kill Review Termination Dialog */}
+      <Dialog
+        open={Boolean(killTarget)}
+        onClose={() => setKillTarget(null)}
+        title="止损终止项目"
+        description={
+          killTarget
+            ? `确认终止「${killTarget.project.code} ${killTarget.project.name}」？系统将保留历史沉没成本（AC ${fmtWan(killTarget.evm.ac)}），释放剩余预算与未来资源分配。`
+            : undefined
+        }
+      >
+        <form onSubmit={handleConfirmKill} className="space-y-4">
+          {killTarget?.killReviewReasons?.length ? (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              触发原因：{killTarget.killReviewReasons.join("；")}
+            </div>
+          ) : null}
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">止损终止原因（必填，写入审计日志）</label>
+            <Textarea
+              value={killReason}
+              onChange={(e) => setKillReason(e.target.value)}
+              required
+              placeholder="例如：连续两月 CPI < 0.75 且关键业务假设失效，经委员会决议终止并回收剩余预算。"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setKillTarget(null)}>取消</Button>
+            <Button
+              type="submit"
+              disabled={!killReason.trim() || killing}
+              className="bg-rose-600 text-white hover:bg-rose-700"
+            >
+              {killing ? "处理中…" : "确认止损终止"}
+            </Button>
           </div>
         </form>
       </Dialog>
@@ -1438,8 +2171,24 @@ export function PortfoliosClient({
               <Input value={convCode} onChange={(e) => setConvCode(e.target.value)} placeholder="PRJ-2026-004" />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">计划启动日期</label>
+              <label className="text-xs font-medium">项目经理（必填）</label>
+              <Select value={convOwnerId} onChange={(e) => setConvOwnerId(e.target.value)} required>
+                {members.map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.user.name}（{m.role}）
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium">计划启动日期（必填）</label>
               <Input type="date" value={convStart} onChange={(e) => setConvStart(e.target.value)} required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium">计划结束日期（必填，用于计算 SPI）</label>
+              <Input type="date" value={convEnd} min={convStart} onChange={(e) => setConvEnd(e.target.value)} required />
             </div>
           </div>
           <div className="space-y-1.5">
@@ -1454,9 +2203,90 @@ export function PortfoliosClient({
               ))}
             </Select>
           </div>
+          {convCapWarnings.length > 0 ? (
+            <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                <span>触发预算帽超限预警，需填写特批理由后二次确认立项</span>
+              </div>
+              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-rose-800">
+                {convCapWarnings.map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+              </ul>
+              <Textarea
+                value={convCapOverrideReason}
+                onChange={(e) => setConvCapOverrideReason(e.target.value)}
+                placeholder="必填：说明本次超预算帽特批立项的依据（将写入审计日志）"
+                required
+              />
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setConvertDemand(null)}>取消</Button>
-            <Button type="submit" disabled={converting}>{converting ? "立项中…" : "确认立项并创建项目"}</Button>
+            <Button
+              type="submit"
+              disabled={
+                converting ||
+                !convEnd ||
+                !convOwnerId ||
+                (convCapWarnings.length > 0 && !convCapOverrideReason.trim())
+              }
+            >
+              {converting
+                ? "立项中…"
+                : convCapWarnings.length > 0
+                  ? "确认超帽特批立项"
+                  : "确认立项并创建项目"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Budget Cap Override Dialog for Demand Approval */}
+      <Dialog
+        open={Boolean(capApproveTarget)}
+        onClose={() => setCapApproveTarget(null)}
+        title="超预算帽特批批准"
+        description={
+          capApproveTarget
+            ? `需求 ${capApproveTarget.demand.code}（预算 ${fmtMoney(capApproveTarget.demand.estimatedBudget)}）将超出所属组合/项目群预算帽`
+            : undefined
+        }
+      >
+        <form onSubmit={handleConfirmCapApprove} className="space-y-4">
+          {capApproveTarget ? (
+            <div className="space-y-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                <span>超帽预警明细</span>
+              </div>
+              <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-rose-800">
+                {capApproveTarget.warnings.map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">特批理由（必填，写入审计日志）</label>
+            <Textarea
+              value={capApproveReason}
+              onChange={(e) => setCapApproveReason(e.target.value)}
+              placeholder="例如：经投资委员会决议批准从预备池调剂预算"
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setCapApproveTarget(null)}>
+              取消
+            </Button>
+            <Button
+              type="submit"
+              disabled={!capApproveReason.trim() || busyDemandId === capApproveTarget?.demand.id}
+            >
+              {busyDemandId === capApproveTarget?.demand.id ? "批准中…" : "确认特批批准"}
+            </Button>
           </div>
         </form>
       </Dialog>
@@ -1498,7 +2328,7 @@ export function PortfoliosClient({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">健康度</label>
+              <label className="text-xs font-medium">人工健康灯</label>
               <Select value={ptfRag} onChange={(e) => setPtfRag(e.target.value as RagStatus)}>
                 {(Object.keys(RAG_LABELS) as RagStatus[]).map((r) => (
                   <option key={r} value={r}>{RAG_LABELS[r]}</option>
@@ -1513,6 +2343,14 @@ export function PortfoliosClient({
                 ))}
               </Select>
             </div>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">人工覆盖健康灯说明（选填）</label>
+            <Input
+              value={ptfRagOverrideReason}
+              onChange={(e) => setPtfRagOverrideReason(e.target.value)}
+              placeholder="留空则按子项目最差灯号与综合 CPI/SPI 自动派生"
+            />
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium">描述</label>
@@ -1561,13 +2399,21 @@ export function PortfoliosClient({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">健康度</label>
+              <label className="text-xs font-medium">人工健康灯</label>
               <Select value={prgRag} onChange={(e) => setPrgRag(e.target.value as RagStatus)}>
                 {(Object.keys(RAG_LABELS) as RagStatus[]).map((r) => (
                   <option key={r} value={r}>{RAG_LABELS[r]}</option>
                 ))}
               </Select>
             </div>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">人工覆盖健康灯说明（选填）</label>
+            <Input
+              value={prgRagOverrideReason}
+              onChange={(e) => setPrgRagOverrideReason(e.target.value)}
+              placeholder="留空则按子项目最差灯号与综合 CPI/SPI 自动派生"
+            />
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium">群经理</label>

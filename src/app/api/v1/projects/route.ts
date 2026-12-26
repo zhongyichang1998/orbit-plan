@@ -6,15 +6,34 @@ import { requireApiAuth } from "@/lib/auth";
 import { parseOptionalDate, serializeProject } from "@/lib/serializers";
 import { buildTemplateTasks } from "@/lib/project-templates";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
+import { validateProgramPortfolioHierarchy } from "@/lib/project-finance";
+import { ensureProjectMember } from "@/lib/project-access";
+import {
+  resolveInitialAutoScheduleDates,
+  validateProjectCreateStatus,
+} from "@/lib/project-governance";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import type { ProjectStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
+
+const ALL_STATUSES: ProjectStatus[] = [
+  "PLANNING",
+  "ACTIVE",
+  "ON_HOLD",
+  "COMPLETED",
+  "ARCHIVED",
+  "CANCELLED",
+];
 
 const createProjectSchema = z.object({
   code: z.string().trim().min(2, "项目编号至少 2 个字符").max(32),
   name: z.string().trim().min(1, "请输入项目名称").max(120),
   description: z.string().trim().max(2000).nullable().optional(),
-  status: z.enum(["PLANNING", "ACTIVE", "ON_HOLD", "COMPLETED", "ARCHIVED"]).optional().default("PLANNING"),
+  status: z
+    .enum(["PLANNING", "ACTIVE", "ON_HOLD", "COMPLETED", "ARCHIVED", "CANCELLED"])
+    .optional()
+    .default("PLANNING"),
   ragStatus: z.enum(["GREEN", "AMBER", "RED"]).optional().default("GREEN"),
   priority: z.enum(["URGENT", "HIGH", "MEDIUM", "LOW"]).optional().default("MEDIUM"),
   ownerId: z.string().nullable().optional(),
@@ -22,6 +41,8 @@ const createProjectSchema = z.object({
   endDate: z.string().nullable().optional(),
   portfolioId: z.string().nullable().optional(),
   programId: z.string().nullable().optional(),
+  autoScheduleDates: z.boolean().optional(),
+  autoLaborCosting: z.boolean().optional().default(true),
   template: z.enum(["BLANK", "AGILE", "WATERFALL"]).optional().default("BLANK"),
 });
 
@@ -37,8 +58,8 @@ export async function GET(req: NextRequest) {
     workspaceId: auth.activeWorkspace.id,
   };
 
-  if (status && ["PLANNING", "ACTIVE", "ON_HOLD", "COMPLETED", "ARCHIVED"].includes(status)) {
-    where.status = status as "PLANNING" | "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
+  if (status && ALL_STATUSES.includes(status as ProjectStatus)) {
+    where.status = status as ProjectStatus;
   }
   if (search) {
     where.OR = [
@@ -54,6 +75,7 @@ export async function GET(req: NextRequest) {
       owner: { select: { id: true, name: true, email: true } },
       portfolio: { select: { id: true, code: true, name: true } },
       program: { select: { id: true, code: true, name: true } },
+      sourceDemand: { select: { id: true } },
       tasks: { select: { type: true, status: true } },
     },
     orderBy: [{ updatedAt: "desc" }],
@@ -82,6 +104,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Demand Intake Gate: ordinary PMs can only create PLANNING projects when demand intake is enforced
+    const workspaceRow = await prisma.workspace.findUnique({
+      where: { id: auth.activeWorkspace.id },
+      select: { type: true, enforceDemandIntake: true },
+    });
+    const statusCheck = validateProjectCreateStatus({
+      workspaceType: workspaceRow?.type === "ENTERPRISE" ? "ENTERPRISE" : "PERSONAL",
+      enforceDemandIntake: Boolean(workspaceRow?.enforceDemandIntake),
+      canManagePortfolio: auth.permissions.canManagePortfolio,
+      status: parsed.data.status,
+    });
+    if (!statusCheck.ok) {
+      return NextResponse.json({ error: statusCheck.error }, { status: statusCheck.status });
+    }
+
     const code = parsed.data.code.toUpperCase();
     const duplicate = await prisma.project.findUnique({
       where: {
@@ -107,53 +144,50 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "所选项目负责人不是当前空间成员" }, { status: 400 });
     }
 
-    let resolvedPortfolioId = parsed.data.portfolioId || null;
-    const resolvedProgramId = parsed.data.programId || null;
-
-    if (resolvedProgramId) {
-      const program = await prisma.program.findFirst({
-        where: { id: resolvedProgramId, workspaceId: auth.activeWorkspace.id },
-        select: { id: true, portfolioId: true },
-      });
-      if (!program) {
-        return NextResponse.json({ error: "所选项目群不存在或不属于当前空间" }, { status: 400 });
-      }
-      if (!resolvedPortfolioId && program.portfolioId) {
-        resolvedPortfolioId = program.portfolioId;
-      }
-    }
-
-    if (resolvedPortfolioId) {
-      const portfolio = await prisma.portfolio.findFirst({
-        where: { id: resolvedPortfolioId, workspaceId: auth.activeWorkspace.id },
-        select: { id: true },
-      });
-      if (!portfolio) {
-        return NextResponse.json({ error: "所选项目组合不存在或不属于当前空间" }, { status: 400 });
-      }
+    const hierarchy = await validateProgramPortfolioHierarchy(
+      auth.activeWorkspace.id,
+      parsed.data.portfolioId,
+      parsed.data.programId
+    );
+    if (!hierarchy.ok) {
+      return NextResponse.json({ error: hierarchy.error }, { status: 400 });
     }
 
     const startDate = parseOptionalDate(parsed.data.startDate) ?? new Date();
     const endDate = parseOptionalDate(parsed.data.endDate) ?? null;
 
+    if (endDate && endDate.getTime() < startDate.getTime()) {
+      return NextResponse.json({ error: "计划结束日期不能早于开始日期" }, { status: 400 });
+    }
+
+    const autoScheduleDates = resolveInitialAutoScheduleDates(
+      endDate !== null,
+      parsed.data.autoScheduleDates
+    );
+
     const project = await prisma.$transaction(async (tx) => {
       const created = await tx.project.create({
         data: {
           workspaceId: auth.activeWorkspace.id,
-          portfolioId: resolvedPortfolioId,
-          programId: resolvedProgramId,
+          portfolioId: hierarchy.portfolioId,
+          programId: hierarchy.programId,
           code,
           name: parsed.data.name,
           description: parsed.data.description ?? null,
           status: parsed.data.status,
+          pausedAt: parsed.data.status === "ON_HOLD" ? new Date() : null,
           ragStatus: parsed.data.ragStatus,
           priority: parsed.data.priority,
           ownerId,
           startDate,
           endDate,
+          autoScheduleDates,
+          autoLaborCosting: parsed.data.autoLaborCosting,
           progress: 0,
         },
       });
+
+      await ensureProjectMember(tx, created.id, ownerId, "PM");
 
       const templateNodes = buildTemplateTasks(parsed.data.template, startDate);
       for (let i = 0; i < templateNodes.length; i += 1) {
@@ -169,7 +203,7 @@ export async function POST(req: NextRequest) {
             type: node.type,
             status: node.status ?? "TODO",
             priority: node.priority ?? "MEDIUM",
-            assigneeId: ownerId,
+            assigneeId: null,
             startDate: node.startDate,
             endDate: node.endDate,
             estimatedHours: node.estimatedHours,
@@ -190,7 +224,7 @@ export async function POST(req: NextRequest) {
               type: child.type,
               status: child.status ?? "TODO",
               priority: child.priority ?? "MEDIUM",
-              assigneeId: ownerId,
+              assigneeId: null,
               startDate: child.startDate,
               endDate: child.endDate,
               estimatedHours: child.estimatedHours,
@@ -210,6 +244,7 @@ export async function POST(req: NextRequest) {
           owner: { select: { id: true, name: true, email: true } },
           portfolio: { select: { id: true, code: true, name: true } },
           program: { select: { id: true, code: true, name: true } },
+          sourceDemand: { select: { id: true } },
           tasks: { select: { type: true, status: true } },
         },
       });

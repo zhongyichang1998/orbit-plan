@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
+import { canMutateProjectTasks } from "@/lib/project-access";
 import { parseOptionalDate, serializeRaidItem } from "@/lib/serializers";
 import {
   emitGovernanceEvent,
@@ -80,11 +81,12 @@ export async function POST(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canEditTask) {
-    return NextResponse.json({ error: "当前只读角色无权新增 RAID 记录" }, { status: 403 });
+  const { projectId } = await context.params;
+  const access = await canMutateProjectTasks(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId } = await context.params;
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     select: { id: true, code: true, name: true, ownerId: true },

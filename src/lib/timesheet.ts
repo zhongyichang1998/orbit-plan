@@ -55,12 +55,24 @@ export function getWeekDates(weekStart: Date | string): string[] {
   );
 }
 
+/**
+ * Derive aggregate weekly Timesheet status from its project-level approval slices.
+ */
+export function deriveOverallTimesheetStatus(statuses: TimesheetStatus[]): TimesheetStatus {
+  if (statuses.length === 0) return "DRAFT";
+  if (statuses.every((s) => s === "APPROVED")) return "APPROVED";
+  if (statuses.some((s) => s === "SUBMITTED")) return "SUBMITTED";
+  if (statuses.some((s) => s === "REJECTED")) return "REJECTED";
+  return "DRAFT";
+}
+
 export type TimesheetTransitionResult =
   | { ok: true; nextStatus: TimesheetStatus }
   | { ok: false; error: string; httpStatus: number };
 
 /**
- * Validate timesheet approval state transitions with strict ownership and RBAC guards.
+ * Validate timesheet approval state transitions with strict ownership, anti-self-approval,
+ * reopen (PMO/ADMIN), and RBAC guards.
  */
 export function validateTimesheetTransition(
   currentStatus: TimesheetStatus,
@@ -68,6 +80,7 @@ export function validateTimesheetTransition(
   ctx: {
     isOwner: boolean;
     canApprove: boolean;
+    canReopen?: boolean;
     totalHours: number;
     comment?: string | null;
   }
@@ -96,8 +109,11 @@ export function validateTimesheetTransition(
   }
 
   if (action === "APPROVE") {
+    if (ctx.isOwner) {
+      return { ok: false, error: "严禁审批本人提交的工时单", httpStatus: 403 };
+    }
     if (!ctx.canApprove) {
-      return { ok: false, error: "仅项目经理及以上角色可审批工时", httpStatus: 403 };
+      return { ok: false, error: "仅项目负责人或 PMO 及以上角色可审批工时", httpStatus: 403 };
     }
     if (currentStatus !== "SUBMITTED") {
       return { ok: false, error: "仅待审批状态的工时单可执行批准", httpStatus: 400 };
@@ -106,8 +122,11 @@ export function validateTimesheetTransition(
   }
 
   if (action === "REJECT") {
+    if (ctx.isOwner) {
+      return { ok: false, error: "严禁审批本人提交的工时单", httpStatus: 403 };
+    }
     if (!ctx.canApprove) {
-      return { ok: false, error: "仅项目经理及以上角色可驳回工时", httpStatus: 403 };
+      return { ok: false, error: "仅项目负责人或 PMO 及以上角色可驳回工时", httpStatus: 403 };
     }
     if (currentStatus !== "SUBMITTED") {
       return { ok: false, error: "仅待审批状态的工时单可执行驳回", httpStatus: 400 };
@@ -118,11 +137,26 @@ export function validateTimesheetTransition(
     return { ok: true, nextStatus: "REJECTED" };
   }
 
+  if (action === "REOPEN") {
+    if (!ctx.canReopen) {
+      return { ok: false, error: "仅 PMO 或管理员可执行工时冲红重开", httpStatus: 403 };
+    }
+    if (currentStatus !== "APPROVED") {
+      return { ok: false, error: "仅已批准状态的工时单可执行冲红重开", httpStatus: 400 };
+    }
+    if (!ctx.comment || !ctx.comment.trim()) {
+      return { ok: false, error: "冲红重开工时单必须填写原因说明", httpStatus: 400 };
+    }
+    return { ok: true, nextStatus: "DRAFT" };
+  }
+
   return { ok: false, error: "不支持的审批动作", httpStatus: 400 };
 }
 
 /**
  * Compute planned vs actual (approved/pending) effort across WBS tasks and project totals.
+ * Parent/PHASE nodes recursively aggregate their subtree's effective estimatedHours so static
+ * stale parent estimates never skew burn rates or project totals.
  */
 export function computeTaskEffortSummary(
   tasks: Array<{
@@ -134,20 +168,47 @@ export function computeTaskEffortSummary(
   entries: Array<{ taskId: string | null; hours: number; status: TimesheetStatus }>
 ): TaskEffortSummaryDTO {
   const byTaskId: Record<string, TaskEffortMetricDTO> = {};
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
   const parentByTaskId = new Map<string, string | null>();
-  let totalEstimatedHours = 0;
-  let approvedHours = 0;
-  let pendingHours = 0;
+  const childrenMap = new Map<string | null, string[]>();
 
   for (const task of tasks) {
-    parentByTaskId.set(task.id, task.parentId ?? null);
-    const est = task.estimatedHours ?? 0;
-    if (task.type !== "PHASE") {
-      totalEstimatedHours += est;
+    const parentKey = task.parentId && taskById.has(task.parentId) ? task.parentId : null;
+    parentByTaskId.set(task.id, parentKey);
+    const list = childrenMap.get(parentKey) ?? [];
+    list.push(task.id);
+    childrenMap.set(parentKey, list);
+  }
+
+  const effectiveEstMap = new Map<string, number>();
+  const computing = new Set<string>();
+
+  const resolveEstimatedHours = (taskId: string): number => {
+    const cached = effectiveEstMap.get(taskId);
+    if (cached !== undefined) return cached;
+    if (computing.has(taskId)) return 0;
+    computing.add(taskId);
+
+    const task = taskById.get(taskId);
+    const children = childrenMap.get(taskId) ?? [];
+    let value: number;
+    if (children.length > 0) {
+      value = round1(children.reduce((sum, cid) => sum + resolveEstimatedHours(cid), 0));
+    } else if (!task || task.type === "PHASE") {
+      value = 0;
+    } else {
+      value = round1(Math.max(0, task.estimatedHours ?? 0));
     }
+    computing.delete(taskId);
+    effectiveEstMap.set(taskId, value);
+    return value;
+  };
+
+  for (const task of tasks) {
+    const est = resolveEstimatedHours(task.id);
     byTaskId[task.id] = {
       taskId: task.id,
-      estimatedHours: round1(est),
+      estimatedHours: est,
       approvedHours: 0,
       pendingHours: 0,
       totalLoggedHours: 0,
@@ -155,6 +216,14 @@ export function computeTaskEffortSummary(
       burnRatePct: 0,
     };
   }
+
+  const roots = childrenMap.get(null) ?? [];
+  const totalEstimatedHours = round1(
+    roots.reduce((sum, rid) => sum + (effectiveEstMap.get(rid) ?? 0), 0)
+  );
+
+  let approvedHours = 0;
+  let pendingHours = 0;
 
   for (const entry of entries) {
     if (entry.status === "REJECTED") continue;
@@ -184,7 +253,7 @@ export function computeTaskEffortSummary(
 
   return {
     byTaskId,
-    totalEstimatedHours: round1(totalEstimatedHours),
+    totalEstimatedHours,
     totalLoggedHours: round1(approvedHours + pendingHours),
     approvedHours: round1(approvedHours),
     pendingHours: round1(pendingHours),

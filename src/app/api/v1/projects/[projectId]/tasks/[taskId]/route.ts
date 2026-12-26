@@ -6,6 +6,8 @@ import { parseOptionalDate, serializeWbsTask } from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
 import { recalculateProjectRollups, wouldCreateCycle } from "@/lib/wbs-rollup";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { canMutateProjectTasks, ensureProjectMember } from "@/lib/project-access";
+import { computeCascadeDateUpdates } from "@/lib/cpm";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +24,8 @@ const updateTaskSchema = z.object({
   estimatedHours: z.number().min(0).max(5000).nullable().optional(),
   progress: z.number().int().min(0).max(100).optional(),
   sortOrder: z.number().int().min(1).optional(),
+  cascadeDependents: z.boolean().optional().default(false),
+  respectCalendar: z.boolean().optional().default(false),
 });
 
 export async function PATCH(
@@ -31,17 +35,10 @@ export async function PATCH(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canEditTask) {
-    return NextResponse.json({ error: "当前只读角色无权编辑任务" }, { status: 403 });
-  }
-
   const { projectId, taskId } = await context.params;
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true },
-  });
-  if (!project) {
-    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  const access = await canMutateProjectTasks(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   const existing = await prisma.wbsTask.findFirst({
@@ -93,12 +90,51 @@ export async function PATCH(
     const endDate = parseOptionalDate(parsed.data.endDate);
     const nextType = parsed.data.type ?? existing.type;
 
+    const childCount = await prisma.wbsTask.count({ where: { parentId: taskId } });
+    let nextStatus = parsed.data.status ?? existing.status;
     let nextProgress = parsed.data.progress;
-    if (nextProgress === undefined && parsed.data.status !== undefined) {
-      if (parsed.data.status === "DONE") nextProgress = 100;
-      else if (parsed.data.status === "TODO") nextProgress = 0;
-      else if (parsed.data.status === "IN_PROGRESS" && existing.progress === 0) nextProgress = 25;
-      else if (parsed.data.status === "IN_REVIEW" && existing.progress < 80) nextProgress = 80;
+
+    if (childCount === 0) {
+      if (parsed.data.status !== undefined && parsed.data.progress === undefined) {
+        if (parsed.data.status === "DONE") nextProgress = 100;
+        else if (parsed.data.status === "TODO") nextProgress = 0;
+        else if (parsed.data.status === "IN_PROGRESS" && (existing.progress === 0 || existing.progress === 100)) {
+          nextProgress = 50;
+        } else if (parsed.data.status === "IN_REVIEW" && (existing.progress < 80 || existing.progress === 100)) {
+          nextProgress = 85;
+        }
+      } else if (parsed.data.progress !== undefined && parsed.data.status === undefined) {
+        if (parsed.data.progress === 100) nextStatus = "DONE";
+        else if (parsed.data.progress === 0) nextStatus = "TODO";
+        else if (existing.status === "TODO" || existing.status === "DONE") {
+          nextStatus = "IN_PROGRESS";
+        }
+      } else if (parsed.data.status !== undefined && parsed.data.progress !== undefined) {
+        if (parsed.data.progress === 100) nextStatus = "DONE";
+        else if (parsed.data.progress === 0) nextStatus = "TODO";
+        else if (parsed.data.status === "DONE") nextProgress = 100;
+        else if (parsed.data.status === "TODO") nextProgress = 0;
+      }
+    }
+
+    // Deliverable gates Milestone completion
+    if (
+      nextType === "MILESTONE" &&
+      (nextStatus === "DONE" || nextProgress === 100)
+    ) {
+      const unapprovedDeliverables = await prisma.deliverable.findMany({
+        where: { projectId, taskId, status: { not: "APPROVED" } },
+        select: { name: true, status: true },
+      });
+      if (unapprovedDeliverables.length > 0) {
+        const names = unapprovedDeliverables.map((d) => `「${d.name}」`).join("、");
+        return NextResponse.json(
+          {
+            error: `里程碑存在未批准的关联交付物（${names}），须全部审批通过（APPROVED）后才可标记为已完成`,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const resolvedStart = startDate !== undefined ? startDate : existing.startDate;
@@ -109,6 +145,9 @@ export async function PATCH(
       resolvedEnd = resolvedStart;
     }
 
+    const shouldPersistStatus =
+      parsed.data.status !== undefined || nextStatus !== existing.status;
+
     const result = await prisma.$transaction(async (tx) => {
       await tx.wbsTask.update({
         where: { id: taskId },
@@ -117,7 +156,7 @@ export async function PATCH(
           ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
           ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
           ...(parsed.data.type !== undefined ? { type: parsed.data.type } : {}),
-          ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
+          ...(shouldPersistStatus ? { status: nextStatus } : {}),
           ...(parsed.data.priority !== undefined ? { priority: parsed.data.priority } : {}),
           ...(parsed.data.assigneeId !== undefined ? { assigneeId: parsed.data.assigneeId } : {}),
           ...(startDate !== undefined ? { startDate: resolvedStart } : {}),
@@ -132,13 +171,84 @@ export async function PATCH(
         },
       });
 
+      if (parsed.data.assigneeId) {
+        await ensureProjectMember(tx, projectId, parsed.data.assigneeId, "MEMBER");
+      }
+
+      const cascadedTaskIds: string[] = [];
+      if (
+        parsed.data.cascadeDependents &&
+        (startDate !== undefined || endDate !== undefined) &&
+        resolvedStart &&
+        resolvedEnd
+      ) {
+        const [allProjectTasks, intraDeps, holidays, timeOffs] = await Promise.all([
+          tx.wbsTask.findMany({
+            where: { projectId },
+            select: {
+              id: true,
+              parentId: true,
+              type: true,
+              assigneeId: true,
+              startDate: true,
+              endDate: true,
+            },
+          }),
+          tx.taskDependency.findMany({
+            where: {
+              projectId,
+              isCrossProject: false,
+              predecessor: { projectId },
+              successor: { projectId },
+            },
+            select: {
+              id: true,
+              predecessorId: true,
+              successorId: true,
+              type: true,
+              lagDays: true,
+            },
+          }),
+          parsed.data.respectCalendar
+            ? tx.workspaceHoliday.findMany({
+                where: { workspaceId: auth.activeWorkspace.id },
+                select: { date: true, name: true, isWorkday: true },
+              })
+            : Promise.resolve([]),
+          parsed.data.respectCalendar
+            ? tx.userTimeOff.findMany({
+                where: { workspaceId: auth.activeWorkspace.id },
+                select: { userId: true, startDate: true, endDate: true, reason: true },
+              })
+            : Promise.resolve([]),
+        ]);
+
+        const cascadeUpdates = computeCascadeDateUpdates(
+          allProjectTasks,
+          intraDeps,
+          taskId,
+          resolvedStart,
+          resolvedEnd,
+          parsed.data.respectCalendar
+            ? { holidays, timeOffs, respectWeekends: true }
+            : undefined
+        );
+        for (const cu of cascadeUpdates) {
+          await tx.wbsTask.update({
+            where: { id: cu.taskId },
+            data: { startDate: cu.startDate, endDate: cu.endDate },
+          });
+          cascadedTaskIds.push(cu.taskId);
+        }
+      }
+
       const projectProgress = await recalculateProjectRollups(tx, projectId);
       const tasks = await tx.wbsTask.findMany({
         where: { projectId },
         include: { assignee: { select: { id: true, name: true, email: true } } },
       });
 
-      return { projectProgress, tasks };
+      return { projectProgress, tasks, cascadedTaskIds };
     });
 
     const sortedTasks = [...result.tasks]
@@ -207,6 +317,7 @@ export async function PATCH(
       task: updatedTask,
       tasks: sortedTasks,
       projectProgress: result.projectProgress,
+      cascadedTaskIds: result.cascadedTaskIds,
     });
   } catch (error) {
     console.error("Update WBS task error:", error);
@@ -215,31 +326,37 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ projectId: string; taskId: string }> }
 ) {
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canEditTask) {
-    return NextResponse.json({ error: "当前只读角色无权删除任务" }, { status: 403 });
-  }
-
   const { projectId, taskId } = await context.params;
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true },
-  });
-  if (!project) {
-    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  const access = await canMutateProjectTasks(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   const existing = await prisma.wbsTask.findFirst({
     where: { id: taskId, projectId },
-    select: { id: true },
+    select: {
+      id: true,
+      wbsCode: true,
+      title: true,
+      type: true,
+      _count: { select: { children: true } },
+    },
   });
   if (!existing) {
     return NextResponse.json({ error: "任务不存在" }, { status: 404 });
+  }
+
+  if ((existing.type === "PHASE" || existing._count.children > 0) && !access.isProjectManager) {
+    return NextResponse.json(
+      { error: "普通成员禁止删除阶段节点或包含子任务的父节点，请联系项目经理或 PMO" },
+      { status: 403 }
+    );
   }
 
   const result = await prisma.$transaction(async (tx) => {
@@ -250,6 +367,24 @@ export async function DELETE(
       include: { assignee: { select: { id: true, name: true, email: true } } },
     });
     return { projectProgress, tasks };
+  });
+
+  await emitGovernanceEvent({
+    audit: {
+      workspaceId: auth.activeWorkspace.id,
+      actorId: auth.user.id,
+      action: "TASK_DELETED",
+      entityType: "TASK",
+      entityId: existing.id,
+      entityLabel: existing.wbsCode,
+      summary: `删除 WBS 节点「${existing.wbsCode} ${existing.title}」（含 ${existing._count.children} 个直接子节点）`,
+      metadata: {
+        projectId,
+        type: existing.type,
+        directChildCount: existing._count.children,
+      },
+      ...getRequestAuditMeta(req),
+    },
   });
 
   const sortedTasks = [...result.tasks]

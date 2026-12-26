@@ -13,7 +13,8 @@ export type ProjectStatus =
   | "ACTIVE"
   | "ON_HOLD"
   | "COMPLETED"
-  | "ARCHIVED";
+  | "ARCHIVED"
+  | "CANCELLED";
 
 export type RagStatus = "GREEN" | "AMBER" | "RED";
 
@@ -62,6 +63,8 @@ export interface WorkspaceSummary {
   slug: string;
   type: WorkspaceType;
   description: string | null;
+  enforceDemandIntake?: boolean;
+  financialClosedThrough?: string | null;
   role: WorkspaceRole;
   memberCount?: number;
   projectCount?: number;
@@ -114,11 +117,32 @@ export interface ProjectDTO {
   startDate: string | null;
   endDate: string | null;
   progress: number;
+  autoScheduleDates?: boolean;
+  autoLaborCosting?: boolean;
+  pausedAt?: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+  releasedBudget?: number;
+  sourceDemandId?: string | null;
   taskCount: number;
   doneTaskCount: number;
   milestoneCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ProjectMemberDTO {
+  id: string;
+  projectId: string;
+  userId: string;
+  role: string;
+  joinedAt: string;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    avatarUrl: string | null;
+  };
 }
 
 export interface WbsTaskDTO {
@@ -147,6 +171,25 @@ export interface WbsTaskDTO {
   };
 }
 
+export interface CrossProjectTaskRefDTO {
+  id: string;
+  projectId: string;
+  wbsCode: string;
+  title: string;
+  type: TaskType;
+  status: TaskStatus;
+  startDate: string | null;
+  endDate: string | null;
+  project: {
+    id: string;
+    code: string;
+    name: string;
+    status: ProjectStatus;
+    ragStatus: RagStatus;
+    programId: string | null;
+  };
+}
+
 export interface TaskDependencyDTO {
   id: string;
   projectId: string;
@@ -154,7 +197,45 @@ export interface TaskDependencyDTO {
   successorId: string;
   type: DependencyType;
   lagDays: number;
+  isCrossProject?: boolean;
+  predecessorTask?: CrossProjectTaskRefDTO | null;
+  successorTask?: CrossProjectTaskRefDTO | null;
   createdAt: string;
+}
+
+export interface CrossProjectRiskDTO {
+  dependencyId: string;
+  successorTaskId: string;
+  successorWbsCode: string;
+  successorTitle: string;
+  predecessorTask: CrossProjectTaskRefDTO;
+  severity: "BLOCKED" | "WARNING" | "OK";
+  reason: string;
+}
+
+export interface WorkspaceHolidayDTO {
+  id: string;
+  workspaceId: string;
+  date: string;
+  name: string;
+  isWorkday: boolean;
+  createdAt: string;
+}
+
+export interface UserTimeOffDTO {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  startDate: string;
+  endDate: string;
+  reason: string | null;
+  user?: {
+    id: string;
+    name: string;
+    email: string;
+  };
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface BaselineSnapshotDTO {
@@ -237,6 +318,10 @@ export interface StatusReportDTO {
   accomplishments: string | null;
   nextWeekPlan: string | null;
   blockers: string | null;
+  evmHealthSnapshot?: EvmHealth | null;
+  cpiSnapshot?: number | null;
+  spiSnapshot?: number | null;
+  ragOverrideReason?: string | null;
   authorId: string | null;
   author: ProjectOwnerDTO | null;
   createdAt: string;
@@ -309,6 +394,7 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   ON_HOLD: "已暂停",
   COMPLETED: "已完成",
   ARCHIVED: "已归档",
+  CANCELLED: "已终止",
 };
 
 export const PROJECT_STATUS_STYLES: Record<ProjectStatus, string> = {
@@ -317,6 +403,7 @@ export const PROJECT_STATUS_STYLES: Record<ProjectStatus, string> = {
   ON_HOLD: "bg-amber-50 text-amber-700 border-amber-200",
   COMPLETED: "bg-emerald-50 text-emerald-700 border-emerald-200",
   ARCHIVED: "bg-zinc-100 text-zinc-500 border-zinc-200",
+  CANCELLED: "bg-rose-50 text-rose-700 border-rose-200",
 };
 
 export const RAG_LABELS: Record<RagStatus, string> = {
@@ -448,7 +535,51 @@ export const TEMPLATE_LABELS: Record<ProjectTemplate, { label: string; descripti
 
 export type TimesheetStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
 
-export type TimesheetAction = "SUBMIT" | "RECALL" | "APPROVE" | "REJECT";
+export type TimesheetAction = "SUBMIT" | "RECALL" | "APPROVE" | "REJECT" | "REOPEN";
+
+export type AllocationStatus = "PROPOSED" | "CONFIRMED";
+
+export const ALLOCATION_STATUS_LABELS: Record<AllocationStatus, string> = {
+  PROPOSED: "申请中",
+  CONFIRMED: "已确认",
+};
+
+export const ALLOCATION_STATUS_STYLES: Record<AllocationStatus, string> = {
+  PROPOSED: "bg-amber-50 text-amber-700 border-amber-200",
+  CONFIRMED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+};
+
+export interface DemandRoleEstimateDTO {
+  jobRoleId: string;
+  personMonths: number;
+}
+
+export interface RoleCapacityForecastDTO {
+  jobRoleId: string;
+  jobRoleName: string;
+  headcount: number;
+  weeklySupplyHours: number;
+  horizonWeeks: number;
+  totalSupplyHours: number;
+  confirmedHours: number;
+  proposedHours: number;
+  placeholderHours: number;
+  surplusHours: number;
+  surplusPersonMonths: number;
+}
+
+export interface AllocationConflictDTO {
+  userId: string;
+  hasConflict: boolean;
+  weeks: Array<{
+    weekStart: string;
+    capacityHours: number;
+    existingHours: number;
+    projectedHours: number;
+    utilizationPct: number;
+    conflictingProjects: Array<{ projectId: string; projectCode: string; projectName: string; hours: number }>;
+  }>;
+}
 
 export type UtilizationLevel = "EMPTY" | "UNDER" | "OPTIMAL" | "OVERLOADED";
 
@@ -501,14 +632,17 @@ export interface ResourceAllocationDTO {
   id: string;
   workspaceId: string;
   projectId: string;
-  userId: string;
+  userId: string | null;
+  jobRoleId?: string | null;
+  status?: AllocationStatus;
   startDate: string;
   endDate: string;
   allocatedHoursPerWeek: number;
   roleLabel: string | null;
   notes: string | null;
   project?: { id: string; code: string; name: string; status: ProjectStatus };
-  user?: { id: string; name: string; email: string };
+  user?: { id: string; name: string; email: string } | null;
+  jobRole?: { id: string; name: string; hourlyRate: number; currency: string } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -521,9 +655,25 @@ export interface TimesheetEntryDTO {
   workDate: string;
   hours: number;
   billable: boolean;
+  costType?: BudgetType;
+  unitRateSnapshot?: number | null;
   notes: string | null;
   project?: { id: string; code: string; name: string };
   task?: { id: string; wbsCode: string; title: string } | null;
+}
+
+export interface TimesheetProjectApprovalDTO {
+  id: string;
+  timesheetId: string;
+  projectId: string;
+  status: TimesheetStatus;
+  totalHours: number;
+  submittedAt: string | null;
+  reviewedById: string | null;
+  reviewedBy?: { id: string; name: string; email: string } | null;
+  reviewedAt: string | null;
+  reviewComment: string | null;
+  project?: { id: string; code: string; name: string; ownerId?: string | null };
 }
 
 export interface TimesheetDTO {
@@ -540,6 +690,7 @@ export interface TimesheetDTO {
   reviewComment: string | null;
   user?: { id: string; name: string; email: string };
   entries: TimesheetEntryDTO[];
+  projectApprovals?: TimesheetProjectApprovalDTO[];
   createdAt: string;
   updatedAt: string;
 }
@@ -558,6 +709,24 @@ export interface CapacityAllocationBreakdownDTO {
   projectName: string;
   hours: number;
   roleLabel: string | null;
+  status?: AllocationStatus;
+}
+
+export interface CapacityTaskBreakdownDTO {
+  taskId: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  wbsCode: string;
+  title: string;
+  hours: number;
+}
+
+export interface CapacityActualBreakdownDTO {
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  hours: number;
 }
 
 export interface CapacityCellDTO {
@@ -567,6 +736,14 @@ export interface CapacityCellDTO {
   utilizationPct: number;
   level: UtilizationLevel;
   items: CapacityAllocationBreakdownDTO[];
+  taskDemandHours?: number;
+  actualHours?: number;
+  taskUtilizationPct?: number;
+  actualUtilizationPct?: number;
+  taskItems?: CapacityTaskBreakdownDTO[];
+  actualItems?: CapacityActualBreakdownDTO[];
+  deductedHours?: number;
+  calendarNotes?: string[];
 }
 
 export interface ResourceHeatmapRowDTO {
@@ -661,6 +838,7 @@ export interface PortfolioDTO {
   strategicTheme: string | null;
   status: PortfolioStatus;
   ragStatus: RagStatus;
+  ragOverrideReason?: string | null;
   ownerId: string | null;
   owner?: ProjectOwnerDTO | null;
   fiscalYear: number;
@@ -681,6 +859,7 @@ export interface ProgramDTO {
   description: string | null;
   status: PortfolioStatus;
   ragStatus: RagStatus;
+  ragOverrideReason?: string | null;
   managerId: string | null;
   manager?: ProjectOwnerDTO | null;
   budgetCap: number;
@@ -715,7 +894,13 @@ export interface DemandRequestDTO {
   urgencyScore: number;
   riskScore: number;
   weightedScore: number;
+  reviewerStrategicScore?: number | null;
+  reviewerValueScore?: number | null;
+  reviewerUrgencyScore?: number | null;
+  reviewerRiskScore?: number | null;
+  reviewerWeightedScore?: number | null;
   reviewNotes: string | null;
+  roleEstimates?: DemandRoleEstimateDTO[];
   convertedProjectId: string | null;
   convertedProject?: { id: string; code: string; name: string } | null;
   createdAt: string;
@@ -729,6 +914,8 @@ export interface BudgetLineDTO {
   type: BudgetType;
   category: BudgetCategory;
   plannedAmount: number;
+  changeRaidItemId?: string | null;
+  changeRaidItem?: { id: string; code: string; title: string } | null;
   notes: string | null;
   createdAt: string;
   updatedAt: string;
@@ -765,6 +952,8 @@ export interface EvmSnapshotDTO {
   spi: number;
   eac: number;
   vac: number;
+  weekKey?: string | null;
+  isAuto?: boolean;
   notes: string | null;
   createdById: string | null;
   createdBy?: ProjectOwnerDTO | null;
@@ -785,9 +974,15 @@ export interface EvmMetricsDTO {
   capexActual: number;
   opexActual: number;
   approvedLaborCost: number;
+  approvedCapexLaborCost?: number;
+  approvedOpexLaborCost?: number;
+  billableLaborCost?: number;
+  nonBillableLaborCost?: number;
   pendingLaborCost: number;
   manualCostTotal: number;
   schedulePlannedPct: number;
+  pvBasis?: "BASELINE" | "WBS" | "LINEAR" | "FROZEN";
+  pvFrozen?: boolean;
   pv: number;
   ev: number;
   ac: number;
@@ -808,6 +1003,11 @@ export interface ProjectFinancialSummaryDTO {
   project: ProjectDTO;
   evm: EvmMetricsDTO;
   highRaidCount: number;
+  criticalRaidCount?: number;
+  totalEstimatedHours?: number;
+  isOnHold?: boolean;
+  needsKillReview?: boolean;
+  killReviewReasons?: string[];
 }
 
 export interface ProgramRollupDTO {
@@ -821,6 +1021,13 @@ export interface ProgramRollupDTO {
   cpi: number;
   spi: number;
   health: EvmHealth;
+  derivedRagStatus?: RagStatus;
+  effectiveRagStatus?: RagStatus;
+  ragOverridden?: boolean;
+  budgetCapUsagePct?: number | null;
+  isOverBudgetCap?: boolean;
+  onHoldProjectCount?: number;
+  killReviewCount?: number;
   capexPlanned: number;
   opexPlanned: number;
   capexActual: number;
@@ -841,6 +1048,13 @@ export interface PortfolioRollupDTO {
   cpi: number;
   spi: number;
   health: EvmHealth;
+  derivedRagStatus?: RagStatus;
+  effectiveRagStatus?: RagStatus;
+  ragOverridden?: boolean;
+  budgetCapUsagePct?: number | null;
+  isOverBudgetCap?: boolean;
+  onHoldProjectCount?: number;
+  killReviewCount?: number;
   capexPlanned: number;
   opexPlanned: number;
   capexActual: number;
@@ -855,6 +1069,10 @@ export interface ExecutiveSummaryDTO {
   programCount: number;
   projectCount: number;
   activeProjectCount: number;
+  avgProgress: number;
+  onHoldProjectCount?: number;
+  excludedProjectCount?: number;
+  killReviewCount?: number;
   totalBac: number;
   totalPv: number;
   totalEv: number;
@@ -1018,6 +1236,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   RAID: "RAID 台账",
   REPORT: "健康度周报",
   TIMESHEET: "工时单",
+  RESOURCE: "资源分配",
   DEMAND: "需求立项",
   FINANCE: "财务预算/成本",
   MEMBER: "空间成员",
@@ -1030,9 +1249,15 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   PROJECT_CREATED: "创建项目",
   PROJECT_UPDATED: "更新项目",
   PROJECT_DELETED: "删除项目",
+  PROJECT_CANCELLED: "止损终止项目",
+  PROJECT_RESUMED: "恢复项目并顺延排期",
+  PROJECT_SPLIT: "拆分 WBS 为独立项目",
+  CALENDAR_UPDATED: "更新工作日历/休假",
+  DEPENDENCY_CREATED: "配置任务依赖",
   TASK_CREATED: "创建任务",
   TASK_UPDATED: "更新任务",
   TASK_COMPLETED: "完成任务",
+  TASK_DELETED: "删除任务",
   TASK_IMPORTED: "导入 WBS",
   BASELINE_CREATED: "固化基线",
   RAID_CREATED: "新增 RAID",
@@ -1041,12 +1266,22 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   TIMESHEET_RECALLED: "撤回工时",
   TIMESHEET_APPROVED: "批准工时",
   TIMESHEET_REJECTED: "驳回工时",
+  TIMESHEET_REOPENED: "冲红重开工时",
+  RESOURCE_ALLOCATION_CREATED: "新增资源分配",
+  RESOURCE_ALLOCATION_UPDATED: "调整资源分配",
+  RESOURCE_ALLOCATION_CONFIRMED: "确认锁定资源",
+  RESOURCE_ALLOCATION_DELETED: "移除资源分配",
+  DEMAND_UPDATED: "更新/校准需求",
   DEMAND_SUBMITTED: "提交需求",
   DEMAND_REVIEWING: "开始评审",
   DEMAND_APPROVED: "批准需求",
   DEMAND_REJECTED: "驳回需求",
   DEMAND_CONVERTED: "需求立项",
+  BUDGET_CREATED: "新增预算科目",
+  BUDGET_UPDATED: "变更预算科目",
+  BUDGET_DELETED: "删除预算科目",
   COST_RECORDED: "登记成本",
+  COST_DELETED: "删除费用记录",
   MEMBER_ADDED: "添加成员",
   MEMBER_ROLE_UPDATED: "变更角色",
   MEMBER_REMOVED: "移除成员",

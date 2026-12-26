@@ -105,6 +105,10 @@ export async function getAuthContext(): Promise<AuthContextDTO | null> {
     slug: membership.workspace.slug,
     type: membership.workspace.type,
     description: membership.workspace.description,
+    enforceDemandIntake: membership.workspace.enforceDemandIntake,
+    financialClosedThrough: membership.workspace.financialClosedThrough
+      ? membership.workspace.financialClosedThrough.toISOString()
+      : null,
     role: membership.role as WorkspaceRole,
     memberCount: membership.workspace._count.members,
     projectCount: membership.workspace._count.projects,

@@ -5,18 +5,44 @@ import {
   serializeBaseline,
   serializeDeliverable,
   serializeDependency,
+  serializePortfolio,
+  serializeProgram,
   serializeProject,
   serializeRaidItem,
   serializeStatusReport,
+  serializeUserTimeOff,
   serializeWbsTask,
+  serializeWorkspaceHoliday,
 } from "@/lib/serializers";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
+import { evaluateProjectManageAccess } from "@/lib/project-governance";
 import { computeTaskEffortSummary } from "@/lib/timesheet";
 import { compareWbsCodes } from "@/lib/wbs";
 import { ProjectWorkspace } from "@/components/projects/project-workspace";
-import type { TimesheetStatus } from "@/types/domain";
+import type { CrossProjectTaskRefDTO, ProjectStatus, RagStatus, TaskStatus, TaskType, TimesheetStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
+
+const depTaskSelect = {
+  id: true,
+  projectId: true,
+  wbsCode: true,
+  title: true,
+  type: true,
+  status: true,
+  startDate: true,
+  endDate: true,
+  project: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      status: true,
+      ragStatus: true,
+      programId: true,
+    },
+  },
+} as const;
 
 export default async function ProjectDetailPage({
   params,
@@ -27,13 +53,15 @@ export default async function ProjectDetailPage({
   if (!auth) redirect("/login");
 
   const { projectId } = await params;
+  const workspaceId = auth.activeWorkspace.id;
 
   const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
+    where: { id: projectId, workspaceId },
     include: {
       owner: { select: { id: true, name: true, email: true } },
       portfolio: { select: { id: true, code: true, name: true } },
       program: { select: { id: true, code: true, name: true } },
+      sourceDemand: { select: { id: true } },
       tasks: {
         include: { assignee: { select: { id: true, name: true, email: true } } },
       },
@@ -44,6 +72,9 @@ export default async function ProjectDetailPage({
 
   const [
     members,
+    projectMembers,
+    portfolios,
+    programs,
     dependencies,
     baselines,
     raidItems,
@@ -51,14 +82,41 @@ export default async function ProjectDetailPage({
     reports,
     timesheetEntries,
     financeBundle,
+    programMilestonesRaw,
+    workspaceHolidaysRaw,
+    userTimeOffsRaw,
   ] = await Promise.all([
     prisma.workspaceMember.findMany({
-      where: { workspaceId: auth.activeWorkspace.id },
+      where: { workspaceId },
       include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
       orderBy: { joinedAt: "asc" },
     }),
-    prisma.taskDependency.findMany({
+    prisma.projectMember.findMany({
       where: { projectId },
+      include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+      orderBy: { joinedAt: "asc" },
+    }),
+    prisma.portfolio.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.program.findMany({
+      where: { workspaceId },
+      include: { portfolio: { select: { id: true, code: true, name: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.taskDependency.findMany({
+      where: {
+        OR: [
+          { projectId },
+          { predecessor: { projectId } },
+          { successor: { projectId } },
+        ],
+      },
+      include: {
+        predecessor: { select: depTaskSelect },
+        successor: { select: depTaskSelect },
+      },
       orderBy: { createdAt: "asc" },
     }),
     prisma.projectBaseline.findMany({
@@ -92,10 +150,38 @@ export default async function ProjectDetailPage({
       select: {
         taskId: true,
         hours: true,
-        timesheet: { select: { status: true } },
+        timesheet: {
+          select: {
+            status: true,
+            projectApprovals: { where: { projectId }, select: { status: true } },
+          },
+        },
       },
     }),
-    loadProjectFinanceBundle(auth.activeWorkspace.id, projectId),
+    loadProjectFinanceBundle(workspaceId, projectId, { ensureWeeklySnapshot: true }),
+    project.programId
+      ? prisma.wbsTask.findMany({
+          where: {
+            type: "MILESTONE",
+            projectId: { not: projectId },
+            project: {
+              workspaceId,
+              programId: project.programId,
+              status: { in: ["PLANNING", "ACTIVE", "ON_HOLD"] },
+            },
+          },
+          select: depTaskSelect,
+          orderBy: [{ project: { code: "asc" } }, { endDate: "asc" }],
+        })
+      : Promise.resolve([]),
+    prisma.workspaceHoliday.findMany({
+      where: { workspaceId },
+      orderBy: { date: "asc" },
+    }),
+    prisma.userTimeOff.findMany({
+      where: { workspaceId },
+      orderBy: { startDate: "asc" },
+    }),
   ]);
 
   const sortedTasks = [...project.tasks]
@@ -112,13 +198,48 @@ export default async function ProjectDetailPage({
     timesheetEntries.map((e) => ({
       taskId: e.taskId,
       hours: e.hours,
-      status: e.timesheet.status as TimesheetStatus,
+      status: (e.timesheet.projectApprovals[0]?.status ?? e.timesheet.status) as TimesheetStatus,
     }))
   );
+
+  const programMilestones: CrossProjectTaskRefDTO[] = programMilestonesRaw.map((t) => ({
+    id: t.id,
+    projectId: t.projectId,
+    wbsCode: t.wbsCode,
+    title: t.title,
+    type: t.type as TaskType,
+    status: t.status as TaskStatus,
+    startDate: t.startDate ? t.startDate.toISOString() : null,
+    endDate: t.endDate ? t.endDate.toISOString() : null,
+    project: {
+      id: t.project.id,
+      code: t.project.code,
+      name: t.project.name,
+      status: t.project.status as ProjectStatus,
+      ragStatus: t.project.ragStatus as RagStatus,
+      programId: t.project.programId,
+    },
+  }));
 
   const canDeleteProject =
     auth.permissions.canManageWorkspace ||
     (auth.permissions.canCreateProject && project.ownerId === auth.user.id);
+
+  const myProjectMembership = projectMembers.find((pm) => pm.userId === auth.user.id);
+  const isProjectMember =
+    auth.activeWorkspace.type === "PERSONAL" ||
+    auth.permissions.canManagePortfolio ||
+    project.ownerId === auth.user.id ||
+    Boolean(myProjectMembership);
+
+  const canManageThisProject = evaluateProjectManageAccess({
+    workspaceType: auth.activeWorkspace.type,
+    canManagePortfolio: auth.permissions.canManagePortfolio,
+    canEditTask: auth.permissions.canEditTask,
+    userId: auth.user.id,
+    projectOwnerId: project.ownerId,
+    projectMemberRole: myProjectMembership?.role ?? null,
+  }).ok;
 
   return (
     <ProjectWorkspace
@@ -131,6 +252,9 @@ export default async function ProjectDetailPage({
       initialReports={reports.map(serializeStatusReport)}
       effortSummary={effortSummary}
       financeBundle={financeBundle!}
+      programMilestones={programMilestones}
+      workspaceHolidays={workspaceHolidaysRaw.map(serializeWorkspaceHoliday)}
+      userTimeOffs={userTimeOffsRaw.map(serializeUserTimeOff)}
       members={members.map((m) => ({
         id: m.id,
         workspaceId: m.workspaceId,
@@ -139,10 +263,23 @@ export default async function ProjectDetailPage({
         joinedAt: m.joinedAt.toISOString(),
         user: m.user,
       }))}
+      initialProjectMembers={projectMembers.map((pm) => ({
+        id: pm.id,
+        projectId: pm.projectId,
+        userId: pm.userId,
+        role: pm.role,
+        joinedAt: pm.joinedAt.toISOString(),
+        user: pm.user,
+      }))}
+      portfolios={portfolios.map(serializePortfolio)}
+      programs={programs.map(serializeProgram)}
       currentUserId={auth.user.id}
-      canEditTask={auth.permissions.canEditTask}
-      canEditProject={auth.permissions.canCreateProject}
+      canEditTask={auth.permissions.canEditTask && isProjectMember}
+      canEditProject={canManageThisProject}
+      canManagePortfolio={auth.permissions.canManagePortfolio}
       canDeleteProject={canDeleteProject}
+      enforceDemandIntake={auth.activeWorkspace.enforceDemandIntake ?? true}
+      isPersonal={auth.activeWorkspace.type === "PERSONAL"}
     />
   );
 }

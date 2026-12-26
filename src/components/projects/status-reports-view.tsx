@@ -2,12 +2,16 @@
 
 import * as React from "react";
 import { format, getISOWeek, startOfWeek, addDays } from "date-fns";
-import { FileText, Plus, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, FileText, Plus, Sparkles, Trash2 } from "lucide-react";
+import type { BaselineComparisonResult } from "@/lib/baseline";
 import {
+  EVM_HEALTH_LABELS,
+  EVM_HEALTH_STYLES,
   IMPACT_LABELS,
   RAG_BADGE_STYLES,
   RAG_DOT_STYLES,
   RAG_LABELS,
+  type EvmMetricsDTO,
   type ProjectDTO,
   type RagStatus,
   type RaidItemDTO,
@@ -28,6 +32,8 @@ interface StatusReportsViewProps {
   tasks: WbsTaskDTO[];
   raidItems: RaidItemDTO[];
   reports: StatusReportDTO[];
+  evm: EvmMetricsDTO;
+  baselineComparison: BaselineComparisonResult | null;
   canCreate: boolean;
   onReportsChange: (reports: StatusReportDTO[], syncedRag?: RagStatus) => void;
 }
@@ -44,6 +50,8 @@ export function StatusReportsView({
   tasks,
   raidItems,
   reports,
+  evm,
+  baselineComparison,
   canCreate,
   onReportsChange,
 }: StatusReportsViewProps) {
@@ -59,6 +67,7 @@ export function StatusReportsView({
   const [accomplishments, setAccomplishments] = React.useState("");
   const [nextWeekPlan, setNextWeekPlan] = React.useState("");
   const [blockers, setBlockers] = React.useState("");
+  const [ragOverrideReason, setRagOverrideReason] = React.useState("");
   const [syncProjectRag, setSyncProjectRag] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [feedback, setFeedback] = React.useState<string | null>(null);
@@ -66,48 +75,103 @@ export function StatusReportsView({
   const activeReport =
     reports.find((r) => r.id === selectedId) ?? reports[0] ?? null;
 
+  const needsWatermelonReason = evm.health === "CRITICAL" && overallRag === "GREEN";
+
   const generateDraft = () => {
-    const doneOrHigh = tasks
-      .filter((t) => t.type !== "PHASE" && (t.status === "DONE" || t.progress >= 70))
-      .slice(0, 6);
+    const sevenDaysAgoMs = Date.now() - 7 * 86400000;
+    const newlyCompleted = tasks.filter(
+      (t) =>
+        t.type !== "PHASE" &&
+        t.status === "DONE" &&
+        new Date(t.updatedAt).getTime() >= sevenDaysAgoMs
+    );
     const activeOrNext = tasks
       .filter((t) => t.type !== "PHASE" && t.status !== "DONE")
       .slice(0, 6);
+    const delayedTasks = tasks
+      .filter((t) => {
+        const v = baselineComparison?.byTaskId[t.id];
+        return t.type !== "PHASE" && v?.varianceStatus === "DELAYED";
+      })
+      .map((t) => ({
+        task: t,
+        days: baselineComparison?.byTaskId[t.id]?.endVarianceDays ?? 0,
+      }))
+      .sort((a, b) => b.days - a.days);
+
     const openHighRaid = raidItems.filter(
       (i) =>
         (i.status === "OPEN" || i.status === "IN_PROGRESS") &&
         (i.severity === "HIGH" || i.severity === "CRITICAL")
     );
 
-    setAccomplishments(
-      doneOrHigh.length > 0
-        ? doneOrHigh.map((t) => `• [${t.wbsCode}] ${t.title}（${t.progress}%）`).join("\n")
-        : "• 推进核心任务按计划执行"
-    );
+    const accomLines: string[] = [];
+    if (newlyCompleted.length > 0) {
+      accomLines.push(
+        ...newlyCompleted.map((t) => `• [近7天完成] [${t.wbsCode}] ${t.title}`)
+      );
+    } else {
+      accomLines.push("• 近 7 天暂无新标记完成的任务（请核实当前任务状态与排期）");
+    }
+    setAccomplishments(accomLines.join("\n"));
+
     setNextWeekPlan(
       activeOrNext.length > 0
         ? activeOrNext.map((t) => `• [${t.wbsCode}] ${t.title}（当前 ${t.progress}%）`).join("\n")
         : "• 跟进收尾与阶段评审"
     );
-    setBlockers(
-      openHighRaid.length > 0
-        ? openHighRaid
-            .map((r) => `• [${IMPACT_LABELS[r.severity]}] ${r.code} ${r.title}`)
-            .join("\n")
-        : "• 暂无高优先级阻塞项"
-    );
 
-    const hasCritical = openHighRaid.some((r) => r.severity === "CRITICAL");
-    const nextRiskRag: RagStatus = hasCritical ? "RED" : openHighRaid.length > 0 ? "AMBER" : "GREEN";
-    setRiskRag(nextRiskRag);
-    setOverallRag(hasCritical ? "AMBER" : project.ragStatus);
+    const blockerLines: string[] = [];
+    if (delayedTasks.length > 0) {
+      blockerLines.push(
+        ...delayedTasks.map(
+          (d) => `• [基线延期 +${d.days}天] [${d.task.wbsCode}] ${d.task.title}`
+        )
+      );
+    }
+    if (openHighRaid.length > 0) {
+      blockerLines.push(
+        ...openHighRaid.map(
+          (r) => `• [${IMPACT_LABELS[r.severity]}] ${r.code} ${r.title}`
+        )
+      );
+    }
+    setBlockers(blockerLines.length > 0 ? blockerLines.join("\n") : "• 暂无基线延期或高优阻塞项");
+
+    const hasCriticalRaid = openHighRaid.some((r) => r.severity === "CRITICAL");
+    const derivedScheduleRag: RagStatus =
+      evm.spi < 0.85 || delayedTasks.some((d) => d.days >= 5)
+        ? "RED"
+        : evm.spi < 0.95 || delayedTasks.length > 0
+          ? "AMBER"
+          : "GREEN";
+    const derivedRiskRag: RagStatus = hasCriticalRaid
+      ? "RED"
+      : openHighRaid.length > 0
+        ? "AMBER"
+        : "GREEN";
+    const derivedOverallRag: RagStatus =
+      evm.health === "CRITICAL" || derivedScheduleRag === "RED" || derivedRiskRag === "RED"
+        ? "RED"
+        : evm.health === "WATCH" || derivedScheduleRag === "AMBER" || derivedRiskRag === "AMBER"
+          ? "AMBER"
+          : "GREEN";
+
+    setScheduleRag(derivedScheduleRag);
+    setRiskRag(derivedRiskRag);
+    setScopeRag(evm.cpi < 0.85 ? "RED" : evm.cpi < 0.95 ? "AMBER" : "GREEN");
+    setOverallRag(derivedOverallRag);
     setSummary(
-      `当前项目整体加权进度为 ${project.progress}%，共 ${doneOrHigh.length} 项重点任务达成或接近完成，存在 ${openHighRaid.length} 项高优/严重 RAID 需持续跟踪。`
+      `当前整体加权进度 ${project.progress}%，本周 EVM：CPI ${evm.cpi.toFixed(2)} / SPI ${evm.spi.toFixed(2)} / 预算燃烧率 ${evm.budgetBurnPct}%（${EVM_HEALTH_LABELS[evm.health]}）；近 7 天新完成 ${newlyCompleted.length} 项任务，基线延期 ${delayedTasks.length} 项，高优/严重 RAID ${openHighRaid.length} 项。`
     );
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (needsWatermelonReason && !ragOverrideReason.trim()) {
+      setFeedback("当前客观 EVM 为严重偏差，整体灯设为绿色时必须填写偏差解释");
+      return;
+    }
     setSaving(true);
     setFeedback(null);
     try {
@@ -124,6 +188,7 @@ export function StatusReportsView({
           accomplishments: accomplishments.trim() || null,
           nextWeekPlan: nextWeekPlan.trim() || null,
           blockers: blockers.trim() || null,
+          ragOverrideReason: ragOverrideReason.trim() || null,
           syncProjectRag,
         }),
       });
@@ -141,6 +206,7 @@ export function StatusReportsView({
       setAccomplishments("");
       setNextWeekPlan("");
       setBlockers("");
+      setRagOverrideReason("");
     } finally {
       setSaving(false);
     }
@@ -160,10 +226,13 @@ export function StatusReportsView({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-[var(--muted-foreground)]">
-          定期沉淀四维度健康度（整体/进度/范围/风险）与进度快照，支持一键汇总本周草稿
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
+          <span>客观 EVM 快照：</span>
+          <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium", EVM_HEALTH_STYLES[evm.health])}>
+            CPI {evm.cpi.toFixed(2)} · SPI {evm.spi.toFixed(2)} · 燃烧率 {evm.budgetBurnPct}%（{EVM_HEALTH_LABELS[evm.health]}）
+          </span>
+        </div>
         {canCreate ? (
           <Button
             type="button"
@@ -171,6 +240,8 @@ export function StatusReportsView({
             onClick={() => {
               setPeriodLabel(defaultPeriodLabel());
               setOverallRag(project.ragStatus);
+              setRagOverrideReason("");
+              setFeedback(null);
               setCreateOpen(true);
             }}
           >
@@ -180,7 +251,7 @@ export function StatusReportsView({
         ) : null}
       </div>
 
-      {feedback ? (
+      {feedback && !createOpen ? (
         <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
           {feedback}
         </div>
@@ -221,7 +292,7 @@ export function StatusReportsView({
                   </div>
                   <div className="mt-1.5 flex items-center justify-between text-xs text-[var(--muted-foreground)]">
                     <span>{format(new Date(report.reportDate), "yyyy-MM-dd")}</span>
-                    <span className="tabular-nums font-medium">
+                    <span className="font-medium tabular-nums">
                       进度快照 {report.progressSnapshot}%
                     </span>
                   </div>
@@ -236,9 +307,21 @@ export function StatusReportsView({
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <FileText className="h-4 w-4 text-[var(--primary)]" />
                       <CardTitle className="text-base">{activeReport.periodLabel}</CardTitle>
+                      {activeReport.evmHealthSnapshot ? (
+                        <span
+                          className={cn(
+                            "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                            EVM_HEALTH_STYLES[activeReport.evmHealthSnapshot]
+                          )}
+                        >
+                          EVM {EVM_HEALTH_LABELS[activeReport.evmHealthSnapshot]}
+                          {activeReport.cpiSnapshot != null ? ` · CPI ${activeReport.cpiSnapshot.toFixed(2)}` : ""}
+                          {activeReport.spiSnapshot != null ? ` · SPI ${activeReport.spiSnapshot.toFixed(2)}` : ""}
+                        </span>
+                      ) : null}
                     </div>
                     <CardDescription className="mt-1">
                       汇报人：{activeReport.author?.name ?? "—"} · 发布于{" "}
@@ -258,6 +341,16 @@ export function StatusReportsView({
                 </div>
               </CardHeader>
               <CardContent className="space-y-5">
+                {activeReport.ragOverrideReason ? (
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <div>
+                      <div className="font-semibold">PMO 防粉饰记录 · 偏差覆盖说明</div>
+                      <div className="mt-0.5">{activeReport.ragOverrideReason}</div>
+                    </div>
+                  </div>
+                ) : null}
+
                 {/* 4 RAG Dimensions */}
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   {[
@@ -326,7 +419,7 @@ export function StatusReportsView({
                 {activeReport.blockers ? (
                   <div className="space-y-1">
                     <h4 className="text-xs font-semibold uppercase tracking-wider text-rose-700">
-                      需协调与阻塞项
+                      需协调与阻塞项（含基线延期）
                     </h4>
                     <p className="whitespace-pre-line rounded-lg border border-rose-100 bg-rose-50/40 p-3 text-sm leading-relaxed text-[var(--foreground)]">
                       {activeReport.blockers}
@@ -344,10 +437,16 @@ export function StatusReportsView({
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="发布项目周报"
-        description="支持自动拉取当前任务进度与高优 RAID 生成初稿"
+        description="自动拉取近 7 天新完成任务、基线延期清单与本周 CPI/SPI/预算燃烧率"
         className="max-w-xl"
       >
         <form onSubmit={handleCreate} className="space-y-4">
+          {feedback ? (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {feedback}
+            </div>
+          ) : null}
+
           <div className="flex items-end gap-2">
             <div className="flex-1 space-y-1.5">
               <label className="text-xs font-medium">报告周期</label>
@@ -359,7 +458,7 @@ export function StatusReportsView({
             </div>
             <Button type="button" variant="secondary" size="sm" className="h-9" onClick={generateDraft}>
               <Sparkles className="h-3.5 w-3.5" />
-              一键自动生成本周草稿
+              自动生成客观草稿
             </Button>
           </div>
 
@@ -387,6 +486,25 @@ export function StatusReportsView({
             ))}
           </div>
 
+          {needsWatermelonReason ? (
+            <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-800">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                防粉饰提醒：客观 EVM 为「{EVM_HEALTH_LABELS[evm.health]}」（CPI {evm.cpi.toFixed(2)} / SPI {evm.spi.toFixed(2)}）
+              </div>
+              <p className="text-[11px] text-rose-700">
+                你手动将整体健康度设为绿色（GREEN），请必须说明与客观绩效指数偏离的原因，该说明将随周报留痕并通知 PMO。
+              </p>
+              <Textarea
+                value={ragOverrideReason}
+                onChange={(e) => setRagOverrideReason(e.target.value)}
+                placeholder="例如：大额采购一次性入账导致当前 CPI 失真，客户已确认变更补偿将于下周落账。"
+                required
+                className="bg-white"
+              />
+            </div>
+          ) : null}
+
           <div className="space-y-1.5">
             <label className="text-xs font-medium">总体概述</label>
             <Textarea
@@ -398,7 +516,7 @@ export function StatusReportsView({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium">本周完成重点</label>
+            <label className="text-xs font-medium">本周完成重点（近 7 天新完成）</label>
             <Textarea
               value={accomplishments}
               onChange={(e) => setAccomplishments(e.target.value)}
@@ -416,7 +534,7 @@ export function StatusReportsView({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium">阻塞与需协调事项</label>
+            <label className="text-xs font-medium">阻塞与需协调事项（含基线延期）</label>
             <Textarea
               value={blockers}
               onChange={(e) => setBlockers(e.target.value)}
@@ -437,7 +555,10 @@ export function StatusReportsView({
             <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
               取消
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button
+              type="submit"
+              disabled={saving || (needsWatermelonReason && !ragOverrideReason.trim())}
+            >
               {saving ? "发布中…" : "确认发布"}
             </Button>
           </div>

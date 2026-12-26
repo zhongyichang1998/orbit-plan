@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
+import { canManageProject, canMutateProjectTasks } from "@/lib/project-access";
 import { parseOptionalDate, serializeDeliverable } from "@/lib/serializers";
 
 export const dynamic = "force-dynamic";
@@ -27,17 +28,10 @@ export async function PATCH(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canEditTask) {
-    return NextResponse.json({ error: "当前只读角色无权更新交付物" }, { status: 403 });
-  }
-
   const { projectId, deliverableId } = await context.params;
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true },
-  });
-  if (!project) {
-    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  const access = await canMutateProjectTasks(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   const existing = await prisma.deliverable.findFirst({
@@ -57,11 +51,14 @@ export async function PATCH(
       );
     }
 
-    if (
-      (parsed.data.status === "APPROVED" || parsed.data.status === "REJECTED") &&
-      !auth.permissions.canCreateProject
-    ) {
-      return NextResponse.json({ error: "仅项目经理及以上角色可批准或驳回交付物" }, { status: 403 });
+    if (parsed.data.status === "APPROVED" || parsed.data.status === "REJECTED") {
+      const mgr = await canManageProject(auth, projectId);
+      if (!mgr.ok) {
+        return NextResponse.json(
+          { error: "仅该项目负责人、项目 PM 或 PMO 及以上角色可批准或驳回交付物" },
+          { status: 403 }
+        );
+      }
     }
 
     if (parsed.data.taskId) {
@@ -115,17 +112,10 @@ export async function DELETE(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canEditTask) {
-    return NextResponse.json({ error: "当前只读角色无权删除交付物" }, { status: 403 });
-  }
-
   const { projectId, deliverableId } = await context.params;
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true },
-  });
-  if (!project) {
-    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  const access = await canMutateProjectTasks(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   const existing = await prisma.deliverable.findFirst({

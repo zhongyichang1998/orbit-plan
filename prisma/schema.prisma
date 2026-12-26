@@ -28,6 +28,7 @@ enum ProjectStatus {
   ON_HOLD
   COMPLETED
   ARCHIVED
+  CANCELLED
 }
 
 enum RagStatus {
@@ -101,6 +102,11 @@ enum TimesheetStatus {
   REJECTED
 }
 
+enum AllocationStatus {
+  PROPOSED
+  CONFIRMED
+}
+
 enum PortfolioStatus {
   ACTIVE
   ON_HOLD
@@ -167,8 +173,10 @@ model User {
   authoredReports       StatusReport[]
   resourceProfiles      ResourceProfile[]
   resourceAllocations   ResourceAllocation[]
-  timesheets            Timesheet[]          @relation("TimesheetOwner")
-  reviewedTimesheets    Timesheet[]          @relation("TimesheetReviewer")
+  projectMembers            ProjectMember[]
+  timesheets                Timesheet[]                  @relation("TimesheetOwner")
+  reviewedTimesheets        Timesheet[]                  @relation("TimesheetReviewer")
+  reviewedTimesheetProjects TimesheetProjectApproval[]   @relation("TimesheetProjectReviewer")
   ownedPortfolios       Portfolio[]          @relation("PortfolioOwner")
   managedPrograms       Program[]            @relation("ProgramManager")
   requestedDemands      DemandRequest[]      @relation("DemandRequester")
@@ -179,6 +187,7 @@ model User {
   receivedNotifications Notification[]       @relation("NotificationRecipient")
   sentNotifications     Notification[]       @relation("NotificationActor")
   createdWebhooks       WebhookEndpoint[]    @relation("WebhookCreator")
+  timeOffs              UserTimeOff[]
 }
 
 model Session {
@@ -199,9 +208,11 @@ model Workspace {
   id                  String               @id @default(cuid())
   name                String
   slug                String               @unique
-  type                WorkspaceType
-  description         String?
-  createdAt           DateTime             @default(now())
+  type                   WorkspaceType
+  description            String?
+  enforceDemandIntake    Boolean              @default(true)
+  financialClosedThrough DateTime?
+  createdAt              DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
   members             WorkspaceMember[]
   projects            Project[]
@@ -218,6 +229,8 @@ model Workspace {
   notifications       Notification[]
   webhookEndpoints    WebhookEndpoint[]
   webhookDeliveries   WebhookDelivery[]
+  holidays            WorkspaceHoliday[]
+  timeOffs            UserTimeOff[]
 }
 
 model WorkspaceMember {
@@ -250,13 +263,20 @@ model Project {
   startDate           DateTime?
   endDate             DateTime?
   progress            Int                  @default(0)
+  autoScheduleDates   Boolean              @default(true)
+  autoLaborCosting    Boolean              @default(true)
+  pausedAt            DateTime?
+  cancelledAt         DateTime?
+  cancelReason        String?
+  releasedBudget      Float                @default(0)
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
-  workspace           Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  portfolio           Portfolio?           @relation(fields: [portfolioId], references: [id], onDelete: SetNull)
-  program             Program?             @relation(fields: [programId], references: [id], onDelete: SetNull)
-  owner               User?                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  workspace           Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  portfolio           Portfolio?                 @relation(fields: [portfolioId], references: [id], onDelete: SetNull)
+  program             Program?                   @relation(fields: [programId], references: [id], onDelete: SetNull)
+  owner               User?                      @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  projectMembers      ProjectMember[]
   tasks               WbsTask[]
   personalTodos       PersonalTodo[]
   dependencies        TaskDependency[]
@@ -266,15 +286,31 @@ model Project {
   statusReports       StatusReport[]
   resourceAllocations ResourceAllocation[]
   timesheetEntries    TimesheetEntry[]
+  timesheetApprovals  TimesheetProjectApproval[]
   budgetLines         BudgetLine[]
   costEntries         CostEntry[]
   evmSnapshots        EvmSnapshot[]
-  sourceDemand        DemandRequest?       @relation("ConvertedDemandProject")
+  sourceDemand        DemandRequest?             @relation("ConvertedDemandProject")
 
   @@unique([workspaceId, code])
   @@index([workspaceId, status])
   @@index([portfolioId])
   @@index([programId])
+}
+
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  role      String   @default("MEMBER")
+  joinedAt  DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@index([projectId])
 }
 
 model WbsTask {
@@ -310,13 +346,14 @@ model WbsTask {
 }
 
 model TaskDependency {
-  id            String         @id @default(cuid())
-  projectId     String
-  predecessorId String
-  successorId   String
-  type          DependencyType @default(FS)
-  lagDays       Int            @default(0)
-  createdAt     DateTime       @default(now())
+  id             String         @id @default(cuid())
+  projectId      String
+  predecessorId  String
+  successorId    String
+  type           DependencyType @default(FS)
+  lagDays        Int            @default(0)
+  isCrossProject Boolean        @default(false)
+  createdAt      DateTime       @default(now())
 
   project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   predecessor WbsTask @relation("TaskPredecessors", fields: [predecessorId], references: [id], onDelete: Cascade)
@@ -324,6 +361,8 @@ model TaskDependency {
 
   @@unique([predecessorId, successorId])
   @@index([projectId])
+  @@index([predecessorId])
+  @@index([successorId])
 }
 
 model ProjectBaseline {
@@ -375,8 +414,9 @@ model RaidItem {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  owner   User?   @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  owner       User?        @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  budgetLines BudgetLine[] @relation("BudgetChangeRaid")
 
   @@unique([projectId, code])
   @@index([projectId, type, status])
@@ -417,9 +457,13 @@ model StatusReport {
   progressSnapshot Int       @default(0)
   summary          String
   accomplishments  String?
-  nextWeekPlan     String?
-  blockers         String?
-  authorId         String?
+  nextWeekPlan      String?
+  blockers          String?
+  evmHealthSnapshot String?
+  cpiSnapshot       Float?
+  spiSnapshot       Float?
+  ragOverrideReason String?
+  authorId          String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -479,8 +523,9 @@ model JobRole {
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
-  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace        Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   resourceProfiles ResourceProfile[]
+  allocations      ResourceAllocation[]
 
   @@unique([workspaceId, name])
   @@index([workspaceId])
@@ -510,23 +555,28 @@ model ResourceProfile {
 }
 
 model ResourceAllocation {
-  id                    String   @id @default(cuid())
+  id                    String           @id @default(cuid())
   workspaceId           String
   projectId             String
-  userId                String
+  userId                String?
+  jobRoleId             String?
+  status                AllocationStatus @default(CONFIRMED)
   startDate             DateTime
   endDate               DateTime
-  allocatedHoursPerWeek Float    @default(20)
+  allocatedHoursPerWeek Float            @default(20)
   roleLabel             String?
   notes                 String?
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobRole   JobRole?  @relation(fields: [jobRoleId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, userId])
+  @@index([workspaceId, jobRoleId])
+  @@index([workspaceId, status])
   @@index([projectId])
 }
 
@@ -546,24 +596,27 @@ model Timesheet {
 
   workspace  Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user       User             @relation("TimesheetOwner", fields: [userId], references: [id], onDelete: Cascade)
-  reviewedBy User?            @relation("TimesheetReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  entries    TimesheetEntry[]
+  reviewedBy       User?                      @relation("TimesheetReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  entries          TimesheetEntry[]
+  projectApprovals TimesheetProjectApproval[]
 
   @@unique([workspaceId, userId, weekStart])
   @@index([workspaceId, status, weekStart])
 }
 
 model TimesheetEntry {
-  id          String   @id @default(cuid())
-  timesheetId String
-  projectId   String
-  taskId      String?
-  workDate    DateTime
-  hours       Float
-  billable    Boolean  @default(true)
-  notes       String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id               String     @id @default(cuid())
+  timesheetId      String
+  projectId        String
+  taskId           String?
+  workDate         DateTime
+  hours            Float
+  billable         Boolean    @default(true)
+  costType         BudgetType @default(OPEX)
+  unitRateSnapshot Float?
+  notes            String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
 
   timesheet Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
   project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -573,6 +626,28 @@ model TimesheetEntry {
   @@index([projectId, taskId])
 }
 
+model TimesheetProjectApproval {
+  id            String          @id @default(cuid())
+  timesheetId   String
+  projectId     String
+  status        TimesheetStatus @default(DRAFT)
+  totalHours    Float           @default(0)
+  submittedAt   DateTime?
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewComment String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  timesheet  Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reviewedBy User?     @relation("TimesheetProjectReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([timesheetId, projectId])
+  @@index([projectId, status])
+  @@index([timesheetId, status])
+}
+
 model Portfolio {
   id             String          @id @default(cuid())
   workspaceId    String
@@ -580,10 +655,11 @@ model Portfolio {
   name           String
   description    String?
   strategicTheme String?
-  status         PortfolioStatus @default(ACTIVE)
-  ragStatus      RagStatus       @default(GREEN)
-  ownerId        String?
-  fiscalYear     Int             @default(2026)
+  status            PortfolioStatus @default(ACTIVE)
+  ragStatus         RagStatus       @default(GREEN)
+  ragOverrideReason String?
+  ownerId           String?
+  fiscalYear        Int             @default(2026)
   budgetCap      Float           @default(0)
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
@@ -605,9 +681,10 @@ model Program {
   code        String
   name        String
   description String?
-  status      PortfolioStatus @default(ACTIVE)
-  ragStatus   RagStatus       @default(GREEN)
-  managerId   String?
+  status            PortfolioStatus @default(ACTIVE)
+  ragStatus         RagStatus       @default(GREEN)
+  ragOverrideReason String?
+  managerId         String?
   budgetCap   Float           @default(0)
   startDate   DateTime?
   endDate     DateTime?
@@ -642,9 +719,15 @@ model DemandRequest {
   strategicScore     Int          @default(3)
   valueScore         Int          @default(3)
   urgencyScore       Int          @default(3)
-  riskScore          Int          @default(3)
-  weightedScore      Float        @default(60)
-  reviewNotes        String?
+  riskScore              Int          @default(3)
+  weightedScore          Float        @default(60)
+  reviewerStrategicScore Int?
+  reviewerValueScore     Int?
+  reviewerUrgencyScore   Int?
+  reviewerRiskScore      Int?
+  reviewerWeightedScore  Float?
+  reviewNotes            String?
+  roleEstimates          Json?
   convertedProjectId String?      @unique
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
@@ -666,13 +749,15 @@ model BudgetLine {
   name          String
   type          BudgetType     @default(OPEX)
   category      BudgetCategory @default(LABOR)
-  plannedAmount Float          @default(0)
-  notes         String?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  plannedAmount    Float          @default(0)
+  changeRaidItemId String?
+  notes            String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
-  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  costEntries CostEntry[]
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  changeRaidItem RaidItem?   @relation("BudgetChangeRaid", fields: [changeRaidItemId], references: [id], onDelete: SetNull)
+  costEntries    CostEntry[]
 
   @@index([projectId, type])
 }
@@ -712,6 +797,8 @@ model EvmSnapshot {
   spi          Float
   eac          Float
   vac          Float
+  weekKey      String?
+  isAuto       Boolean  @default(false)
   notes        String?
   createdById  String?
   createdAt    DateTime @default(now())
@@ -720,6 +807,7 @@ model EvmSnapshot {
   createdBy User?   @relation("EvmSnapshotCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([projectId, snapshotDate])
+  @@index([projectId, weekKey])
 }
 
 model AuditLog {
@@ -806,4 +894,34 @@ model WebhookDelivery {
 
   @@index([endpointId, createdAt])
   @@index([workspaceId, createdAt])
+}
+
+model WorkspaceHoliday {
+  id          String   @id @default(cuid())
+  workspaceId String
+  date        DateTime
+  name        String
+  isWorkday   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, date])
+  @@index([workspaceId, date])
+}
+
+model UserTimeOff {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  startDate   DateTime
+  endDate     DateTime
+  reason      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, userId, startDate])
 }

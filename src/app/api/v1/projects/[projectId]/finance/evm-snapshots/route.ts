@@ -2,15 +2,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
-import { loadProjectFinanceBundle } from "@/lib/project-finance";
+import { ensureWeeklyEvmSnapshot, loadProjectFinanceBundle } from "@/lib/project-finance";
+import { canManageProject } from "@/lib/project-access";
 import { serializeEvmSnapshot } from "@/lib/serializers";
+import { formatUtcDateKey, normalizeWeekStart } from "@/lib/timesheet";
 
 export const dynamic = "force-dynamic";
 
-const createSnapshotSchema = z.object({
-  label: z.string().trim().min(1, "请输入快照标签").max(80),
-  notes: z.string().trim().max(500).nullable().optional(),
-});
+const createSnapshotSchema = z.union([
+  z.object({
+    mode: z.literal("AUTO_BACKFILL"),
+  }),
+  z.object({
+    mode: z.literal("MANUAL").optional(),
+    label: z.string().trim().min(1, "请输入快照标签").max(80),
+    notes: z.string().trim().max(500).nullable().optional(),
+  }),
+]);
 
 export async function POST(
   req: NextRequest,
@@ -19,11 +27,12 @@ export async function POST(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canCreateProject) {
-    return NextResponse.json({ error: "仅项目经理及以上角色可固化 EVM 快照" }, { status: 403 });
+  const { projectId } = await context.params;
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId } = await context.params;
   const bundle = await loadProjectFinanceBundle(auth.activeWorkspace.id, projectId);
   if (!bundle) {
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
@@ -39,12 +48,31 @@ export async function POST(
       );
     }
 
+    if (parsed.data.mode === "AUTO_BACKFILL") {
+      const snapshot = await ensureWeeklyEvmSnapshot(
+        auth.activeWorkspace.id,
+        projectId,
+        bundle
+      );
+      if (!snapshot) {
+        return NextResponse.json({
+          snapshot: null,
+          skipped: true,
+          message: "本周快照已存在，或当前项目非运行中/无有效预算(BAC)",
+        });
+      }
+      return NextResponse.json({ snapshot, created: true }, { status: 201 });
+    }
+
     const { evm } = bundle;
+    const weekKey = formatUtcDateKey(normalizeWeekStart(new Date()));
     const created = await prisma.evmSnapshot.create({
       data: {
         projectId,
         snapshotDate: new Date(),
         label: parsed.data.label,
+        weekKey,
+        isAuto: false,
         bac: evm.bac,
         pv: evm.pv,
         ev: evm.ev,

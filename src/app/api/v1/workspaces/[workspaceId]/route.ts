@@ -10,7 +10,21 @@ export const dynamic = "force-dynamic";
 const updateWorkspaceSchema = z.object({
   name: z.string().trim().min(1, "请输入空间名称").max(80).optional(),
   description: z.string().trim().max(300).nullable().optional(),
+  enforceDemandIntake: z.boolean().optional(),
+  financialClosedThrough: z.string().nullable().optional(),
 });
+
+function parseClosedThrough(value: string | null | undefined): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value.trim() === "") return null;
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, d] = trimmed.split("-").map((v) => Number.parseInt(v, 10));
+    return new Date(Date.UTC(y, m - 1, d, 23, 59, 59, 999));
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
 
 export async function PATCH(
   req: NextRequest,
@@ -44,11 +58,20 @@ export async function PATCH(
       );
     }
 
+    const closedThrough = parseClosedThrough(parsed.data.financialClosedThrough);
+    if (parsed.data.financialClosedThrough && closedThrough === undefined) {
+      return NextResponse.json({ error: "关账日期格式不正确" }, { status: 400 });
+    }
+
     const updated = await prisma.workspace.update({
       where: { id: workspaceId },
       data: {
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
         ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
+        ...(parsed.data.enforceDemandIntake !== undefined
+          ? { enforceDemandIntake: parsed.data.enforceDemandIntake }
+          : {}),
+        ...(closedThrough !== undefined ? { financialClosedThrough: closedThrough } : {}),
       },
     });
 
@@ -59,12 +82,21 @@ export async function PATCH(
       entityType: "WORKSPACE",
       entityId: workspaceId,
       entityLabel: updated.name,
-      summary: `更新工作空间「${updated.name}」基本信息`,
-      metadata: { name: updated.name, descriptionUpdated: parsed.data.description !== undefined },
+      summary: `更新工作空间「${updated.name}」治理与基本信息`,
+      metadata: {
+        name: updated.name,
+        enforceDemandIntake: updated.enforceDemandIntake,
+        financialClosedThrough: updated.financialClosedThrough?.toISOString() ?? null,
+      },
       ...getRequestAuditMeta(req),
     });
 
-    return NextResponse.json({ workspace: updated });
+    return NextResponse.json({
+      workspace: {
+        ...updated,
+        financialClosedThrough: updated.financialClosedThrough?.toISOString() ?? null,
+      },
+    });
   } catch (error) {
     console.error("Update workspace error:", error);
     return NextResponse.json({ error: "更新工作空间失败" }, { status: 500 });

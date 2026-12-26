@@ -30,30 +30,71 @@ export function classifyEvmHealth(cpi: number, spi: number): EvmHealth {
   return "HEALTHY";
 }
 
+export interface LaborCostSummary {
+  approvedLaborCost: number;
+  approvedCapexLaborCost: number;
+  approvedOpexLaborCost: number;
+  billableLaborCost: number;
+  nonBillableLaborCost: number;
+  pendingLaborCost: number;
+}
+
 /**
- * Aggregate approved and pending labor costs from timesheet entries using effective hourly rates.
- * Rejected timesheet entries are excluded.
+ * Aggregate approved and pending labor costs from timesheet entries.
+ * Approved entries use their frozen `unitRateSnapshot` when available so later
+ * job-role rate edits never rewrite historical project AC/CPI.
+ * Rejected entries are excluded.
  */
 export function computeProjectLaborCosts(
-  entries: Array<{ userId: string; hours: number; status: TimesheetStatus }>,
+  entries: Array<{
+    userId: string;
+    hours: number;
+    status: TimesheetStatus;
+    unitRateSnapshot?: number | null;
+    costType?: BudgetType;
+    billable?: boolean;
+  }>,
   rateByUserId: Map<string, number> | Record<string, number>
-): { approvedLaborCost: number; pendingLaborCost: number } {
+): LaborCostSummary {
   let approvedLaborCost = 0;
+  let approvedCapexLaborCost = 0;
+  let approvedOpexLaborCost = 0;
+  let billableLaborCost = 0;
+  let nonBillableLaborCost = 0;
   let pendingLaborCost = 0;
 
   for (const entry of entries) {
     if (entry.status === "REJECTED") continue;
-    const rate =
+    const fallbackRate =
       rateByUserId instanceof Map
         ? rateByUserId.get(entry.userId) ?? 0
         : rateByUserId[entry.userId] ?? 0;
+    const rate =
+      entry.status === "APPROVED" &&
+      typeof entry.unitRateSnapshot === "number" &&
+      Number.isFinite(entry.unitRateSnapshot)
+        ? entry.unitRateSnapshot
+        : fallbackRate;
     const cost = Math.max(0, entry.hours) * Math.max(0, rate);
-    if (entry.status === "APPROVED") approvedLaborCost += cost;
-    else pendingLaborCost += cost;
+
+    if (entry.status === "APPROVED") {
+      approvedLaborCost += cost;
+      if (entry.costType === "CAPEX") approvedCapexLaborCost += cost;
+      else approvedOpexLaborCost += cost;
+
+      if (entry.billable === false) nonBillableLaborCost += cost;
+      else billableLaborCost += cost;
+    } else {
+      pendingLaborCost += cost;
+    }
   }
 
   return {
     approvedLaborCost: round2(approvedLaborCost),
+    approvedCapexLaborCost: round2(approvedCapexLaborCost),
+    approvedOpexLaborCost: round2(approvedOpexLaborCost),
+    billableLaborCost: round2(billableLaborCost),
+    nonBillableLaborCost: round2(nonBillableLaborCost),
     pendingLaborCost: round2(pendingLaborCost),
   };
 }
@@ -77,17 +118,69 @@ export function computeSchedulePlannedPct(
 }
 
 /**
+ * Compute time-phased planned completion percentage weighted by each task's estimatedHours
+ * across active baseline snapshots or leaf WBS task schedules. Returns null if no scheduled tasks exist.
+ */
+export function computeTimePhasedPlannedPct(
+  items: Array<{
+    startDate?: Date | string | null;
+    endDate?: Date | string | null;
+    estimatedHours?: number | null;
+  }>,
+  asOfDate: Date | string = new Date()
+): number | null {
+  let weightedSum = 0;
+  let totalWeight = 0;
+
+  for (const item of items) {
+    if (!item.startDate || !item.endDate) continue;
+    const startMs = new Date(item.startDate).getTime();
+    const endMs = new Date(item.endDate).getTime();
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) continue;
+    const weight =
+      typeof item.estimatedHours === "number" && item.estimatedHours > 0
+        ? item.estimatedHours
+        : 1;
+    const pct = computeSchedulePlannedPct(item.startDate, item.endDate, asOfDate);
+    weightedSum += pct * weight;
+    totalWeight += weight;
+  }
+
+  if (totalWeight <= 0) return null;
+  return roundRatio(weightedSum / totalWeight);
+}
+
+/**
  * Compute Earned Value Management (EVM) metrics for a project from budget lines,
- * manual cost entries, and approved labor cost derived from Phase 3 timesheets.
+ * manual cost entries, and approved labor cost derived from timesheets.
+ * PV priority: Active Baseline tasks -> Leaf WBS schedule -> Project start/end linear.
+ * When `isOnHold` is true, PV accrual freezes at `pausedAt`.
  */
 export function computeProjectEvm(input: {
   budgetLines: Array<{ type: BudgetType; category: BudgetCategory; plannedAmount: number }>;
   manualCosts: Array<{ type: BudgetType; category: BudgetCategory; amount: number }>;
   approvedLaborCost: number;
+  approvedCapexLaborCost?: number;
+  approvedOpexLaborCost?: number;
+  billableLaborCost?: number;
+  nonBillableLaborCost?: number;
   pendingLaborCost?: number;
   progressPct: number;
   startDate?: Date | string | null;
   endDate?: Date | string | null;
+  baselineTasks?: Array<{
+    startDate?: Date | string | null;
+    endDate?: Date | string | null;
+    estimatedHours?: number | null;
+  }>;
+  wbsTasks?: Array<{
+    startDate?: Date | string | null;
+    endDate?: Date | string | null;
+    estimatedHours?: number | null;
+  }>;
+  isOnHold?: boolean;
+  pausedAt?: Date | string | null;
+  fallbackPausedAt?: Date | string | null;
   asOfDate?: Date | string;
 }): EvmMetricsDTO {
   let capexPlanned = 0;
@@ -115,19 +208,50 @@ export function computeProjectEvm(input: {
   }
 
   const approvedLaborCost = Math.max(0, input.approvedLaborCost);
+  const approvedCapexLaborCost = Math.max(
+    0,
+    Math.min(approvedLaborCost, input.approvedCapexLaborCost ?? 0)
+  );
+  const approvedOpexLaborCost = Math.max(
+    0,
+    input.approvedOpexLaborCost ?? round2(approvedLaborCost - approvedCapexLaborCost)
+  );
+  const billableLaborCost = Math.max(0, input.billableLaborCost ?? approvedLaborCost);
+  const nonBillableLaborCost = Math.max(0, input.nonBillableLaborCost ?? 0);
   const pendingLaborCost = Math.max(0, input.pendingLaborCost ?? 0);
 
-  // Approved timesheet labor costs count as OPEX / LABOR
-  opexActual += approvedLaborCost;
+  capexActual += approvedCapexLaborCost;
+  opexActual += approvedOpexLaborCost;
   actualByCat.set("LABOR", (actualByCat.get("LABOR") ?? 0) + approvedLaborCost);
+
+  const effectiveAsOf = input.isOnHold
+    ? (input.pausedAt ?? input.fallbackPausedAt ?? input.startDate ?? input.asOfDate ?? new Date())
+    : (input.asOfDate ?? new Date());
+
+  const baselinePct = input.baselineTasks
+    ? computeTimePhasedPlannedPct(input.baselineTasks, effectiveAsOf)
+    : null;
+  const wbsPct =
+    baselinePct === null && input.wbsTasks
+      ? computeTimePhasedPlannedPct(input.wbsTasks, effectiveAsOf)
+      : null;
+
+  let schedulePlannedPct: number;
+  let pvBasis: "BASELINE" | "WBS" | "LINEAR" | "FROZEN";
+
+  if (baselinePct !== null) {
+    schedulePlannedPct = baselinePct;
+    pvBasis = input.isOnHold ? "FROZEN" : "BASELINE";
+  } else if (wbsPct !== null) {
+    schedulePlannedPct = wbsPct;
+    pvBasis = input.isOnHold ? "FROZEN" : "WBS";
+  } else {
+    schedulePlannedPct = computeSchedulePlannedPct(input.startDate, input.endDate, effectiveAsOf);
+    pvBasis = input.isOnHold ? "FROZEN" : "LINEAR";
+  }
 
   const bac = round2(capexPlanned + opexPlanned);
   const ac = round2(capexActual + opexActual);
-  const schedulePlannedPct = computeSchedulePlannedPct(
-    input.startDate,
-    input.endDate,
-    input.asOfDate
-  );
   const clampedProgress = Math.max(0, Math.min(100, input.progressPct)) / 100;
 
   const pv = round2(bac * schedulePlannedPct);
@@ -165,9 +289,15 @@ export function computeProjectEvm(input: {
     capexActual: round2(capexActual),
     opexActual: round2(opexActual),
     approvedLaborCost: round2(approvedLaborCost),
+    approvedCapexLaborCost: round2(approvedCapexLaborCost),
+    approvedOpexLaborCost: round2(approvedOpexLaborCost),
+    billableLaborCost: round2(billableLaborCost),
+    nonBillableLaborCost: round2(nonBillableLaborCost),
     pendingLaborCost: round2(pendingLaborCost),
     manualCostTotal: round2(manualCostTotal),
     schedulePlannedPct,
+    pvBasis,
+    pvFrozen: Boolean(input.isOnHold),
     pv,
     ev,
     ac,

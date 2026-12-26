@@ -1,10 +1,13 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { format } from "date-fns";
-import { Link2, Plus, Trash2 } from "lucide-react";
+import { Clock, Link2, Plus, Split, Trash2 } from "lucide-react";
 import {
   DEPENDENCY_TYPE_LABELS,
+  TASK_STATUS_LABELS,
+  type CrossProjectTaskRefDTO,
   type DependencyType,
   type MemberDTO,
   type Priority,
@@ -23,8 +26,13 @@ interface TaskDrawerProps {
   task: WbsTaskDTO | null;
   allTasks: WbsTaskDTO[];
   dependencies: TaskDependencyDTO[];
+  programMilestones?: CrossProjectTaskRefDTO[];
   members: MemberDTO[];
   canEdit: boolean;
+  canEditProject?: boolean;
+  isPersonal?: boolean;
+  onEffortLogged?: () => void;
+  onRequestSplit?: (task: WbsTaskDTO) => void;
   onClose: () => void;
   onSave: (taskId: string, payload: Record<string, unknown>) => Promise<void>;
   onDelete: (taskId: string) => Promise<void>;
@@ -61,8 +69,13 @@ export function TaskDrawer({
   task,
   allTasks,
   dependencies,
+  programMilestones = [],
   members,
   canEdit,
+  canEditProject = false,
+  isPersonal = false,
+  onEffortLogged,
+  onRequestSplit,
   onClose,
   onSave,
   onDelete,
@@ -80,7 +93,13 @@ export function TaskDrawer({
   const [endDate, setEndDate] = React.useState("");
   const [estimatedHours, setEstimatedHours] = React.useState("8");
   const [progress, setProgress] = React.useState(0);
+  const [showManualProgress, setShowManualProgress] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+
+  // Quick effort log state
+  const [quickHours, setQuickHours] = React.useState("");
+  const [quickBusy, setQuickBusy] = React.useState(false);
+  const [quickFeedback, setQuickFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Dependency form state
   const [newPredId, setNewPredId] = React.useState("");
@@ -102,6 +121,9 @@ export function TaskDrawer({
     setEndDate(toDateInput(task.endDate));
     setEstimatedHours(String(task.estimatedHours ?? 8));
     setProgress(task.progress);
+    setShowManualProgress(false);
+    setQuickHours("");
+    setQuickFeedback(null);
     setNewPredId("");
     setNewDepType("FS");
     setNewLagDays("0");
@@ -136,6 +158,44 @@ export function TaskDrawer({
     const existingPredIds = new Set(predecessorLinks.map((d) => d.predecessorId));
     return allTasks.filter((t) => t.id !== task.id && !existingPredIds.has(t.id));
   }, [task, allTasks, predecessorLinks]);
+
+  const handleQuickLog = async (hours: number) => {
+    if (!task || !canEdit || isPersonal) return;
+    if (!Number.isFinite(hours) || hours < 0.5 || hours > 24) {
+      setQuickFeedback({ type: "err", text: "请输入 0.5 ~ 24 小时" });
+      return;
+    }
+    setQuickBusy(true);
+    setQuickFeedback(null);
+    try {
+      const res = await fetch("/api/v1/timesheets/quick-log", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: task.projectId,
+          taskId: task.id,
+          hours,
+          billable: true,
+          costType: "OPEX",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setQuickFeedback({ type: "err", text: data.error ?? "记工时失败" });
+        return;
+      }
+      setQuickHours("");
+      setQuickFeedback({
+        type: "ok",
+        text: `已记 +${data.loggedHours}h 到 ${data.weekStart} 周草稿工时单`,
+      });
+      onEffortLogged?.();
+    } catch {
+      setQuickFeedback({ type: "err", text: "网络异常，请重试" });
+    } finally {
+      setQuickBusy(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -194,12 +254,69 @@ export function TaskDrawer({
       title={task ? `WBS ${task.wbsCode} · ${task.title}` : ""}
       subtitle={
         hasChildren
-          ? "父级节点进度与阶段时间范围由子任务自动汇总"
+          ? "父级节点进度、状态与时间范围由子任务自动汇总"
           : "修改后自动同步 WBS 树表、看板、甘特图与关键路径"
       }
     >
       {task ? (
         <div className="space-y-6">
+          {canEdit && !isPersonal && task.type !== "PHASE" ? (
+            <div className="space-y-2 rounded-lg border border-[var(--primary)]/20 bg-[var(--secondary)]/30 p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--foreground)]">
+                  <Clock className="h-3.5 w-3.5 text-[var(--primary)]" />
+                  快捷记工时（写入本周草稿单）
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[1, 2, 4].map((h) => (
+                  <Button
+                    key={h}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 bg-white px-2.5 text-xs"
+                    disabled={quickBusy}
+                    onClick={() => void handleQuickLog(h)}
+                  >
+                    +{h}h
+                  </Button>
+                ))}
+                <Input
+                  type="number"
+                  min={0.5}
+                  max={24}
+                  step={0.5}
+                  value={quickHours}
+                  onChange={(e) => setQuickHours(e.target.value)}
+                  placeholder="自定义"
+                  disabled={quickBusy}
+                  className="h-7 w-20 bg-white text-center text-xs tabular-nums"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={quickBusy || !quickHours.trim()}
+                  onClick={() => void handleQuickLog(Number.parseFloat(quickHours))}
+                >
+                  记入
+                </Button>
+              </div>
+              {quickFeedback ? (
+                <p
+                  className={
+                    quickFeedback.type === "ok"
+                      ? "text-[11px] text-emerald-700"
+                      : "text-[11px] text-rose-600"
+                  }
+                >
+                  {quickFeedback.text}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[var(--foreground)]">任务名称</label>
@@ -253,7 +370,7 @@ export function TaskDrawer({
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-[var(--foreground)]">状态</label>
+                <label className="text-xs font-medium text-[var(--foreground)]">状态（驱动进度）</label>
                 <Select
                   value={status}
                   onChange={(e) => {
@@ -261,15 +378,17 @@ export function TaskDrawer({
                     setStatus(next);
                     if (!hasChildren) {
                       if (next === "DONE") setProgress(100);
-                      if (next === "TODO") setProgress(0);
+                      else if (next === "TODO") setProgress(0);
+                      else if (next === "IN_PROGRESS" && (progress === 0 || progress === 100)) setProgress(50);
+                      else if (next === "IN_REVIEW" && (progress < 80 || progress === 100)) setProgress(85);
                     }
                   }}
-                  disabled={!canEdit}
+                  disabled={!canEdit || hasChildren}
                 >
-                  <option value="TODO">待处理</option>
-                  <option value="IN_PROGRESS">进行中</option>
-                  <option value="IN_REVIEW">评审中</option>
-                  <option value="DONE">已完成</option>
+                  <option value="TODO">待处理（0%）</option>
+                  <option value="IN_PROGRESS">进行中（50%）</option>
+                  <option value="IN_REVIEW">评审中（85%）</option>
+                  <option value="DONE">已完成（100%）</option>
                 </Select>
               </div>
               <div className="space-y-1.5">
@@ -311,7 +430,7 @@ export function TaskDrawer({
                   step={0.5}
                   value={estimatedHours}
                   onChange={(e) => setEstimatedHours(e.target.value)}
-                  disabled={!canEdit}
+                  disabled={!canEdit || hasChildren}
                 />
               </div>
             </div>
@@ -344,41 +463,82 @@ export function TaskDrawer({
 
             <div className="space-y-2 rounded-lg border border-[var(--border)] bg-slate-50/70 p-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-[var(--foreground)]">完成进度</span>
-                <span className="font-semibold tabular-nums text-[var(--primary)]">{progress}%</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-[var(--foreground)]">完成进度</span>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] border border-[var(--border)]">
+                    {TASK_STATUS_LABELS[status]} · {progress}%
+                  </span>
+                </div>
+                {canEdit && !hasChildren ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowManualProgress((prev) => !prev)}
+                    className="text-[11px] font-medium text-[var(--primary)] hover:underline"
+                  >
+                    {showManualProgress ? "收起微调" : "手动微调百分比"}
+                  </button>
+                ) : null}
               </div>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={progress}
-                onChange={(e) => setProgress(Number(e.target.value))}
-                disabled={!canEdit || hasChildren}
-                className="w-full accent-[var(--primary)]"
-              />
+              {showManualProgress && canEdit && !hasChildren ? (
+                <div className="space-y-1 pt-1">
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={progress}
+                    onChange={(e) => {
+                      const nextPct = Number(e.target.value);
+                      setProgress(nextPct);
+                      if (nextPct === 100) setStatus("DONE");
+                      else if (nextPct === 0) setStatus("TODO");
+                      else if (status === "TODO" || status === "DONE") setStatus("IN_PROGRESS");
+                    }}
+                    className="w-full accent-[var(--primary)]"
+                  />
+                  <p className="text-[10px] text-[var(--muted-foreground)]">
+                    拉至 100% 自动设为「已完成」，拉至 0% 自动设为「待处理」。
+                  </p>
+                </div>
+              ) : null}
               {hasChildren ? (
                 <p className="text-[11px] text-[var(--muted-foreground)]">
-                  当前节点包含子任务，进度按子任务预估工时自动加权汇总。
+                  当前节点包含子任务，状态、工时与进度由子任务自动汇总收敛。
                 </p>
               ) : null}
             </div>
 
             {canEdit ? (
-              <div className="flex items-center justify-between border-t border-[var(--border)] pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="text-rose-600 hover:bg-rose-50"
-                  onClick={async () => {
-                    await onDelete(task.id);
-                    onClose();
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  删除节点
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="text-rose-600 hover:bg-rose-50"
+                    onClick={async () => {
+                      await onDelete(task.id);
+                      onClose();
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    删除节点
+                  </Button>
+                  {canEditProject && onRequestSplit ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        onRequestSplit(task);
+                        onClose();
+                      }}
+                    >
+                      <Split className="h-3.5 w-3.5" />
+                      拆分为独立项目
+                    </Button>
+                  ) : null}
+                </div>
                 <div className="flex gap-2">
                   <Button type="button" variant="outline" size="sm" onClick={onClose}>
                     取消
@@ -404,17 +564,38 @@ export function TaskDrawer({
               <div className="space-y-1.5">
                 {predecessorLinks.map((dep) => {
                   const pred = byId.get(dep.predecessorId);
+                  const crossPred = !pred ? dep.predecessorTask : null;
                   return (
                     <div
                       key={dep.id}
                       className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-slate-50/70 px-3 py-2 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="truncate font-medium text-[var(--foreground)]">
-                          {pred ? `${pred.wbsCode} · ${pred.title}` : dep.predecessorId}
+                        <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--foreground)]">
+                          {crossPred ? (
+                            <>
+                              <Link
+                                href={`/projects/${crossPred.projectId}`}
+                                className="rounded bg-sky-100 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-sky-800 hover:underline"
+                              >
+                                {crossPred.project.code}
+                              </Link>
+                              <span className="truncate">
+                                {crossPred.wbsCode} · {crossPred.title}
+                              </span>
+                              <span className="rounded border border-slate-200 bg-white px-1 py-0.2 text-[10px] text-slate-600">
+                                {TASK_STATUS_LABELS[crossPred.status]}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="truncate">
+                              {pred ? `${pred.wbsCode} · ${pred.title}` : dep.predecessorId}
+                            </span>
+                          )}
                         </div>
                         <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
                           {dep.type} · {dep.lagDays >= 0 ? `延后 +${dep.lagDays}天` : `提前 ${dep.lagDays}天`}
+                          {dep.isCrossProject ? " · 跨项目里程碑依赖" : ""}
                         </div>
                       </div>
                       {canEdit ? (
@@ -433,7 +614,7 @@ export function TaskDrawer({
               </div>
             )}
 
-            {canEdit && availablePredecessors.length > 0 ? (
+            {canEdit && (availablePredecessors.length > 0 || programMilestones.length > 0) ? (
               <div className="space-y-2 rounded-lg border border-dashed border-[var(--border)] p-3">
                 <div className="text-[11px] font-medium text-[var(--muted-foreground)]">
                   添加前置任务
@@ -444,11 +625,26 @@ export function TaskDrawer({
                   className="h-8 text-xs"
                 >
                   <option value="">选择前置任务…</option>
-                  {availablePredecessors.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.wbsCode} · {opt.title}
-                    </option>
-                  ))}
+                  {availablePredecessors.length > 0 ? (
+                    <optgroup label="本项目任务">
+                      {availablePredecessors.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.wbsCode} · {opt.title}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                  {programMilestones.length > 0 ? (
+                    <optgroup label="同项目群跨项目里程碑">
+                      {programMilestones
+                        .filter((ms) => !predecessorLinks.some((d) => d.predecessorId === ms.id))
+                        .map((ms) => (
+                          <option key={ms.id} value={ms.id}>
+                            [{ms.project.code}] {ms.wbsCode} · {ms.title}
+                          </option>
+                        ))}
+                    </optgroup>
+                  ) : null}
                 </Select>
                 <div className="grid grid-cols-3 gap-2">
                   <Select

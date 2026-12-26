@@ -6,6 +6,7 @@ import { parseOptionalDate, serializeWbsTask } from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { canMutateProjectTasks, ensureProjectMember } from "@/lib/project-access";
 
 export const dynamic = "force-dynamic";
 
@@ -60,11 +61,12 @@ export async function POST(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  if (!auth.permissions.canEditTask) {
-    return NextResponse.json({ error: "当前只读角色无权创建任务" }, { status: 403 });
+  const { projectId } = await context.params;
+  const access = await canMutateProjectTasks(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const { projectId } = await context.params;
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     select: { id: true, startDate: true },
@@ -146,7 +148,7 @@ export async function POST(
           type: parsed.data.type,
           status,
           priority: parsed.data.priority,
-          assigneeId: parsed.data.assigneeId ?? auth.user.id,
+          assigneeId: parsed.data.assigneeId === undefined ? null : parsed.data.assigneeId,
           startDate,
           endDate: parsed.data.type === "MILESTONE" ? startDate : endDate,
           estimatedHours:
@@ -159,6 +161,9 @@ export async function POST(
         },
       });
 
+      if (created.assigneeId) {
+        await ensureProjectMember(tx, projectId, created.assigneeId, "MEMBER");
+      }
       const projectProgress = await recalculateProjectRollups(tx, projectId);
       const tasks = await tx.wbsTask.findMany({
         where: { projectId },

@@ -1,4 +1,5 @@
 import {
+  AllocationStatus,
   BudgetCategory,
   BudgetType,
   DeliverableStatus,
@@ -141,12 +142,14 @@ async function main() {
       name: "张明的个人空间",
       type: WorkspaceType.PERSONAL,
       description: "用于个人日常待办、周计划与轻量化目标管理。",
+      enforceDemandIntake: false,
     },
     create: {
       name: "张明的个人空间",
       slug: "demo-personal",
       type: WorkspaceType.PERSONAL,
       description: "用于个人日常待办、周计划与轻量化目标管理。",
+      enforceDemandIntake: false,
     },
   });
 
@@ -156,12 +159,14 @@ async function main() {
       name: "星轨科技（演示企业）",
       type: WorkspaceType.ENTERPRISE,
       description: "企业级项目管理（PM）与项目组合管理（PPM）演示工作空间。",
+      enforceDemandIntake: true,
     },
     create: {
       name: "星轨科技（演示企业）",
       slug: "orbit-tech-demo",
       type: WorkspaceType.ENTERPRISE,
       description: "企业级项目管理（PM）与项目组合管理（PPM）演示工作空间。",
+      enforceDemandIntake: true,
     },
   });
 
@@ -1400,6 +1405,18 @@ async function main() {
       roleLabel: "数据工程",
       notes: "主数据血缘采集与 CDC 管道（导致超负荷 120%）",
     },
+    {
+      id: "seed-alloc-placeholder-p2",
+      projectId: prj2.id,
+      userId: null,
+      jobRoleId: roleDev.id,
+      status: AllocationStatus.PROPOSED,
+      startDate: addUtcDays(thisMon, 7),
+      endDate: addUtcDays(thisMon, 34),
+      allocatedHoursPerWeek: 24,
+      roleLabel: "前端/可视化占位",
+      notes: "二期驾驶舱看板增补资源申请（待 PMO 锁定具体人选）",
+    },
   ];
 
   for (const a of allocations) {
@@ -1408,6 +1425,8 @@ async function main() {
       update: {
         projectId: a.projectId,
         userId: a.userId,
+        jobRoleId: "jobRoleId" in a ? a.jobRoleId : null,
+        status: "status" in a ? a.status : AllocationStatus.CONFIRMED,
         startDate: a.startDate,
         endDate: a.endDate,
         allocatedHoursPerWeek: a.allocatedHoursPerWeek,
@@ -1459,9 +1478,34 @@ async function main() {
       workDate: addUtcDays(lastMon, offset),
       hours: 8,
       billable: true,
+      costType: BudgetType.OPEX,
+      unitRateSnapshot: 600,
       notes: offset < 3 ? "微服务领域边界梳理" : "指标字典评审与定稿",
     })),
   });
+
+  // Seed ProjectMember rows (Stage 1 P0 project-level access boundary)
+  const projectMembersData = [
+    { projectId: personalProject.id, userId: demoUser.id, role: "PM" },
+    { projectId: prj1.id, userId: pmUser.id, role: "PM" },
+    { projectId: prj1.id, userId: pmoUser.id, role: "MEMBER" },
+    { projectId: prj1.id, userId: demoUser.id, role: "MEMBER" },
+    { projectId: prj1.id, userId: devUser.id, role: "MEMBER" },
+    { projectId: prj2.id, userId: demoUser.id, role: "PM" },
+    { projectId: prj2.id, userId: pmoUser.id, role: "MEMBER" },
+    { projectId: prj2.id, userId: pmUser.id, role: "MEMBER" },
+    { projectId: prj2.id, userId: devUser.id, role: "MEMBER" },
+    { projectId: prj3.id, userId: pmoUser.id, role: "PM" },
+    { projectId: prj3.id, userId: pmUser.id, role: "MEMBER" },
+    { projectId: prj3.id, userId: devUser.id, role: "MEMBER" },
+  ];
+  for (const pmRow of projectMembersData) {
+    await prisma.projectMember.upsert({
+      where: { projectId_userId: { projectId: pmRow.projectId, userId: pmRow.userId } },
+      update: { role: pmRow.role },
+      create: pmRow,
+    });
+  }
 
   const tsThisDev = await prisma.timesheet.upsert({
     where: {
@@ -1528,11 +1572,84 @@ async function main() {
   await prisma.timesheetEntry.deleteMany({ where: { timesheetId: tsThisDemo.id } });
   await prisma.timesheetEntry.createMany({
     data: [
-      { timesheetId: tsThisDemo.id, projectId: prj1.id, taskId: "seed-p1-2-1-2", workDate: addUtcDays(thisMon, 0), hours: 8, billable: true },
-      { timesheetId: tsThisDemo.id, projectId: prj1.id, taskId: "seed-p1-2-1-2", workDate: addUtcDays(thisMon, 1), hours: 8, billable: true },
-      { timesheetId: tsThisDemo.id, projectId: prj2.id, taskId: "seed-p2-2-2", workDate: addUtcDays(thisMon, 2), hours: 8, billable: true },
+      { timesheetId: tsThisDemo.id, projectId: prj1.id, taskId: "seed-p1-2-1-2", workDate: addUtcDays(thisMon, 0), hours: 8, billable: true, costType: BudgetType.OPEX },
+      { timesheetId: tsThisDemo.id, projectId: prj1.id, taskId: "seed-p1-2-1-2", workDate: addUtcDays(thisMon, 1), hours: 8, billable: true, costType: BudgetType.OPEX },
+      { timesheetId: tsThisDemo.id, projectId: prj2.id, taskId: "seed-p2-2-2", workDate: addUtcDays(thisMon, 2), hours: 8, billable: true, costType: BudgetType.OPEX },
     ],
   });
+
+  // Seed project-split timesheet approvals
+  const tsApprovalsData = [
+    {
+      timesheetId: tsLastDemo.id,
+      projectId: prj1.id,
+      status: TimesheetStatus.APPROVED,
+      totalHours: 24,
+      submittedAt: addUtcDays(lastMon, 4),
+      reviewedById: pmoUser.id,
+      reviewedAt: addUtcDays(lastMon, 5),
+      reviewComment: "工时填报准确，已按 600 元/时固化入账。",
+    },
+    {
+      timesheetId: tsLastDemo.id,
+      projectId: prj2.id,
+      status: TimesheetStatus.APPROVED,
+      totalHours: 16,
+      submittedAt: addUtcDays(lastMon, 4),
+      reviewedById: pmoUser.id,
+      reviewedAt: addUtcDays(lastMon, 5),
+      reviewComment: "工时填报准确，已按 600 元/时固化入账。",
+    },
+    {
+      timesheetId: tsThisDev.id,
+      projectId: prj1.id,
+      status: TimesheetStatus.SUBMITTED,
+      totalHours: 34,
+      submittedAt: addUtcDays(thisMon, 4),
+      reviewedById: null,
+      reviewedAt: null,
+      reviewComment: null,
+    },
+    {
+      timesheetId: tsThisDev.id,
+      projectId: prj2.id,
+      status: TimesheetStatus.SUBMITTED,
+      totalHours: 8,
+      submittedAt: addUtcDays(thisMon, 4),
+      reviewedById: null,
+      reviewedAt: null,
+      reviewComment: null,
+    },
+    {
+      timesheetId: tsThisDemo.id,
+      projectId: prj1.id,
+      status: TimesheetStatus.DRAFT,
+      totalHours: 16,
+      submittedAt: null,
+      reviewedById: null,
+      reviewedAt: null,
+      reviewComment: null,
+    },
+    {
+      timesheetId: tsThisDemo.id,
+      projectId: prj2.id,
+      status: TimesheetStatus.DRAFT,
+      totalHours: 8,
+      submittedAt: null,
+      reviewedById: null,
+      reviewedAt: null,
+      reviewComment: null,
+    },
+  ];
+  for (const pa of tsApprovalsData) {
+    await prisma.timesheetProjectApproval.upsert({
+      where: {
+        timesheetId_projectId: { timesheetId: pa.timesheetId, projectId: pa.projectId },
+      },
+      update: pa,
+      create: pa,
+    });
+  }
 
   // 17. Seed Phase 4 Portfolios & Programs
   const ptfCore = await prisma.portfolio.upsert({
@@ -1680,6 +1797,10 @@ async function main() {
       valueScore: 5,
       urgencyScore: 4,
       riskScore: 3,
+      roleEstimates: [
+        { jobRoleId: roleArch.id, personMonths: 0.5 },
+        { jobRoleId: roleDev.id, personMonths: 2.5 },
+      ],
       reviewNotes: "正在评估大模型私有化推理 GPU 预算与数据脱敏方案。",
     },
     {
@@ -1699,6 +1820,10 @@ async function main() {
       valueScore: 5,
       urgencyScore: 4,
       riskScore: 2,
+      roleEstimates: [
+        { jobRoleId: rolePm.id, personMonths: 0.5 },
+        { jobRoleId: roleDev.id, personMonths: 2.0 },
+      ],
       reviewNotes: "立项委员会全票通过，可随时一键转化为正式项目。",
     },
     {
@@ -1718,6 +1843,9 @@ async function main() {
       valueScore: 3,
       urgencyScore: 3,
       riskScore: 2,
+      roleEstimates: [
+        { jobRoleId: roleDev.id, personMonths: 1.5 },
+      ],
       reviewNotes: null,
     },
     {
@@ -2263,11 +2391,69 @@ async function main() {
     });
   }
 
+  // 18. Seed Stage 3 (P2) Workspace Holidays, User Time-Off & Cross-Project Milestone Dependency
+  const holidaysData = [
+    { date: new Date("2027-01-01T00:00:00.000Z"), name: "元旦假期", isWorkday: false },
+    { date: new Date("2027-01-02T00:00:00.000Z"), name: "元旦调休", isWorkday: false },
+    { date: new Date("2027-01-03T00:00:00.000Z"), name: "元旦调休", isWorkday: false },
+  ];
+  for (const h of holidaysData) {
+    await prisma.workspaceHoliday.upsert({
+      where: { workspaceId_date: { workspaceId: enterpriseWs.id, date: h.date } },
+      update: { name: h.name, isWorkday: h.isWorkday },
+      create: { workspaceId: enterpriseWs.id, date: h.date, name: h.name, isWorkday: h.isWorkday },
+    });
+  }
+
+  await prisma.userTimeOff.upsert({
+    where: { id: "seed-timeoff-dev-1" },
+    update: {
+      workspaceId: enterpriseWs.id,
+      userId: devUser.id,
+      startDate: new Date("2026-12-29T00:00:00.000Z"),
+      endDate: new Date("2026-12-30T00:00:00.000Z"),
+      reason: "年假调休",
+    },
+    create: {
+      id: "seed-timeoff-dev-1",
+      workspaceId: enterpriseWs.id,
+      userId: devUser.id,
+      startDate: new Date("2026-12-29T00:00:00.000Z"),
+      endDate: new Date("2026-12-30T00:00:00.000Z"),
+      reason: "年假调休",
+    },
+  });
+
+  await prisma.taskDependency.upsert({
+    where: {
+      predecessorId_successorId: {
+        predecessorId: "seed-p2-2-3",
+        successorId: "seed-p3-3",
+      },
+    },
+    update: {
+      projectId: prj3.id,
+      type: DependencyType.FS,
+      lagDays: 0,
+      isCrossProject: true,
+    },
+    create: {
+      projectId: prj3.id,
+      predecessorId: "seed-p2-2-3",
+      successorId: "seed-p3-3",
+      type: DependencyType.FS,
+      lagDays: 0,
+      isCrossProject: true,
+    },
+  });
+
   console.log("Phase 5 seed completed:", {
     users: [demoUser.email, pmoUser.email, pmUser.email, devUser.email],
     workspaces: [personalWs.slug, enterpriseWs.slug],
     todos: todos.length,
-    dependencies: dependencies.length,
+    dependencies: dependencies.length + 1,
+    holidays: holidaysData.length,
+    timeOffs: 1,
     baselines: 1,
     raidItems: raidItems.length,
     deliverables: deliverables.length,

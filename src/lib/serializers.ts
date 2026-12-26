@@ -1,16 +1,20 @@
 import type {
+  AllocationStatus,
   AuditLogDTO,
   BaselineSnapshotDTO,
   BudgetCategory,
   BudgetLineDTO,
   BudgetType,
   CostEntryDTO,
+  CrossProjectTaskRefDTO,
   DeliverableDTO,
   DeliverableStatus,
   DemandRequestDTO,
+  DemandRoleEstimateDTO,
   DemandStatus,
   DepartmentDTO,
   DependencyType,
+  EvmHealth,
   EvmSnapshotDTO,
   ImpactLevel,
   JobRoleDTO,
@@ -36,10 +40,12 @@ import type {
   TaskType,
   TimesheetDTO,
   TimesheetStatus,
+  UserTimeOffDTO,
   WebhookDeliveryDTO,
   WebhookDeliveryStatus,
   WebhookEndpointDTO,
   WbsTaskDTO,
+  WorkspaceHolidayDTO,
 } from "@/types/domain";
 import { getEffectiveHourlyRate } from "@/lib/resource-capacity";
 import { maskWebhookSecret } from "@/lib/webhook";
@@ -66,6 +72,13 @@ export function serializeProject(project: {
   startDate: Date | null;
   endDate: Date | null;
   progress: number;
+  autoScheduleDates?: boolean;
+  autoLaborCosting?: boolean;
+  pausedAt?: Date | null;
+  cancelledAt?: Date | null;
+  cancelReason?: string | null;
+  releasedBudget?: number;
+  sourceDemand?: { id: string } | null;
   createdAt: Date;
   updatedAt: Date;
   tasks?: Array<{ type: string; status: string }>;
@@ -90,6 +103,13 @@ export function serializeProject(project: {
     startDate: toIsoOrNull(project.startDate),
     endDate: toIsoOrNull(project.endDate),
     progress: project.progress,
+    autoScheduleDates: project.autoScheduleDates ?? true,
+    autoLaborCosting: project.autoLaborCosting ?? true,
+    pausedAt: toIsoOrNull(project.pausedAt),
+    cancelledAt: toIsoOrNull(project.cancelledAt),
+    cancelReason: project.cancelReason ?? null,
+    releasedBudget: project.releasedBudget ?? 0,
+    sourceDemandId: project.sourceDemand?.id ?? null,
     taskCount: leafTasks.length,
     doneTaskCount: leafTasks.filter((t) => t.status === "DONE").length,
     milestoneCount: tasks.filter((t) => t.type === "MILESTONE").length,
@@ -142,6 +162,47 @@ export function serializeWbsTask(task: {
   };
 }
 
+interface CrossProjectTaskRow {
+  id: string;
+  projectId: string;
+  wbsCode: string;
+  title: string;
+  type: string;
+  status: string;
+  startDate: Date | null;
+  endDate: Date | null;
+  project: {
+    id: string;
+    code: string;
+    name: string;
+    status: string;
+    ragStatus: string;
+    programId: string | null;
+  };
+}
+
+function serializeCrossProjectTaskRef(t: CrossProjectTaskRow | null | undefined): CrossProjectTaskRefDTO | null {
+  if (!t) return null;
+  return {
+    id: t.id,
+    projectId: t.projectId,
+    wbsCode: t.wbsCode,
+    title: t.title,
+    type: t.type as TaskType,
+    status: t.status as TaskStatus,
+    startDate: toIsoOrNull(t.startDate),
+    endDate: toIsoOrNull(t.endDate),
+    project: {
+      id: t.project.id,
+      code: t.project.code,
+      name: t.project.name,
+      status: t.project.status as ProjectStatus,
+      ragStatus: t.project.ragStatus as RagStatus,
+      programId: t.project.programId,
+    },
+  };
+}
+
 export function serializeDependency(dep: {
   id: string;
   projectId: string;
@@ -149,6 +210,9 @@ export function serializeDependency(dep: {
   successorId: string;
   type: string;
   lagDays: number;
+  isCrossProject?: boolean;
+  predecessor?: CrossProjectTaskRow | null;
+  successor?: CrossProjectTaskRow | null;
   createdAt: Date;
 }): TaskDependencyDTO {
   return {
@@ -158,6 +222,9 @@ export function serializeDependency(dep: {
     successorId: dep.successorId,
     type: dep.type as DependencyType,
     lagDays: dep.lagDays,
+    isCrossProject: dep.isCrossProject ?? false,
+    predecessorTask: serializeCrossProjectTaskRef(dep.predecessor),
+    successorTask: serializeCrossProjectTaskRef(dep.successor),
     createdAt: dep.createdAt.toISOString(),
   };
 }
@@ -310,6 +377,10 @@ export function serializeStatusReport(report: {
   accomplishments: string | null;
   nextWeekPlan: string | null;
   blockers: string | null;
+  evmHealthSnapshot?: string | null;
+  cpiSnapshot?: number | null;
+  spiSnapshot?: number | null;
+  ragOverrideReason?: string | null;
   authorId: string | null;
   author?: { id: string; name: string; email: string } | null;
   createdAt: Date;
@@ -329,6 +400,10 @@ export function serializeStatusReport(report: {
     accomplishments: report.accomplishments,
     nextWeekPlan: report.nextWeekPlan,
     blockers: report.blockers,
+    evmHealthSnapshot: (report.evmHealthSnapshot as EvmHealth | null) ?? null,
+    cpiSnapshot: report.cpiSnapshot ?? null,
+    spiSnapshot: report.spiSnapshot ?? null,
+    ragOverrideReason: report.ragOverrideReason ?? null,
     authorId: report.authorId,
     author: report.author ?? null,
     createdAt: report.createdAt.toISOString(),
@@ -461,14 +536,17 @@ export function serializeAllocation(a: {
   id: string;
   workspaceId: string;
   projectId: string;
-  userId: string;
+  userId: string | null;
+  jobRoleId?: string | null;
+  status?: string;
   startDate: Date;
   endDate: Date;
   allocatedHoursPerWeek: number;
   roleLabel: string | null;
   notes: string | null;
   project?: { id: string; code: string; name: string; status: string };
-  user?: { id: string; name: string; email: string };
+  user?: { id: string; name: string; email: string } | null;
+  jobRole?: { id: string; name: string; hourlyRate: number; currency: string } | null;
   createdAt: Date;
   updatedAt: Date;
 }): ResourceAllocationDTO {
@@ -477,6 +555,8 @@ export function serializeAllocation(a: {
     workspaceId: a.workspaceId,
     projectId: a.projectId,
     userId: a.userId,
+    jobRoleId: a.jobRoleId ?? null,
+    status: (a.status as AllocationStatus) ?? "CONFIRMED",
     startDate: a.startDate.toISOString(),
     endDate: a.endDate.toISOString(),
     allocatedHoursPerWeek: a.allocatedHoursPerWeek,
@@ -490,7 +570,8 @@ export function serializeAllocation(a: {
           status: a.project.status as ProjectStatus,
         }
       : undefined,
-    user: a.user,
+    user: a.user ?? null,
+    jobRole: a.jobRole ?? null,
     createdAt: a.createdAt.toISOString(),
     updatedAt: a.updatedAt.toISOString(),
   };
@@ -517,9 +598,24 @@ export function serializeTimesheet(ts: {
     workDate: Date;
     hours: number;
     billable: boolean;
+    costType?: string;
+    unitRateSnapshot?: number | null;
     notes: string | null;
     project?: { id: string; code: string; name: string };
     task?: { id: string; wbsCode: string; title: string } | null;
+  }>;
+  projectApprovals?: Array<{
+    id: string;
+    timesheetId: string;
+    projectId: string;
+    status: string;
+    totalHours: number;
+    submittedAt: Date | null;
+    reviewedById: string | null;
+    reviewedBy?: { id: string; name: string; email: string } | null;
+    reviewedAt: Date | null;
+    reviewComment: string | null;
+    project?: { id: string; code: string; name: string; ownerId?: string | null };
   }>;
   createdAt: Date;
   updatedAt: Date;
@@ -545,9 +641,24 @@ export function serializeTimesheet(ts: {
       workDate: e.workDate.toISOString(),
       hours: e.hours,
       billable: e.billable,
+      costType: (e.costType as BudgetType) ?? "OPEX",
+      unitRateSnapshot: e.unitRateSnapshot ?? null,
       notes: e.notes,
       project: e.project,
       task: e.task ?? null,
+    })),
+    projectApprovals: ts.projectApprovals?.map((pa) => ({
+      id: pa.id,
+      timesheetId: pa.timesheetId,
+      projectId: pa.projectId,
+      status: pa.status as TimesheetStatus,
+      totalHours: pa.totalHours,
+      submittedAt: toIsoOrNull(pa.submittedAt),
+      reviewedById: pa.reviewedById,
+      reviewedBy: pa.reviewedBy ?? null,
+      reviewedAt: toIsoOrNull(pa.reviewedAt),
+      reviewComment: pa.reviewComment,
+      project: pa.project,
     })),
     createdAt: ts.createdAt.toISOString(),
     updatedAt: ts.updatedAt.toISOString(),
@@ -563,6 +674,7 @@ export function serializePortfolio(p: {
   strategicTheme: string | null;
   status: string;
   ragStatus: string;
+  ragOverrideReason?: string | null;
   ownerId: string | null;
   owner?: { id: string; name: string; email: string } | null;
   fiscalYear: number;
@@ -580,6 +692,7 @@ export function serializePortfolio(p: {
     strategicTheme: p.strategicTheme,
     status: p.status as PortfolioStatus,
     ragStatus: p.ragStatus as RagStatus,
+    ragOverrideReason: p.ragOverrideReason ?? null,
     ownerId: p.ownerId,
     owner: p.owner ?? null,
     fiscalYear: p.fiscalYear,
@@ -601,6 +714,7 @@ export function serializeProgram(p: {
   description: string | null;
   status: string;
   ragStatus: string;
+  ragOverrideReason?: string | null;
   managerId: string | null;
   manager?: { id: string; name: string; email: string } | null;
   budgetCap: number;
@@ -620,6 +734,7 @@ export function serializeProgram(p: {
     description: p.description,
     status: p.status as PortfolioStatus,
     ragStatus: p.ragStatus as RagStatus,
+    ragOverrideReason: p.ragOverrideReason ?? null,
     managerId: p.managerId,
     manager: p.manager ?? null,
     budgetCap: p.budgetCap,
@@ -655,12 +770,35 @@ export function serializeDemandRequest(d: {
   urgencyScore: number;
   riskScore: number;
   weightedScore: number;
+  reviewerStrategicScore?: number | null;
+  reviewerValueScore?: number | null;
+  reviewerUrgencyScore?: number | null;
+  reviewerRiskScore?: number | null;
+  reviewerWeightedScore?: number | null;
   reviewNotes: string | null;
+  roleEstimates?: unknown;
   convertedProjectId: string | null;
   convertedProject?: { id: string; code: string; name: string } | null;
   createdAt: Date;
   updatedAt: Date;
 }): DemandRequestDTO {
+  const parsedRoleEstimates: DemandRoleEstimateDTO[] = Array.isArray(d.roleEstimates)
+    ? d.roleEstimates
+        .filter(
+          (item): item is { jobRoleId: string; personMonths: number } =>
+            Boolean(item) &&
+            typeof item === "object" &&
+            typeof (item as { jobRoleId?: unknown }).jobRoleId === "string" &&
+            typeof (item as { personMonths?: unknown }).personMonths === "number" &&
+            Number.isFinite((item as { personMonths: number }).personMonths) &&
+            (item as { personMonths: number }).personMonths > 0
+        )
+        .map((item) => ({
+          jobRoleId: item.jobRoleId,
+          personMonths: Math.round(item.personMonths * 100) / 100,
+        }))
+    : [];
+
   return {
     id: d.id,
     workspaceId: d.workspaceId,
@@ -685,7 +823,13 @@ export function serializeDemandRequest(d: {
     urgencyScore: d.urgencyScore,
     riskScore: d.riskScore,
     weightedScore: d.weightedScore,
+    reviewerStrategicScore: d.reviewerStrategicScore ?? null,
+    reviewerValueScore: d.reviewerValueScore ?? null,
+    reviewerUrgencyScore: d.reviewerUrgencyScore ?? null,
+    reviewerRiskScore: d.reviewerRiskScore ?? null,
+    reviewerWeightedScore: d.reviewerWeightedScore ?? null,
     reviewNotes: d.reviewNotes,
+    roleEstimates: parsedRoleEstimates,
     convertedProjectId: d.convertedProjectId,
     convertedProject: d.convertedProject ?? null,
     createdAt: d.createdAt.toISOString(),
@@ -700,6 +844,8 @@ export function serializeBudgetLine(b: {
   type: string;
   category: string;
   plannedAmount: number;
+  changeRaidItemId?: string | null;
+  changeRaidItem?: { id: string; code: string; title: string } | null;
   notes: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -711,6 +857,8 @@ export function serializeBudgetLine(b: {
     type: b.type as BudgetType,
     category: b.category as BudgetCategory,
     plannedAmount: b.plannedAmount,
+    changeRaidItemId: b.changeRaidItemId ?? null,
+    changeRaidItem: b.changeRaidItem ?? null,
     notes: b.notes,
     createdAt: b.createdAt.toISOString(),
     updatedAt: b.updatedAt.toISOString(),
@@ -766,6 +914,8 @@ export function serializeEvmSnapshot(s: {
   spi: number;
   eac: number;
   vac: number;
+  weekKey?: string | null;
+  isAuto?: boolean;
   notes: string | null;
   createdById: string | null;
   createdBy?: { id: string; name: string; email: string } | null;
@@ -784,6 +934,8 @@ export function serializeEvmSnapshot(s: {
     spi: s.spi,
     eac: s.eac,
     vac: s.vac,
+    weekKey: s.weekKey ?? null,
+    isAuto: s.isAuto ?? false,
     notes: s.notes,
     createdById: s.createdById,
     createdBy: s.createdBy ?? null,
@@ -921,6 +1073,48 @@ export function serializeWebhookDelivery(d: {
     responseSnippet: d.responseSnippet,
     errorMessage: d.errorMessage,
     createdAt: d.createdAt.toISOString(),
+  };
+}
+
+export function serializeWorkspaceHoliday(h: {
+  id: string;
+  workspaceId: string;
+  date: Date;
+  name: string;
+  isWorkday: boolean;
+  createdAt: Date;
+}): WorkspaceHolidayDTO {
+  return {
+    id: h.id,
+    workspaceId: h.workspaceId,
+    date: h.date.toISOString(),
+    name: h.name,
+    isWorkday: h.isWorkday,
+    createdAt: h.createdAt.toISOString(),
+  };
+}
+
+export function serializeUserTimeOff(t: {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  startDate: Date;
+  endDate: Date;
+  reason: string | null;
+  user?: { id: string; name: string; email: string } | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): UserTimeOffDTO {
+  return {
+    id: t.id,
+    workspaceId: t.workspaceId,
+    userId: t.userId,
+    startDate: t.startDate.toISOString(),
+    endDate: t.endDate.toISOString(),
+    reason: t.reason,
+    ...(t.user ? { user: t.user } : {}),
+    createdAt: t.createdAt.toISOString(),
+    updatedAt: t.updatedAt.toISOString(),
   };
 }
 
