@@ -3,7 +3,10 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { parseOptionalDate, serializeStatusReport } from "@/lib/serializers";
+import { loadProjectFinanceBundle } from "@/lib/project-finance";
 import { canManageProject } from "@/lib/project-access";
+import { evaluateReportRagOverride } from "@/lib/project-governance";
+import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +21,8 @@ const updateReportSchema = z.object({
   accomplishments: z.string().trim().max(4000).nullable().optional(),
   nextWeekPlan: z.string().trim().max(4000).nullable().optional(),
   blockers: z.string().trim().max(4000).nullable().optional(),
+  ragOverrideReason: z.string().trim().max(1000).nullable().optional(),
+  syncProjectRag: z.boolean().optional(),
 });
 
 export async function PATCH(
@@ -33,9 +38,26 @@ export async function PATCH(
     return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
+  const workspaceId = auth.activeWorkspace.id;
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, workspaceId },
+    select: { id: true, code: true, name: true, ragStatus: true },
+  });
+  if (!project) {
+    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  }
+
   const existing = await prisma.statusReport.findFirst({
     where: { id: reportId, projectId },
-    select: { id: true },
+    select: {
+      id: true,
+      periodLabel: true,
+      overallRag: true,
+      ragOverrideReason: true,
+      evmHealthSnapshot: true,
+      cpiSnapshot: true,
+      spiSnapshot: true,
+    },
   });
   if (!existing) {
     return NextResponse.json({ error: "周报不存在" }, { status: 404 });
@@ -51,29 +73,95 @@ export async function PATCH(
       );
     }
 
+    const effectiveOverallRag = parsed.data.overallRag ?? existing.overallRag;
+    const effectiveOverrideReason =
+      parsed.data.ragOverrideReason !== undefined
+        ? parsed.data.ragOverrideReason?.trim() || null
+        : existing.ragOverrideReason;
+
+    const financeBundle = await loadProjectFinanceBundle(workspaceId, projectId);
+    const evmHealth = financeBundle?.evm.health ?? existing.evmHealthSnapshot;
+    const cpi = financeBundle?.evm.cpi ?? existing.cpiSnapshot;
+    const spi = financeBundle?.evm.spi ?? existing.spiSnapshot;
+
+    const ragCheck = evaluateReportRagOverride({
+      evmHealth,
+      cpi,
+      spi,
+      overallRag: effectiveOverallRag,
+      ragOverrideReason: effectiveOverrideReason,
+    });
+    if (!ragCheck.ok) {
+      return NextResponse.json({ error: ragCheck.error }, { status: ragCheck.status });
+    }
+
     const reportDate = parseOptionalDate(parsed.data.reportDate);
-    const updated = await prisma.statusReport.update({
-      where: { id: reportId },
-      data: {
-        ...(parsed.data.periodLabel !== undefined ? { periodLabel: parsed.data.periodLabel } : {}),
-        ...(reportDate !== undefined && reportDate !== null ? { reportDate } : {}),
-        ...(parsed.data.overallRag !== undefined ? { overallRag: parsed.data.overallRag } : {}),
-        ...(parsed.data.scheduleRag !== undefined ? { scheduleRag: parsed.data.scheduleRag } : {}),
-        ...(parsed.data.scopeRag !== undefined ? { scopeRag: parsed.data.scopeRag } : {}),
-        ...(parsed.data.riskRag !== undefined ? { riskRag: parsed.data.riskRag } : {}),
-        ...(parsed.data.summary !== undefined ? { summary: parsed.data.summary } : {}),
-        ...(parsed.data.accomplishments !== undefined
-          ? { accomplishments: parsed.data.accomplishments }
-          : {}),
-        ...(parsed.data.nextWeekPlan !== undefined
-          ? { nextWeekPlan: parsed.data.nextWeekPlan }
-          : {}),
-        ...(parsed.data.blockers !== undefined ? { blockers: parsed.data.blockers } : {}),
-      },
-      include: { author: { select: { id: true, name: true, email: true } } },
+    const updated = await prisma.$transaction(async (tx) => {
+      const report = await tx.statusReport.update({
+        where: { id: reportId },
+        data: {
+          ...(parsed.data.periodLabel !== undefined
+            ? { periodLabel: parsed.data.periodLabel }
+            : {}),
+          ...(reportDate !== undefined && reportDate !== null ? { reportDate } : {}),
+          ...(parsed.data.overallRag !== undefined ? { overallRag: parsed.data.overallRag } : {}),
+          ...(parsed.data.scheduleRag !== undefined
+            ? { scheduleRag: parsed.data.scheduleRag }
+            : {}),
+          ...(parsed.data.scopeRag !== undefined ? { scopeRag: parsed.data.scopeRag } : {}),
+          ...(parsed.data.riskRag !== undefined ? { riskRag: parsed.data.riskRag } : {}),
+          ...(parsed.data.summary !== undefined ? { summary: parsed.data.summary } : {}),
+          ...(parsed.data.accomplishments !== undefined
+            ? { accomplishments: parsed.data.accomplishments }
+            : {}),
+          ...(parsed.data.nextWeekPlan !== undefined
+            ? { nextWeekPlan: parsed.data.nextWeekPlan }
+            : {}),
+          ...(parsed.data.blockers !== undefined ? { blockers: parsed.data.blockers } : {}),
+          ...(parsed.data.ragOverrideReason !== undefined
+            ? { ragOverrideReason: effectiveOverrideReason }
+            : {}),
+        },
+        include: { author: { select: { id: true, name: true, email: true } } },
+      });
+
+      if (parsed.data.syncProjectRag) {
+        await tx.project.update({
+          where: { id: projectId },
+          data: { ragStatus: effectiveOverallRag },
+        });
+      }
+
+      return report;
     });
 
-    return NextResponse.json({ report: serializeStatusReport(updated) });
+    await emitGovernanceEvent({
+      audit: {
+        workspaceId,
+        actorId: auth.user.id,
+        action: "REPORT_UPDATED",
+        entityType: "REPORT",
+        entityId: updated.id,
+        entityLabel: `${project.code} · ${updated.periodLabel}`,
+        summary: `更新项目「${project.name}」${updated.periodLabel} 周报（健康度：${updated.overallRag}${effectiveOverrideReason ? "，含偏差覆盖说明" : ""}）`,
+        metadata: {
+          projectId,
+          projectCode: project.code,
+          overallRag: updated.overallRag,
+          evmHealth,
+          cpiSnapshot: cpi,
+          spiSnapshot: spi,
+          ragOverrideReason: updated.ragOverrideReason,
+          syncProjectRag: Boolean(parsed.data.syncProjectRag),
+        },
+        ...getRequestAuditMeta(req),
+      },
+    });
+
+    return NextResponse.json({
+      report: serializeStatusReport(updated),
+      projectRagStatus: parsed.data.syncProjectRag ? effectiveOverallRag : project.ragStatus,
+    });
   } catch (error) {
     console.error("Update status report error:", error);
     return NextResponse.json({ error: "更新周报失败" }, { status: 500 });

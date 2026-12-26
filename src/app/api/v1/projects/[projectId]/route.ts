@@ -17,6 +17,7 @@ import {
 import { canManageProject, ensureProjectMember } from "@/lib/project-access";
 import {
   evaluateBudgetCapGate,
+  resolveBudgetCapCheckTargets,
   validateProjectStatusTransition,
 } from "@/lib/project-governance";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
@@ -190,21 +191,17 @@ export async function PATCH(
       resolvedProgramId = hierarchy.programId;
     }
 
-    const checkPortfolioId =
-      resolvedPortfolioId && resolvedPortfolioId !== existing.portfolioId
-        ? resolvedPortfolioId
-        : null;
-    const checkProgramId =
-      resolvedProgramId && resolvedProgramId !== existing.programId
-        ? resolvedProgramId
-        : null;
+    const capTargets = resolveBudgetCapCheckTargets({
+      previousStatus: existing.status as ProjectStatus,
+      nextStatus,
+      previousPortfolioId: existing.portfolioId,
+      previousProgramId: existing.programId,
+      resolvedPortfolioId,
+      resolvedProgramId,
+    });
     let rebindCapWarnings: string[] = [];
     let rebindCapOverrideReason: string | null = null;
-    if (
-      nextStatus !== "ARCHIVED" &&
-      nextStatus !== "CANCELLED" &&
-      (checkPortfolioId || checkProgramId)
-    ) {
+    if (capTargets) {
       const bacAgg = await prisma.budgetLine.aggregate({
         _sum: { plannedAmount: true },
         where: { projectId },
@@ -212,8 +209,8 @@ export async function PATCH(
       const projectBac = bacAgg._sum.plannedAmount ?? 0;
       if (projectBac > 0) {
         rebindCapWarnings = await computeBudgetCapWarnings(auth.activeWorkspace.id, {
-          portfolioId: checkPortfolioId,
-          programId: checkProgramId,
+          portfolioId: capTargets.portfolioId,
+          programId: capTargets.programId,
           additionalBac: projectBac,
           excludeProjectId: projectId,
         });

@@ -66,6 +66,7 @@ export async function POST(req: NextRequest) {
         email: user.email,
         name: user.name,
         locale: user.locale,
+        mustChangePassword: user.mustChangePassword,
       },
       activeWorkspaceId: defaultWorkspace?.id ?? null,
       activeWorkspaceType: defaultWorkspace?.type ?? "PERSONAL",

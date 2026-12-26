@@ -128,6 +128,7 @@ export async function getAuthContext(): Promise<AuthContextDTO | null> {
       name: session.user.name,
       avatarUrl: session.user.avatarUrl,
       locale: session.user.locale,
+      mustChangePassword: session.user.mustChangePassword,
     },
     sessionId: session.id,
     activeWorkspace: resolved,

@@ -103,6 +103,7 @@ export async function POST(
           name: displayName,
           passwordHash: hashPassword(tempPassword),
           locale: "zh-CN",
+          mustChangePassword: true,
         },
       });
     }

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
 import { canManageProject } from "@/lib/project-access";
+import { checkFinancialClosedPeriod } from "@/lib/project-governance";
 import { parseOptionalDate, serializeCostEntry } from "@/lib/serializers";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
@@ -65,6 +66,18 @@ export async function POST(
     const incurredDate = parseOptionalDate(parsed.data.incurredDate);
     if (!incurredDate) {
       return NextResponse.json({ error: "发生日期格式不正确" }, { status: 400 });
+    }
+
+    const workspaceRow = await prisma.workspace.findUnique({
+      where: { id: auth.activeWorkspace.id },
+      select: { financialClosedThrough: true },
+    });
+    const closedCheck = checkFinancialClosedPeriod(
+      incurredDate,
+      workspaceRow?.financialClosedThrough
+    );
+    if (!closedCheck.ok) {
+      return NextResponse.json({ error: closedCheck.error }, { status: closedCheck.status });
     }
 
     if (parsed.data.budgetLineId) {

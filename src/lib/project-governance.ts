@@ -1,4 +1,5 @@
-import type { ProjectStatus } from "@/types/domain";
+import type { ProjectStatus, RagStatus } from "@/types/domain";
+import { formatUtcDayKey, toUtcDay } from "@/lib/work-calendar";
 
 export type GovernanceCheckResult =
   | { ok: true }
@@ -179,4 +180,92 @@ export function evaluateBudgetCapGate(
     };
   }
   return { ok: true, overrideReason };
+}
+
+/**
+ * Anti-watermelon guard: disallow setting a status report overallRag to GREEN
+ * when objective EVM health is CRITICAL without a non-empty override reason.
+ */
+export function evaluateReportRagOverride(input: {
+  evmHealth: string | null | undefined;
+  cpi?: number | null;
+  spi?: number | null;
+  overallRag: RagStatus;
+  ragOverrideReason?: string | null;
+}): GovernanceCheckResult {
+  const overrideReason = input.ragOverrideReason?.trim() || null;
+  if (input.evmHealth === "CRITICAL" && input.overallRag === "GREEN" && !overrideReason) {
+    const cpiText = typeof input.cpi === "number" ? input.cpi.toFixed(2) : "--";
+    const spiText = typeof input.spi === "number" ? input.spi.toFixed(2) : "--";
+    return {
+      ok: false,
+      status: 400,
+      error: `客观 EVM 绩效为严重偏差（CPI ${cpiText} / SPI ${spiText}），将整体健康灯设为 GREEN 必须填写偏差解释（Override Reason）`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Financial closed period lock (UTC day comparison).
+ * Blocks creating, updating, or deleting manual CostEntry records on or before financialClosedThrough.
+ */
+export function checkFinancialClosedPeriod(
+  targetDate: Date,
+  financialClosedThrough: Date | null | undefined
+): GovernanceCheckResult {
+  if (!financialClosedThrough) return { ok: true };
+  const targetDay = toUtcDay(targetDate);
+  const closedDay = toUtcDay(financialClosedThrough);
+  if (!targetDay || !closedDay) return { ok: true };
+
+  if (targetDay.getTime() <= closedDay.getTime()) {
+    return {
+      ok: false,
+      status: 403,
+      error: `该费用日期处于已财务关账期间（截止 ${formatUtcDayKey(closedDay)}），禁止新增、修改或删除`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Determine which Portfolio/Program budget caps must be validated on project PATCH:
+ * - Reactivating from ARCHIVED/CANCELLED to any active/planning/on-hold/completed state checks the effective hierarchy.
+ * - Normal updates check only newly bound portfolioId/programId targets.
+ */
+export function resolveBudgetCapCheckTargets(input: {
+  previousStatus: ProjectStatus;
+  nextStatus: ProjectStatus;
+  previousPortfolioId: string | null;
+  previousProgramId: string | null;
+  resolvedPortfolioId: string | null;
+  resolvedProgramId: string | null;
+}): { portfolioId: string | null; programId: string | null } | null {
+  const isInactive = (status: ProjectStatus) =>
+    status === "ARCHIVED" || status === "CANCELLED";
+
+  if (isInactive(input.nextStatus)) {
+    return null;
+  }
+
+  const isReactivating = isInactive(input.previousStatus) && !isInactive(input.nextStatus);
+
+  const portfolioId = isReactivating
+    ? input.resolvedPortfolioId
+    : input.resolvedPortfolioId && input.resolvedPortfolioId !== input.previousPortfolioId
+      ? input.resolvedPortfolioId
+      : null;
+
+  const programId = isReactivating
+    ? input.resolvedProgramId
+    : input.resolvedProgramId && input.resolvedProgramId !== input.previousProgramId
+      ? input.resolvedProgramId
+      : null;
+
+  if (!portfolioId && !programId) {
+    return null;
+  }
+
+  return { portfolioId, programId };
 }
