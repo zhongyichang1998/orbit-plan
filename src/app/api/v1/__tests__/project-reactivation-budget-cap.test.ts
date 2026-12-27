@@ -239,6 +239,72 @@ describe("GAP-05 (AC-40) & AC-41: project reactivation budgetCap gate & demand i
     );
   });
 
+  it("resets cancelledAt, cancelReason, and releasedBudget when reactivating CANCELLED project and preserves prior values in AuditLog", async () => {
+    const priorCancelledAt = new Date("2026-05-01T00:00:00.000Z");
+    projectFindFirstMock.mockResolvedValue(
+      makeProjectRow({
+        status: "CANCELLED",
+        cancelledAt: priorCancelledAt,
+        cancelReason: "Q2 优先级调整止损",
+        releasedBudget: 350000,
+      })
+    );
+    projectUpdateMock.mockResolvedValueOnce({});
+    projectFindUniqueOrThrowMock.mockResolvedValueOnce(
+      makeProjectRow({
+        status: "ACTIVE",
+        cancelledAt: null,
+        cancelReason: null,
+        releasedBudget: 0,
+      })
+    );
+
+    const res = await patchProject(
+      new NextRequest("http://localhost/api/v1/projects/proj-1", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "ACTIVE",
+          budgetCapOverrideReason: "战略恢复重启",
+        }),
+      }),
+      { params: Promise.resolve({ projectId: "proj-1" }) }
+    );
+    const payload = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(payload.project).toMatchObject({
+      status: "ACTIVE",
+      cancelledAt: null,
+      cancelReason: null,
+      releasedBudget: 0,
+    });
+    expect(projectUpdateMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { id: "proj-1" },
+        data: expect.objectContaining({
+          status: "ACTIVE",
+          cancelledAt: null,
+          cancelReason: null,
+          releasedBudget: 0,
+        }),
+      })
+    );
+    expect(emitGovernanceEventMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        audit: expect.objectContaining({
+          action: "PROJECT_UPDATED",
+          metadata: expect.objectContaining({
+            previousCancelledAt: priorCancelledAt.toISOString(),
+            previousCancelReason: "Q2 优先级调整止损",
+            previousReleasedBudget: 350000,
+            budgetCapOverrideReason: "战略恢复重启",
+          }),
+        }),
+      })
+    );
+  });
+
   it("skips budgetCap block when reactivating a project with zero BAC (200)", async () => {
     budgetLineAggregateMock.mockResolvedValueOnce({ _sum: { plannedAmount: 0 } });
     projectUpdateMock.mockResolvedValueOnce({});

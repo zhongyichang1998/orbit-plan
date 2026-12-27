@@ -226,6 +226,23 @@ describe("GAP-03 (AC-05, AC-06): profile, password change & session management A
       );
       expect(shortRes.status).toBe(400);
 
+      requireApiAuthMock.mockResolvedValueOnce({
+        auth: makeAuth("u-pw-spaces"),
+        response: null,
+      });
+      const spacesRes = await changePassword(
+        new NextRequest("http://localhost/api/v1/auth/password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            currentPassword: "Orbit1234!",
+            newPassword: "        ",
+          }),
+        })
+      );
+      expect(spacesRes.status).toBe(400);
+      expect(userUpdateMock).not.toHaveBeenCalled();
+
       requireApiAuthMock.mockResolvedValueOnce({ auth: makeAuth("u-pw-same"), response: null });
       userFindUniqueMock.mockResolvedValueOnce({
         id: "u-pw-same",

@@ -162,6 +162,28 @@ describe("GAP-02 & GAP-04 (AC-35, AC-42, AC-43): manual cost close-period lock, 
       expect(costEntryCreateMock).not.toHaveBeenCalled();
     });
 
+    it("blocks manual LABOR entry inside closed period with 403 before autoLaborCosting 409", async () => {
+      const res = await POST(
+        new NextRequest("http://localhost/api/v1/projects/proj-1/finance/costs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: "关账期内手工人力成本",
+            type: "OPEX",
+            category: "LABOR",
+            amount: 8000,
+            incurredDate: "2026-11-15",
+          }),
+        }),
+        { params: Promise.resolve({ projectId: "proj-1" }) }
+      );
+      const payload = await res.json();
+
+      expect(res.status).toBe(403);
+      expect(payload.error).toContain("2026-11-30");
+      expect(costEntryCreateMock).not.toHaveBeenCalled();
+    });
+
     it("blocks manual LABOR entry when autoLaborCosting is enabled (409)", async () => {
       const res = await POST(
         new NextRequest("http://localhost/api/v1/projects/proj-1/finance/costs", {

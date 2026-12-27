@@ -169,7 +169,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ projectId: string; reportId: string }> }
 ) {
   const { auth, response } = await requireApiAuth();
@@ -181,14 +181,43 @@ export async function DELETE(
     return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
+  const workspaceId = auth.activeWorkspace.id;
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, workspaceId },
+    select: { id: true, code: true, name: true },
+  });
+  if (!project) {
+    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  }
+
   const existing = await prisma.statusReport.findFirst({
     where: { id: reportId, projectId },
-    select: { id: true },
+    select: { id: true, periodLabel: true, overallRag: true },
   });
   if (!existing) {
     return NextResponse.json({ error: "周报不存在" }, { status: 404 });
   }
 
   await prisma.statusReport.delete({ where: { id: reportId } });
+
+  await emitGovernanceEvent({
+    audit: {
+      workspaceId,
+      actorId: auth.user.id,
+      action: "REPORT_DELETED",
+      entityType: "REPORT",
+      entityId: existing.id,
+      entityLabel: `${project.code} · ${existing.periodLabel}`,
+      summary: `删除项目「${project.name}」${existing.periodLabel} 周报（原健康度：${existing.overallRag}）`,
+      metadata: {
+        projectId,
+        projectCode: project.code,
+        periodLabel: existing.periodLabel,
+        overallRag: existing.overallRag,
+      },
+      ...getRequestAuditMeta(req),
+    },
+  });
+
   return NextResponse.json({ ok: true });
 }

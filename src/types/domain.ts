@@ -1330,6 +1330,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   RAID_CREATED: "新增 RAID",
   REPORT_PUBLISHED: "发布周报",
   REPORT_UPDATED: "更新周报",
+  REPORT_DELETED: "删除周报",
   TIMESHEET_SUBMITTED: "提交工时",
   TIMESHEET_RECALLED: "撤回工时",
   TIMESHEET_APPROVED: "批准工时",

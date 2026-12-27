@@ -300,7 +300,11 @@ describe("GAP-01 / AC-25: PATCH & DELETE /api/v1/projects/[projectId]/reports/[r
     );
     expect(missingRes.status).toBe(404);
 
-    statusReportFindFirstMock.mockResolvedValueOnce({ id: "rep-1" });
+    statusReportFindFirstMock.mockResolvedValueOnce({
+      id: "rep-1",
+      periodLabel: "2026年第52周",
+      overallRag: "AMBER",
+    });
     statusReportDeleteMock.mockResolvedValueOnce({ id: "rep-1" });
     const okRes = await DELETE(
       new NextRequest("http://localhost/api/v1/projects/proj-1/reports/rep-1", {
@@ -310,5 +314,19 @@ describe("GAP-01 / AC-25: PATCH & DELETE /api/v1/projects/[projectId]/reports/[r
     );
     expect(okRes.status).toBe(200);
     expect(statusReportDeleteMock).toHaveBeenCalledWith({ where: { id: "rep-1" } });
+    expect(emitGovernanceEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audit: expect.objectContaining({
+          action: "REPORT_DELETED",
+          entityType: "REPORT",
+          entityId: "rep-1",
+          metadata: expect.objectContaining({
+            projectId: "proj-1",
+            periodLabel: "2026年第52周",
+            overallRag: "AMBER",
+          }),
+        }),
+      })
+    );
   });
 });

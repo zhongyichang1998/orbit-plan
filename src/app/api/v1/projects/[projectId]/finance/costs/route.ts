@@ -52,22 +52,12 @@ export async function POST(
       );
     }
 
-    // Anti-double-counting guard
-    if (project.autoLaborCosting && parsed.data.category === "LABOR") {
-      return NextResponse.json(
-        {
-          error:
-            "该项目已开启工时自动核算人力成本，禁止重复手工录入「人力成本」费用（外包请选择「外包/供应商」，或在项目设置中关闭工时自动核算）",
-        },
-        { status: 409 }
-      );
-    }
-
     const incurredDate = parseOptionalDate(parsed.data.incurredDate);
     if (!incurredDate) {
       return NextResponse.json({ error: "发生日期格式不正确" }, { status: 400 });
     }
 
+    // Financial closed period lock runs before anti-double-counting check (consistent with PATCH)
     const workspaceRow = await prisma.workspace.findUnique({
       where: { id: auth.activeWorkspace.id },
       select: { financialClosedThrough: true },
@@ -78,6 +68,17 @@ export async function POST(
     );
     if (!closedCheck.ok) {
       return NextResponse.json({ error: closedCheck.error }, { status: closedCheck.status });
+    }
+
+    // Anti-double-counting guard
+    if (project.autoLaborCosting && parsed.data.category === "LABOR") {
+      return NextResponse.json(
+        {
+          error:
+            "该项目已开启工时自动核算人力成本，禁止重复手工录入「人力成本」费用（外包请选择「外包/供应商」，或在项目设置中关闭工时自动核算）",
+        },
+        { status: 409 }
+      );
     }
 
     if (parsed.data.budgetLineId) {
