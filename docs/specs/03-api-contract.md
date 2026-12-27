@@ -1,7 +1,7 @@
 # OrbitPlan REST API 契约规约（v1.1）
 
-> 基线来源：`src/app/api/**` 全量 **64 个路由文件**（基线提交 `2fe38d3`）  
-> 文档内容：全局约定 + 现有 64 个路由完整契约表 + 6 项 Delta 增量/修补契约（`GAP-01 ~ GAP-06`）。
+> 基线来源：`src/app/api/**` 全量 **68 个路由文件**（基线提交 `993eb37`，PR #12 + #15 + #18 已合入）  
+> 文档内容：全局约定 + 现有 68 个路由完整契约表 + 6 项已交付 Delta 契约与 PR #15 边界加固记录（`GAP-01 ~ GAP-06`）。
 
 ---
 
@@ -30,7 +30,7 @@
 | `403` | RBAC 权限不足、非项目成员越权、严禁自审、立项门禁、预算锁、财务关账期锁 |
 | `404` | 资源不存在或属于其他租户空间（防 ID 枚举） |
 | `409` | 唯一编号冲突、重复依赖、`autoLaborCosting` 防重算、`BUDGET_CAP_EXCEEDED` 预算帽特批拦截 |
-| `429` | 触发登录/注册速率限制 |
+| `429` | 触发登录/注册/改密速率限制 |
 | `500` / `503` | 服务端异常 / `/api/health` 数据库不可达 |
 
 **预算帽特批拦截响应（`409 Conflict`）**：
@@ -52,9 +52,9 @@
 
 ---
 
-## 2. 现有 64 个 API 路由契约表
+## 2. 现有 68 个 API 路由契约表
 
-### 2.1 健康检查与认证会话（5 路由）
+### 2.1 健康检查与认证会话（8 路由）
 
 | Method | Path | 权限 / 限流 | 核心参数 / 响应 | 状态码 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -62,7 +62,10 @@
 | `POST` | `/api/v1/auth/login` | 公开，限流 30 次/5m（IP+email） | `{ email, password }` → 设置 `orbit_session`，返回用户信息与空间 | `200`, `400`, `401`, `429` |
 | `POST` | `/api/v1/auth/register` | 公开，限流 15 次/10m（IP） | `{ name, email, password(>=8) }` → 自动建个人空间与会话 | `201`, `400`, `409`, `429` |
 | `POST` | `/api/v1/auth/logout` | 公开 | 吊销当前 DB `Session` 并清空 Cookie | `200` |
-| `GET` | `/api/v1/auth/me` | 登录 | 返回 `AuthContextDTO`（user, sessionId, activeWorkspace, role, permissions, workspaces） | `200`, `401` |
+| `GET` / `PATCH` | `/api/v1/auth/me` | 登录 | `GET` 返回 `AuthContextDTO`（user, sessionId, activeWorkspace, role, permissions, workspaces）；`PATCH` `{ name?, locale?, avatarUrl? }` 更新资料与语言偏好（PR #12） | `200`, `400`, `401` |
+| `POST` | `/api/v1/auth/password` | 登录，限流 10 次/10m | `{ currentPassword, newPassword(8..128, trim后>=8拒绝纯空格), revokeOtherSessions? }`；清除 `User.mustChangePassword` 并写 `PASSWORD_CHANGED` 审计（PR #12/#15） | `200`, `400`, `401`, `429` |
+| `GET` | `/api/v1/auth/sessions` | 登录 | 返回本人活跃会话列表并标识 `isCurrent`（PR #12） | `200`, `401` |
+| `DELETE` | `/api/v1/auth/sessions/[sessionId]` | 登录（仅本人） | 精准吊销指定会话（删当前会话同步清 Cookie；越权/不存在 `404`，PR #12） | `200`, `401`, `404` |
 
 ### 2.2 工作空间、成员与节假日（7 路由）
 
@@ -88,7 +91,7 @@
 | Method | Path | 权限 | 核心 Query / Body 参数与副作用 | 状态码 |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` / `POST` | `/api/v1/projects` | `GET` 登录；`POST` `canCreateProject` | Query: `search`, `status`；`POST` 受 `enforceDemandIntake` 门禁（非 PMO 仅 `PLANNING`），支持 `template`（默认不派人）与 `autoScheduleDates` | `200`, `201`, `400`, `403`, `409` |
-| `GET` / `PATCH` / `DELETE` | `/api/v1/projects/[projectId]` | `GET` 登录；`PATCH` `canManageProject`；`DELETE` `ADMIN+` 或 `canCreateProject` 且为 owner | `PATCH` 含状态门禁、重绑组合/项目群 `budgetCap` 校验、`ON_HOLD` 冻结 `pausedAt`、`ON_HOLD→ACTIVE` 批量顺延（`shiftIncompleteTasks`, `resumeShiftDays`）、`CANCELLED` 止损释放未花预算与未来分配；写审计与 Webhook | `200`, `400`, `403`, `404`, `409` |
+| `GET` / `PATCH` / `DELETE` | `/api/v1/projects/[projectId]` | `GET` 登录；`PATCH` `canManageProject`；`DELETE` `ADMIN+` 或 `canCreateProject` 且为 owner | `PATCH` 含状态门禁、重绑组合/项目群与 `ARCHIVED`/`CANCELLED` 重激活 `budgetCap` 校验（`409`）、`ON_HOLD` 冻结 `pausedAt`、`ON_HOLD→ACTIVE` 批量顺延、`CANCELLED` 止损释放未花预算与未来分配、从 `CANCELLED` 重激活时清空 `cancelledAt`/`cancelReason`/`releasedBudget=0` 并在 `AuditLog` 保留原止损快照（PR #12/#15） | `200`, `400`, `403`, `404`, `409` |
 | `GET` / `POST` / `DELETE` | `/api/v1/projects/[projectId]/members` | `GET` 登录；`POST`/`DELETE` `canManageProject` | `{ userId, role }`（`DELETE` Query `userId`）管理 `ProjectMember` | `200`, `201`, `400`, `404` |
 
 ### 2.5 WBS 任务、依赖、拆分与导入（6 路由）
@@ -113,7 +116,7 @@
 | `GET` / `POST` | `/api/v1/projects/[projectId]/deliverables` | `GET` 登录；`POST` `canMutateProjectTasks` | `{ taskId?, name, category?, version?, status?, ownerId?, dueDate?, artifactUrl?, notes? }` | `200`, `201`, `400`, `403`, `404` |
 | `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/deliverables/[deliverableId]` | `canMutateProjectTasks`（变更为 `APPROVED`/`REJECTED` 须 `canManageProject`） | 置 `SUBMITTED` 自动记录 `submittedAt` | `200`, `400`, `403`, `404` |
 | `GET` / `POST` | `/api/v1/projects/[projectId]/reports` | `GET` 登录；`POST` `canManageProject` | 发布周报并快照 EVM/进度；反西瓜拦截（`evm.health === "CRITICAL"` 且 `overallRag === "GREEN"` 缺 `ragOverrideReason` 返回 `400`）；支持 `syncProjectRag`；写 `REPORT_PUBLISHED` + 通知/Webhook | `200`, `201`, `400`, `404` |
-| `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/reports/[reportId]` | `canManageProject` | 更新/删除周报 **（待按 `GAP-01` 修补反西瓜校验与审计日志）** | `200`, `400`, `404` |
+| `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/reports/[reportId]` | `canManageProject` | `PATCH` 含反西瓜校验（`ragOverrideReason`）、`syncProjectRag` 与 `REPORT_UPDATED` 审计（PR #12）；`DELETE` 补写 `REPORT_DELETED` 审计（PR #15） | `200`, `400`, `404` |
 
 ### 2.7 项目财务与 EVM（7 路由）
 
@@ -122,8 +125,8 @@
 | `GET` | `/api/v1/projects/[projectId]/finance` | 登录 | 返回预算科目、费用列表、实时 EVM 指标、EVM 快照列表（并按需回填本周自动快照） | `200`, `404` |
 | `GET` / `POST` | `/api/v1/projects/[projectId]/finance/budgets` | `GET` 登录；`POST` `canManageProject`（企业非 `PLANNING` 须 `PMO+`） | `{ name, type, category, plannedAmount, changeRaidItemId?, notes?, budgetCapOverrideReason? }`；校验 `budgetCap`；写 `BUDGET_CREATED` | `200`, `201`, `400`, `403`, `404`, `409` |
 | `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/finance/budgets/[budgetId]` | `canManageProject`（企业非 `PLANNING` 须 `PMO+`） | 增加预算校验 `budgetCap`（`409`）；写 `BUDGET_UPDATED` / `BUDGET_DELETED` | `200`, `400`, `403`, `404`, `409` |
-| `POST` | `/api/v1/projects/[projectId]/finance/costs` | `canManageProject` | `{ budgetLineId?, title, type, category, amount, incurredDate, vendor?, notes? }`；`autoLaborCosting` 下禁录 `LABOR`（`409`）；写 `COST_RECORDED` **（待按 `GAP-02` 补关账锁）** | `201`, `400`, `404`, `409` |
-| `DELETE` | `/api/v1/projects/[projectId]/finance/costs/[costId]` | `canManageProject` | 删除费用并返回最新 `evm`；写 `COST_DELETED` **（待按 `GAP-02` 补关账锁，按 `GAP-04` 补 `PATCH`）** | `200`, `404` |
+| `POST` | `/api/v1/projects/[projectId]/finance/costs` | `canManageProject` | `{ budgetLineId?, title, type, category, amount, incurredDate, vendor?, notes? }`；**先校验关账期锁（`403`），再校验 `autoLaborCosting` 防重算（`409`）**；写 `COST_RECORDED`（PR #12/#15） | `201`, `400`, `403`, `404`, `409` |
+| `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/finance/costs/[costId]` | `canManageProject` | 关账期锁（`403` 优先于 `409`）；`PATCH` 编辑金额/类型/科目并返回 `{ cost, evm }` + `COST_UPDATED` 审计；`DELETE` 删除并返回最新 `evm` + `COST_DELETED` 审计（PR #12） | `200`, `400`, `403`, `404`, `409` |
 | `POST` | `/api/v1/projects/[projectId]/finance/evm-snapshots` | `canManageProject` | `{ mode: "AUTO_BACKFILL" }` 或 `{ mode?: "MANUAL", label, notes? }` | `200`/`201`, `400`, `404` |
 | `DELETE` | `/api/v1/projects/[projectId]/finance/evm-snapshots/[snapshotId]` | `canManageProject` | 删除历史 EVM 快照 | `200`, `404` |
 
@@ -145,7 +148,7 @@
 
 | Method | Path | 权限 | 核心 Query / Body 参数与副作用 | 状态码 |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` / `PUT` | `/api/v1/timesheets` | `GET` 登录（审批队列校验 `canApproveTimesheet`）；`PUT` `canEditTask`（本人） | Query: `scope`, `status`, `weekStart`；`PUT` `{ weekStart, entries[] }`（UTC 周一归一化，校验关账锁） | `200`, `400`, `403` |
+| `GET` / `PUT` | `/api/v1/timesheets` | `GET` 登录（审批队列校验 `canApproveTimesheet`）；`PUT` `canEditTask`（本人） | Query: `scope`, `status`, `weekStart`；`PUT` `{ weekStart, entries[] }`（UTC 周一归一化，校验关账锁）。*内部逻辑已于 PR #18 拆至 `src/lib/timesheets/*`，HTTP 契约不变* | `200`, `400`, `403` |
 | `POST` | `/api/v1/timesheets/quick-log` | `canEditTask`（本人） | `{ projectId, taskId?, hours, workDate, billable?, costType?, notes? }` → 快速累加至当周分片工时 | `200`/`201`, `400`, `403`, `404`, `409` |
 | `POST` | `/api/v1/timesheets/[timesheetId]/action` | 本人（`SUBMIT`/`RECALL`）；非本人 PM/PMO+（`APPROVE`/`REJECT`）；PMO/ADMIN（`REOPEN`） | `{ action, projectId?, comment? }`；校验关账锁（`403`）；`APPROVE` 冻结 `unitRateSnapshot`；写审计、通知与 Webhook | `200`, `400`, `403`, `404` |
 
@@ -161,7 +164,7 @@
 | `PATCH` / `DELETE` | `/api/v1/ppm/demands/[demandId]` | `EDIT`: 发起人（`DRAFT/REJECTED`）或 `PMO+`；`REVIEW_CALIBRATION`: 仅 `PMO+`；`DELETE`: `PMO+` 或草稿发起人 | 支持独立评审校准评分 `reviewer*Score`；写 `DEMAND_UPDATED` | `200`, `400`, `403`, `404` |
 | `POST` | `/api/v1/ppm/demands/[demandId]/action` | 按 `validateDemandTransition`（`SUBMIT` 发起人/PMO+，其余 `PMO+`） | `{ action, reviewNotes?, projectCode?, projectName?, ownerId?, template?, startDate?, endDate?, autoScheduleDates?, budgetCapOverrideReason? }`；`APPROVE`/`CONVERT` 触发 `budgetCap` 门禁（`409`）；`CONVERT` 事务建项目 + PM + 模板任务 + 初始预算 | `200`, `400`, `403`, `404`, `409` |
 
-### 2.11 治理审计、通知、Webhook 与导出（7 路由）
+### 2.11 治理审计、通知、Webhook、导出与全局搜索（8 路由）
 
 | Method | Path | 权限 | 核心 Query / Body 参数与副作用 | 状态码 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -171,13 +174,20 @@
 | `GET` / `POST` | `/api/v1/webhooks` | `canManageWorkspace` | `{ name, url, events[], active?, description?, secret? }`（SSRF 校验，响应仅返回 `secretPreview` 脱敏值） | `200`, `201`, `400`, `403` |
 | `PATCH` / `DELETE` | `/api/v1/webhooks/[endpointId]` | `canManageWorkspace` | 支持 `rotateSecret: true` 轮换密钥 | `200`, `400`, `403`, `404` |
 | `POST` | `/api/v1/webhooks/[endpointId]/test` | `canManageWorkspace` | `{ dryRun?: boolean }`（默认 `true`，仅模拟并记 `SKIPPED` 投递） | `200`, `403`, `404` |
-| `GET` | `/api/v1/exports` | 登录（`audit-logs` 须 `PMO+`） | Query: `dataset`（`projects`, `wbs`, `raid`, `timesheets`, `portfolios`, `demands`, `finance`, `audit-logs`, `project-pack`, `ppm-pack`）, `format`（`csv` / `xls`，综合包强制 `xls`）, `projectId?`；写 `DATA_EXPORTED` | `200`, `400`, `403`, `404` |
+| `GET` | `/api/v1/exports` | 登录（`audit-logs` 须 `PMO+`） | Query: `dataset`（`projects`, `wbs`, `raid`, `timesheets`, `portfolios`, `demands`, `finance`, `audit-logs`, `project-pack`, `ppm-pack`）, `format`（`csv` / `xls`，综合包强制 `xls`）, `projectId?`；写 `DATA_EXPORTED`。*数据集构建已于 PR #18 拆至 `src/lib/exports/*`，HTTP 契约不变* | `200`, `400`, `403`, `404` |
+| `GET` | `/api/v1/search` | 登录（按 `activeWorkspace.id` 严格隔离） | Query: `q`（1..80）, `types?`（`project,task,demand,raid,deliverable`）, `limit?`（默认 20，上限 50）（PR #12） | `200`, `400`, `401` |
 
 ---
 
-## 3. Delta 增量与修补 API 契约（`GAP-01 ~ GAP-06`）
+## 3. Delta 增量与修补 API 契约（`GAP-01 ~ GAP-06` — ✅ 已交付）
 
-> 以下契约供 `02-Core` 在 Wave 1 实施，供 `03-UX` 在 Wave 2 接入，并由 `04-QA` 在 Wave 3 验收。
+> 状态：全部 6 项 Delta API 契约已由 `02-Core`（**PR #12 + PR #15**）落地后端、由 `03-UX`（**PR #16**）完成前端接入，并经 `04-QA`（**PR #13 Phase A + PR #17 Phase B**）验收通过。
+>
+> **PR #15 边界加固记录**（承接 Phase A 审计报告 1 P1 + 3 P2）：
+> 1. `PATCH /api/v1/projects/[projectId]`：从 `CANCELLED` 重激活为非 `CANCELLED` 状态时清空 `cancelledAt = null`、`cancelReason = null`、`releasedBudget = 0`，并在 `AuditLog` 保留 `previousCancelledAt` / `previousCancelReason` / `previousReleasedBudget` 快照。
+> 2. `POST /api/v1/projects/[projectId]/finance/costs`：关账期锁（`403`）提前至 `autoLaborCosting` 防重算（`409`）之前，与 `PATCH` 拦截优先级一致。
+> 3. `POST /api/v1/auth/password`：`newPassword` 增加 `trim().length >= 8` 校验，拒绝纯空格密码。
+> 4. `DELETE /api/v1/projects/[projectId]/reports/[reportId]`：删除后补写 `AuditLog(REPORT_DELETED)` 并在 `AUDIT_ACTION_LABELS` 补充中文标签。
 
 ### 3.1 `GAP-01`（P0）修补周报编辑反西瓜门禁与审计
 - **Endpoint**：`PATCH /api/v1/projects/[projectId]/reports/[reportId]`

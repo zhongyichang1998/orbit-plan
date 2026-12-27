@@ -1,7 +1,7 @@
 # OrbitPlan DB Schema 与领域数据不变量规约
 
-> 基线来源：[schema.prisma](file:///home/antigravity/zhongyichang1998/orbit-plan/prisma/schema.prisma)（33 个模型、20 个枚举、9 个迁移，基线提交 `2fe38d3`）  
-> 约束声明：本文档只做规约定义，本对话**不直接修改** `prisma/schema.prisma`；文末 Delta Schema 变更待 `02-Core` 在确认后实施迁移。
+> 基线来源：[schema.prisma](file:///home/antigravity/zhongyichang1998/orbit-plan/prisma/schema.prisma)（33 个模型、20 个枚举、10 个迁移，基线提交 `993eb37`）  
+> 约束声明：本文档只做规约定义，本对话**不直接修改** `prisma/schema.prisma`；文末 Delta Schema 表记录已合入状态与 v1.2 待办建议。
 
 ---
 
@@ -22,6 +22,7 @@
 | 7 | `20261225073905_stage1_p0_data_governance_integrity` | PR #9 P0：`ProjectMember`、`TimesheetProjectApproval`、`Workspace.enforceDemandIntake/financialClosedThrough`、`Project.autoScheduleDates/autoLaborCosting/pausedAt/cancelledAt/cancelReason/releasedBudget`、`TimesheetEntry.costType/unitRateSnapshot`、`Portfolio/Program.ragOverrideReason`、`DemandRequest.reviewer*Score`、`BudgetLine.changeRaidItemId` |
 | 8 | `20261225075917_stage2_p1_ux_negotiation_evm` | PR #9 P1：`AllocationStatus`、`ResourceAllocation.jobRoleId/status`（`userId` 改为可空支持占位）、`DemandRequest.roleEstimates`、`StatusReport.evmHealthSnapshot/cpiSnapshot/spiSnapshot/ragOverrideReason`、`EvmSnapshot.weekKey/isAuto` |
 | 9 | `20261225233223_stage3_p2_calendar_cross_deps` | PR #9 P2：`WorkspaceHoliday`、`UserTimeOff`、`TaskDependency.isCrossProject` |
+| 10 | `20261226054221_add_user_must_change_password` | PR #12 / `GAP-03`：`User` 新增 `mustChangePassword Boolean @default(false)` |
 
 ---
 
@@ -171,7 +172,7 @@ stateDiagram-v2
 
 | Model | 关键字段（含默认值/可空） | 级联策略 | 唯一键 / 索引 |
 | :--- | :--- | :--- | :--- |
-| `User` | `id`, `email`, `name`, `passwordHash?`, `avatarUrl?`, `locale="zh-CN"` | — | `@unique(email)` |
+| `User` | `id`, `email`, `name`, `passwordHash?`, `avatarUrl?`, `locale="zh-CN"`, `mustChangePassword=false` | — | `@unique(email)` |
 | `Session` | `id`, `tokenHash`, `userId`, `activeWorkspaceId?`, `expiresAt` | `user → Cascade` | `@unique(tokenHash)`, `@@index(userId)`, `@@index(expiresAt)` |
 | `Workspace` | `id`, `name`, `slug`, `type`, `description?`, `enforceDemandIntake=true`, `financialClosedThrough?` | — | `@unique(slug)` |
 | `WorkspaceMember` | `id`, `workspaceId`, `userId`, `role=MEMBER`, `joinedAt` | `workspace/user → Cascade` | `@@unique([workspaceId, userId])`, `@@index(userId)`, `@@index(workspaceId)` |
@@ -233,21 +234,21 @@ stateDiagram-v2
 | **`INV-05`** | **EVM 核心公式与 PV 优先级**：`BAC = capexPlanned + opexPlanned`；`AC = capexActual + opexActual`（含手工费用 + 已审批工时成本，排除 `REJECTED`）；`PV = BAC * schedulePlannedPct`；`EV = BAC * (progress/100)`；`CV = EV - AC`；`SV = EV - PV`；`CPI = AC==0 ? 1 : round3(EV/AC)`；`SPI = PV==0 ? 1 : round3(EV/PV)`；`EAC = (AC==0 || CPI<=0) ? BAC : BAC/CPI`；`ETC = max(0, EAC-AC)`；`VAC = BAC-EAC`；`TCPI = (BAC-AC)>0 ? round3((BAC-EV)/(BAC-AC)) : null`。PV 优先级：`ACTIVE Baseline → 叶子 WBS 加权 → 项目起止线性`。`ON_HOLD` 时冻结为 `pausedAt`（`pvBasis = "FROZEN"`）。 | `src/lib/evm.ts` |
 | **`INV-06`** | **工时费率快照冻结与防重算**：工时分片批准时写入 `TimesheetEntry.unitRateSnapshot`，后续修改岗位费率不得改写历史 `AC/CPI`；当 `Project.autoLaborCosting === true` 时禁止手工登记 `category === "LABOR"` 的 `CostEntry`（`409`）。 | `src/lib/evm.ts`, `.../timesheets/[timesheetId]/action`, `.../finance/costs` |
 | **`INV-07`** | **严禁自审与分片派生状态**：任何人不得审批或驳回本人提交的工时分片（`403`）；周主表 `Timesheet.status` 派生规则：全 `APPROVED → APPROVED`，任一 `SUBMITTED → SUBMITTED`，任一 `REJECTED → REJECTED`，否则 `DRAFT`。 | `src/lib/timesheet.ts` |
-| **`INV-08`** | **财务关账期锁**：`weekStart <= Workspace.financialClosedThrough` 时，禁止提交、撤回、审批、驳回或冲红重开工时（`403`）。**（缺口 `GAP-02`：手工费用 `CostEntry` 须同步遵守 `incurredDate <= financialClosedThrough` 拦截）。** | `.../timesheets/[timesheetId]/action`, `.../finance/costs`（待补） |
+| **`INV-08`** | **财务关账期锁（已全覆盖）**：`weekStart <= Workspace.financialClosedThrough` 时，禁止提交、撤回、审批、驳回或冲红重开工时（`403`）；手工费用 `CostEntry` 的 `POST` / `PATCH` / `DELETE` 亦已全量校验 `incurredDate <= financialClosedThrough` 返回 `403`，且优先于 `autoLaborCosting` `409` 检查（PR #12 + #15 已修复）。 | `.../timesheets/[timesheetId]/action`, `.../finance/costs` |
 | **`INV-09`** | **PPM 三级防双计与健康推导**：聚合自动排除 `ARCHIVED` 与 `CANCELLED`；同一项目仅归属一个 `Program` 或直属 `Portfolio`（绝不双计）；`avgProgress` 优先级为 `BAC` 加权 → 工时加权 → 算术平均；`derivedRagStatus` 取子项最差 RAG 与 `classifyEvmHealth(cpi, spi)`（`<0.85 CRITICAL→RED`, `<0.95 WATCH→AMBER`, 其余 `HEALTHY`）之更严者；`needsKillReview` 触发条件为 `ACTIVE/ON_HOLD` 下 `AC>0 && CPI<0.75` 或 `PV>0 && SPI<0.75` 或未闭 `CRITICAL` RAID > 0。 | `src/lib/ppm.ts` |
 | **`INV-10`** | **立项门禁与预算锁**：`ENTERPRISE` 空间开启 `enforceDemandIntake` 时，非 `PMO+` 仅可新建 `PLANNING` 项目，不可将无来源需求项目切为 `ACTIVE`；离开 `PLANNING` 后非 `PMO+` 不可退回 `PLANNING` 且不可变更 `BudgetLine`；仅 `PMO+` 可执行 `CANCELLED` 止损终止。 | `src/lib/project-governance.ts` |
-| **`INV-11`** | **预算帽特批门禁**：新增预算、增加预算、需求批准/立项或项目重绑至 `Portfolio`/`Program` 且超出 `budgetCap` 时，若未提供非空 `budgetCapOverrideReason`，必须返回 `409 { code: "BUDGET_CAP_EXCEEDED", budgetCapWarnings }`。**（缺口 `GAP-05`：重激活 `ARCHIVED/CANCELLED` 须补此门禁）。** | `src/lib/project-governance.ts`, `src/lib/project-finance.ts` |
+| **`INV-11`** | **预算帽特批门禁（已全覆盖）**：新增预算、增加预算、需求批准/立项、项目重绑至 `Portfolio`/`Program`、以及从 `ARCHIVED`/`CANCELLED` 重激活项目且 `BAC > 0`（PR #12 已修复）时，若超出 `budgetCap` 且未提供非空 `budgetCapOverrideReason`，统一返回 `409 { code: "BUDGET_CAP_EXCEEDED", budgetCapWarnings }`。 | `src/lib/project-governance.ts`, `src/lib/project-finance.ts`, `.../projects/[projectId]` |
 | **`INV-12`** | **CPM 独占 1 天 FS 约定与日历运算**：非里程碑前置任务覆盖 `[start..end]` 时独占结束点 `EF = end + 1d`（`FS lag=0` 要求后置 `start >= end + 1d`）；里程碑 `EF = D`（`FS lag=0` 要求后置 `start >= D`）。所有排期与级联均使用 UTC 午夜整数天算术，可选感知 `WorkspaceHoliday` 与 `UserTimeOff`。 | `src/lib/cpm.ts`, `src/lib/work-calendar.ts` |
 | **`INV-13`** | **跨项目依赖边界与无环**：`isCrossProject = true` 依赖必须两端属于同一 `Program` 且不同项目，且不得在同 `Program` 依赖图中成环（`400`）；重复 `(predecessorId, successorId)` 返回 `409`。 | `.../projects/[projectId]/dependencies` |
-| **`INV-14`** | **止损释放与 WBS 拆分历史保底**：项目进入 `CANCELLED` 时计算 `releasedBudget = max(0, BAC - AC)`、`ragStatus = RED`、删除未开始（`startDate >= now`）资源分配并保留已发生沉没成本；WBS 子树拆分新项目时，原项目关联该子树的 `TimesheetEntry` 保留在原项目财务中并置 `taskId = null`。 | `.../projects/[projectId]`, `.../tasks/[taskId]/split` |
+| **`INV-14`** | **止损释放、重激活清理与 WBS 拆分历史保底**：项目进入 `CANCELLED` 时计算 `releasedBudget = max(0, BAC - AC)`、`ragStatus = RED`、删除未开始（`startDate >= now`）资源分配并保留已发生沉没成本；从 `CANCELLED` 重激活为非 `CANCELLED` 状态时清空 `cancelledAt = null`、`cancelReason = null`、`releasedBudget = 0`，并在 `AuditLog` 中保留原止损快照字段（`previousCancelledAt` / `previousCancelReason` / `previousReleasedBudget`，PR #15 已修复）；WBS 子树拆分新项目时，原项目关联该子树的 `TimesheetEntry` 保留在原项目财务中并置 `taskId = null`。 | `.../projects/[projectId]`, `.../tasks/[taskId]/split` |
 
 ---
 
-## 6. Delta Schema 变更建议（待 `02-Core` 实施，当前未改动）
+## 6. Delta Schema 变更状态表
 
-| 关联缺口 | 建议变更（Prisma 片段） | 说明与迁移兼容性 |
+| 关联缺口 | 变更内容（Prisma 片段） | 说明与兼容状态 |
 | :--- | :--- | :--- |
-| **`GAP-03`** | `User` 新增 `mustChangePassword Boolean @default(false)` | 管理员添加成员使用初始密码时标记，首次登录提示修改；存量数据默认 `false`，零破坏。 |
-| **`GAP-01`** | `StatusReport` 新增 `updatedById String?` + `updatedBy User? @relation("StatusReportUpdater", fields: [updatedById], references: [id], onDelete: SetNull)` | 便于追踪周报修订人与配合 `AuditLog(REPORT_UPDATED)`。 |
-| **`GAP-08`** | `PersonalTodo` 新增 `linkedTaskId String?` + `linkedTask WbsTask? @relation(fields: [linkedTaskId], references: [id], onDelete: SetNull)` + `@@index([linkedTaskId])` | 支持个人待办轻量关联具体 WBS 任务，任务删除时自动置空。 |
-| **`GAP-09`** | 可选新增 `RateLimitBucket`（`key @id`, `count Int`, `resetAt DateTime`）或改接外部 Redis | 无 Redis 条件下也可实现跨 Serverless 实例共享限流。 |
+| **`GAP-03`** | `User` 新增 `mustChangePassword Boolean @default(false)` | ✅ **已合入**（PR #12，迁移 #10 `20261226054221_add_user_must_change_password`）；存量数据默认 `false`，零破坏。 |
+| **`GAP-01`** | 原建议 `StatusReport` 新增 `updatedById String?` | ℹ️ **无需改表**（已通过 `AuditLog` 的 `REPORT_UPDATED` / `REPORT_DELETED` 事件完整满足修订人与变更追踪，PR #12 + #15）。 |
+| **`GAP-08`** | `PersonalTodo` 新增 `linkedTaskId String?` + `linkedTask WbsTask? @relation(fields: [linkedTaskId], references: [id], onDelete: SetNull)` + `@@index([linkedTaskId])` | ⏸️ **延后至 v1.2 Backlog**（待办轻量关联具体 WBS 任务）。 |
+| **`GAP-09`** | 可选新增 `RateLimitBucket`（`key @id`, `count Int`, `resetAt DateTime`）或改接外部 Redis | ⏸️ **延后至 v1.2 Backlog**（多实例共享限流）。 |
