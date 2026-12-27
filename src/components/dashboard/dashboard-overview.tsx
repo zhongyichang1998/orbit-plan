@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { format } from "date-fns";
-import { zhCN } from "date-fns/locale";
+import { enUS, zhCN } from "date-fns/locale";
+import { useLocale, useTranslations } from "next-intl";
 import {
   AlertTriangle,
   ArrowRight,
@@ -15,16 +16,10 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
-  EVM_HEALTH_LABELS,
   EVM_HEALTH_STYLES,
-  IMPACT_LABELS,
   IMPACT_STYLES,
-  PROJECT_STATUS_LABELS,
   PROJECT_STATUS_STYLES,
   RAG_DOT_STYLES,
-  RAG_LABELS,
-  RAID_TYPE_LABELS,
-  TASK_STATUS_LABELS,
   TASK_STATUS_STYLES,
   type EvmHealth,
   type ProjectDTO,
@@ -84,12 +79,19 @@ export function DashboardOverview({
   overloadedResourceCount,
   ppmSummary,
 }: DashboardOverviewProps) {
+  const locale = useLocale();
+  const t = useTranslations("dashboard");
+  const tDomain = useTranslations("domain");
+  const dateLocale = locale === "en-US" ? enUS : zhCN;
+
   const clampedProgress = Math.max(0, Math.min(100, Math.round(avgProgress)));
   const ringOffset = RING_CIRCUMFERENCE * (1 - clampedProgress / 100);
   const activeRatio =
     projects.length > 0 ? Math.round((activeProjectCount / projects.length) * 100) : 0;
   const nextMilestoneDate = upcomingMilestones[0]?.endDate
-    ? format(new Date(upcomingMilestones[0].endDate), "M月d日", { locale: zhCN })
+    ? format(new Date(upcomingMilestones[0].endDate), locale === "en-US" ? "MMM d" : "M月d日", {
+        locale: dateLocale,
+      })
     : null;
 
   return (
@@ -98,13 +100,13 @@ export function DashboardOverview({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="mb-1 text-xs font-medium text-[var(--subtle-foreground)]">
-            {workspaceName} · 概览
+            {t("workspaceOverview", { workspace: workspaceName })}
           </div>
           <h1 className="text-[22px] font-bold tracking-[-0.02em] text-[var(--foreground)]">
-            企业工作台
+            {t("title")}
           </h1>
           <p className="mt-1 text-[13px] text-[var(--muted-foreground)]">
-            实时汇总当前工作空间的项目健康度、整体进度、资源负载与待审批工时
+            {t("subtitle")}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -113,13 +115,13 @@ export function DashboardOverview({
             className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--border-strong)] bg-[var(--card-solid)] px-3.5 text-[13px] font-medium text-[var(--foreground)] shadow-[var(--shadow-sm)] transition-colors hover:bg-[var(--muted)]"
           >
             <ShieldCheck className="h-4 w-4 text-[var(--primary)]" />
-            治理与审计
+            {t("governanceLink")}
           </Link>
           <Link
             href="/projects"
             className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--primary)] px-4 text-[13px] font-medium text-[var(--primary-foreground)] shadow-[var(--shadow-primary)] transition-all hover:-translate-y-px hover:bg-[var(--primary-hover)]"
           >
-            进入项目管理
+            {t("projectsLink")}
             <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
@@ -163,7 +165,7 @@ export function DashboardOverview({
             <div className="min-w-0 flex-1 space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-[15px] font-semibold tracking-tight text-[var(--foreground)]">
-                  组合综合进度与健康度
+                  {t("portfolioHealthTitle")}
                 </h2>
                 <span
                   className={cn(
@@ -171,7 +173,7 @@ export function DashboardOverview({
                     EVM_HEALTH_STYLES[ppmSummary.overallHealth]
                   )}
                 >
-                  {EVM_HEALTH_LABELS[ppmSummary.overallHealth]}
+                  {tDomain(`evmHealth.${ppmSummary.overallHealth}`)}
                 </span>
               </div>
 
@@ -179,7 +181,7 @@ export function DashboardOverview({
                 {(["GREEN", "AMBER", "RED"] as const).map((rag) => (
                   <span key={rag} className="inline-flex items-center gap-1.5">
                     <span className={cn("h-2 w-2 rounded-full", RAG_DOT_STYLES[rag])} />
-                    <span>{RAG_LABELS[rag]}</span>
+                    <span>{tDomain(`rag.${rag}`)}</span>
                     <span className="font-mono font-semibold text-[var(--foreground)]">
                       {ppmSummary.ragCounts[rag] ?? 0}
                     </span>
@@ -208,13 +210,15 @@ export function DashboardOverview({
         {/* 3 Refined Compact KPI Cards (Data-first, no chunky icon boxes) */}
         <div className="grid gap-[var(--density-gap)] sm:grid-cols-3 lg:col-span-7">
           <Card interactive className="flex flex-col justify-between p-[var(--density-pad)]">
-            <div className="text-xs font-medium text-[var(--muted-foreground)]">进行中项目</div>
+            <div className="text-xs font-medium text-[var(--muted-foreground)]">
+              {t("kpiActiveProjects")}
+            </div>
             <div className="mt-2 flex items-baseline gap-1.5">
               <span className="font-mono text-[26px] font-bold leading-none tracking-tight text-[var(--foreground)]">
                 {activeProjectCount}
               </span>
               <span className="font-mono text-xs text-[var(--subtle-foreground)]">
-                / 共 {projects.length}
+                {t("kpiTotalProjects", { count: projects.length })}
               </span>
             </div>
             <div className="mt-3 space-y-1.5">
@@ -225,18 +229,22 @@ export function DashboardOverview({
                 />
               </div>
               <div className="font-mono text-[11px] text-[var(--subtle-foreground)]">
-                活跃占比 {activeRatio}%
+                {t("kpiActiveRatio", { ratio: activeRatio })}
               </div>
             </div>
           </Card>
 
           <Card interactive className="flex flex-col justify-between p-[var(--density-pad)]">
-            <div className="text-xs font-medium text-[var(--muted-foreground)]">WBS 任务总量</div>
+            <div className="text-xs font-medium text-[var(--muted-foreground)]">
+              {t("kpiTotalTasks")}
+            </div>
             <div className="mt-2 flex items-baseline justify-between gap-2">
               <span className="font-mono text-[26px] font-bold leading-none tracking-tight text-[var(--foreground)]">
                 {allTasksCount}
               </span>
-              <span className="text-xs text-[var(--subtle-foreground)]">含里程碑</span>
+              <span className="text-xs text-[var(--subtle-foreground)]">
+                {t("kpiIncludingMilestones")}
+              </span>
             </div>
             <svg
               viewBox="0 0 120 26"
@@ -255,13 +263,17 @@ export function DashboardOverview({
           </Card>
 
           <Card interactive className="flex flex-col justify-between p-[var(--density-pad)]">
-            <div className="text-xs font-medium text-[var(--muted-foreground)]">待达成里程碑</div>
+            <div className="text-xs font-medium text-[var(--muted-foreground)]">
+              {t("kpiPendingMilestones")}
+            </div>
             <div className="mt-2 flex items-baseline justify-between gap-2">
               <span className="font-mono text-[26px] font-bold leading-none tracking-tight text-[var(--foreground)]">
                 {upcomingMilestones.length}
               </span>
               <span className="font-mono text-xs text-[var(--status-warning)]">
-                {nextMilestoneDate ? `最近 ${nextMilestoneDate}` : "暂无排期"}
+                {nextMilestoneDate
+                  ? t("kpiNextMilestone", { date: nextMilestoneDate })
+                  : t("kpiNoSchedule")}
               </span>
             </div>
             <svg
@@ -301,16 +313,16 @@ export function DashboardOverview({
             </div>
             <div className="min-w-0">
               <div className="text-[13px] font-semibold text-[var(--foreground)] group-hover:text-[var(--primary)]">
-                本周资源池负载
+                {t("pulseResourceTitle")}
               </div>
               <div className="mt-0.5 truncate font-mono text-xs text-[var(--muted-foreground)]">
-                平均负载 {avgUtilizationPct}% ·{" "}
+                {t("pulseAvgUtilization", { pct: avgUtilizationPct })} ·{" "}
                 {overloadedResourceCount > 0 ? (
                   <span className="font-semibold text-[var(--status-danger)]">
-                    {overloadedResourceCount} 人超载预警
+                    {t("pulseOverloadedCount", { count: overloadedResourceCount })}
                   </span>
                 ) : (
-                  <span>全员产能处于合理范围</span>
+                  <span>{t("pulseCapacityHealthy")}</span>
                 )}
               </div>
             </div>
@@ -335,19 +347,21 @@ export function DashboardOverview({
             </div>
             <div className="min-w-0">
               <div className="text-[13px] font-semibold text-[var(--foreground)] group-hover:text-[var(--primary)]">
-                {canApproveTimesheet ? "工时填报与审批队列" : "我的本周工时填报"}
+                {canApproveTimesheet
+                  ? t("pulseTimesheetApprovalTitle")
+                  : t("pulseMyTimesheetTitle")}
               </div>
               <div className="mt-0.5 truncate text-xs text-[var(--muted-foreground)]">
                 {canApproveTimesheet ? (
                   pendingTimesheetCount > 0 ? (
                     <span className="font-medium text-[var(--status-warning)]">
-                      {pendingTimesheetCount} 份周工时单待审批
+                      {t("pulsePendingTimesheets", { count: pendingTimesheetCount })}
                     </span>
                   ) : (
-                    <span>暂无待审批工时单</span>
+                    <span>{t("pulseNoPendingTimesheets")}</span>
                   )
                 ) : (
-                  <span>按自然周录入项目与任务工时并提交审核</span>
+                  <span>{t("pulseTimesheetHint")}</span>
                 )}
               </div>
             </div>
@@ -374,16 +388,18 @@ export function DashboardOverview({
             </div>
             <div className="min-w-0">
               <div className="text-[13px] font-semibold text-[var(--foreground)] group-hover:text-[var(--primary)]">
-                项目组合与 EVM 概览
+                {t("pulsePpmTitle")}
               </div>
               <div className="mt-0.5 truncate font-mono text-xs text-[var(--muted-foreground)]">
                 CPI {ppmSummary.overallCpi.toFixed(2)} · SPI {ppmSummary.overallSpi.toFixed(2)} ·{" "}
                 {ppmSummary.pendingDemandCount > 0 ? (
                   <span className="font-sans font-medium text-[var(--status-warning)]">
-                    {ppmSummary.pendingDemandCount} 项待评审需求
+                    {t("pulsePendingDemands", { count: ppmSummary.pendingDemandCount })}
                   </span>
                 ) : (
-                  <span className="font-sans">{ppmSummary.portfolioCount} 个活跃组合</span>
+                  <span className="font-sans">
+                    {t("pulseActivePortfolios", { count: ppmSummary.portfolioCount })}
+                  </span>
                 )}
               </div>
             </div>
@@ -397,16 +413,14 @@ export function DashboardOverview({
         <Card className="overflow-hidden lg:col-span-8">
           <CardHeader className="flex flex-row items-center justify-between gap-3 p-[var(--density-pad)] pb-3">
             <div>
-              <CardTitle>项目进度总览</CardTitle>
-              <CardDescription>
-                点击任一项目进入 WBS 树表、看板、甘特图与治理台账
-              </CardDescription>
+              <CardTitle>{t("projectOverviewTitle")}</CardTitle>
+              <CardDescription>{t("projectOverviewDesc")}</CardDescription>
             </div>
             <Link
               href="/projects"
               className="shrink-0 text-xs font-medium text-[var(--primary)] hover:underline"
             >
-              查看全部
+              {t("viewAll")}
             </Link>
           </CardHeader>
           <CardContent className="overflow-x-auto p-0">
@@ -414,20 +428,20 @@ export function DashboardOverview({
               <div className="p-5 pt-2">
                 <EmptyState
                   compact
-                  title="当前空间暂无项目"
-                  description="前往「项目管理」创建第一个项目或从需求池一键立项。"
+                  title={t("emptyProjectsTitle")}
+                  description={t("emptyProjectsDesc")}
                 />
               </div>
             ) : (
               <table className="w-full min-w-[640px] text-left text-[13px]">
                 <thead className="border-y border-[var(--border)] bg-[var(--muted)]/60 text-xs text-[var(--subtle-foreground)]">
                   <tr>
-                    <th className="px-5 py-2.5 font-medium">项目</th>
-                    <th className="px-3 py-2.5 font-medium">状态</th>
-                    <th className="px-3 py-2.5 font-medium">健康度</th>
-                    <th className="px-3 py-2.5 font-medium">负责人</th>
-                    <th className="px-3 py-2.5 font-medium">整体进度</th>
-                    <th className="px-5 py-2.5 text-right font-medium">完成任务</th>
+                    <th className="px-5 py-2.5 font-medium">{t("colProject")}</th>
+                    <th className="px-3 py-2.5 font-medium">{t("colStatus")}</th>
+                    <th className="px-3 py-2.5 font-medium">{t("colHealth")}</th>
+                    <th className="px-3 py-2.5 font-medium">{t("colOwner")}</th>
+                    <th className="px-3 py-2.5 font-medium">{t("colProgress")}</th>
+                    <th className="px-5 py-2.5 text-right font-medium">{t("colCompletedTasks")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
@@ -454,7 +468,7 @@ export function DashboardOverview({
                             PROJECT_STATUS_STYLES[project.status]
                           )}
                         >
-                          {PROJECT_STATUS_LABELS[project.status]}
+                          {tDomain(`projectStatus.${project.status}`)}
                         </span>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2">
@@ -465,11 +479,11 @@ export function DashboardOverview({
                               RAG_DOT_STYLES[project.ragStatus]
                             )}
                           />
-                          {RAG_LABELS[project.ragStatus]}
+                          {tDomain(`rag.${project.ragStatus}`)}
                         </span>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-xs text-[var(--muted-foreground)]">
-                        {project.owner?.name ?? "未指派"}
+                        {project.owner?.name ?? t("unassigned")}
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex items-center gap-2.5">
@@ -493,12 +507,12 @@ export function DashboardOverview({
         {/* Upcoming Milestones Rail */}
         <Card className="p-[var(--density-pad)] lg:col-span-4">
           <div className="mb-4 flex flex-col gap-1">
-            <CardTitle>近期关键里程碑</CardTitle>
-            <CardDescription>按计划日期升序排列的未完成节点</CardDescription>
+            <CardTitle>{t("milestonesTitle")}</CardTitle>
+            <CardDescription>{t("milestonesDesc")}</CardDescription>
           </div>
 
           {upcomingMilestones.length === 0 ? (
-            <EmptyState compact title="暂无待达成里程碑" />
+            <EmptyState compact title={t("emptyMilestonesTitle")} />
           ) : (
             <div className="relative space-y-2.5 pl-4 before:absolute before:bottom-3 before:left-[6px] before:top-3 before:w-px before:bg-[var(--border-strong)]">
               {upcomingMilestones.map((ms) => (
@@ -524,7 +538,11 @@ export function DashboardOverview({
                     </div>
                   </div>
                   <span className="shrink-0 font-mono text-xs text-[var(--muted-foreground)]">
-                    {ms.endDate ? format(new Date(ms.endDate), "M/d", { locale: zhCN }) : "待定"}
+                    {ms.endDate
+                      ? format(new Date(ms.endDate), locale === "en-US" ? "MMM d" : "M/d", {
+                          locale: dateLocale,
+                        })
+                      : t("tbd")}
                   </span>
                 </Link>
               ))}
@@ -546,14 +564,12 @@ export function DashboardOverview({
               <div>
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="h-4 w-4 text-[var(--status-danger)]" />
-                  <CardTitle>高优风险与问题预警</CardTitle>
+                  <CardTitle>{t("raidWarningsTitle")}</CardTitle>
                   <Badge variant="danger" className="font-mono">
                     {highRaidItems.length}
                   </Badge>
                 </div>
-                <CardDescription className="mt-1">
-                  跨项目聚合待处理或跟进中的高/严重等级 RAID 记录
-                </CardDescription>
+                <CardDescription className="mt-1">{t("raidWarningsDesc")}</CardDescription>
               </div>
             </div>
             <div className="space-y-2">
@@ -569,7 +585,7 @@ export function DashboardOverview({
                         {item.code}
                       </span>
                       <span>·</span>
-                      <span>{RAID_TYPE_LABELS[item.type]}</span>
+                      <span>{tDomain(`raidTypes.${item.type}`)}</span>
                       <span>·</span>
                       <span className="truncate">{item.project?.name}</span>
                     </div>
@@ -583,7 +599,7 @@ export function DashboardOverview({
                       IMPACT_STYLES[item.severity]
                     )}
                   >
-                    {IMPACT_LABELS[item.severity]}
+                    {tDomain(`impactLevels.${item.severity}`)}
                   </span>
                 </Link>
               ))}
@@ -594,20 +610,18 @@ export function DashboardOverview({
         <Card className="p-[var(--density-pad)]">
           <div className="mb-3.5 flex items-start justify-between gap-2">
             <div>
-              <CardTitle>指派给我的任务</CardTitle>
-              <CardDescription className="mt-1">
-                当前空间内待完成的个人责任任务
-              </CardDescription>
+              <CardTitle>{t("myTasksTitle")}</CardTitle>
+              <CardDescription className="mt-1">{t("myTasksDesc")}</CardDescription>
             </div>
             <Link
               href="/my-tasks"
               className="shrink-0 text-xs font-medium text-[var(--primary)] hover:underline"
             >
-              全部任务
+              {t("allTasks")}
             </Link>
           </div>
           {myTasks.length === 0 ? (
-            <EmptyState compact title="当前没有待处理的指派任务" />
+            <EmptyState compact title={t("emptyMyTasksTitle")} />
           ) : (
             <div className="space-y-2">
               {myTasks.map((task) => (
@@ -621,7 +635,8 @@ export function DashboardOverview({
                       {task.title}
                     </div>
                     <div className="mt-0.5 truncate font-mono text-xs text-[var(--subtle-foreground)]">
-                      {task.project?.code} · {task.wbsCode} · 进度 {task.progress}%
+                      {task.project?.code} · {task.wbsCode} ·{" "}
+                      {t("taskProgress", { progress: task.progress })}
                     </div>
                   </div>
                   <span
@@ -630,7 +645,7 @@ export function DashboardOverview({
                       TASK_STATUS_STYLES[task.status]
                     )}
                   >
-                    {TASK_STATUS_LABELS[task.status]}
+                    {tDomain(`taskStatus.${task.status}`)}
                   </span>
                 </Link>
               ))}

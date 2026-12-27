@@ -127,7 +127,45 @@
     "collapseSidebar": "Collapse sidebar",
     "mustChangePasswordBanner": "For account security, please update your initial password.",
     "changeNow": "Change now",
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "expandSidebar": "Expand sidebar",
+    "closeSidebar": "Close sidebar",
+    "openMenu": "Open menu",
+    "navGroupPersonal": "Focus & Schedule",
+    "navGroupEnterprise": "Enterprise Collaboration",
+    "searchOrAction": "Search or run command…",
+    "switchWorkspace": "Switch Workspace",
+    "switchWorkspaceHint": "{name} (Click to switch)",
+    "personalWorkspaceLabel": "Personal Workspace",
+    "personalShort": "Personal",
+    "createWorkspaceShort": "New Enterprise Workspace",
+    "createWorkspaceDesc": "Create an isolated workspace for team project management and role-based access",
+    "workspaceNameLabel": "Enterprise / Team Name",
+    "workspaceNamePlaceholder": "e.g., Horizon Engineering",
+    "workspaceDescLabel": "Description (optional)",
+    "workspaceDescPlaceholder": "Briefly describe the workspace scope or department",
+    "cancel": "Cancel",
+    "creating": "Creating…",
+    "createAndSwitch": "Create & Switch",
+    "createWorkspaceFailed": "Failed to create workspace",
+    "networkError": "Network error, please try again",
+    "switchedWorkspace": "Switched to \"{name}\"",
+    "createdWorkspace": "Created and switched to \"{name}\"",
+    "switchedDark": "Switched to Obsidian Dark",
+    "switchedLight": "Switched to Porcelain Light",
+    "notifCenterTitle": "Notification Center",
+    "notifUnreadSummary": "{workspace} · {count} unread",
+    "notifFilterAll": "All",
+    "notifFilterUnread": "Unread ({count})",
+    "notifMarkAllRead": "Mark all read",
+    "viewAll": "View all",
+    "notifEmptyUnreadTitle": "No unread notifications",
+    "notifEmptyAllTitle": "No notifications yet",
+    "notifEmptyUnreadDesc": "You're all caught up.",
+    "notifEmptyAllDesc": "New task assignments, timesheet approvals, and risk alerts will appear here.",
+    "notifAllMarkedRead": "All notifications marked as read",
+    "notifDeleted": "Notification deleted",
+    "notifDelete": "Delete notification"
   },
   "settings": {
     "title": "Workspace Settings",
@@ -181,5 +219,146 @@
     "confirmRevokeCurrentDesc": "You will need to sign in again to continue.",
     "cancel": "Cancel",
     "confirm": "Confirm"
+  },
+  "theme": {
+    "triggerAriaLabel": "Appearance & theme settings",
+    "triggerTitle": "Appearance, accent & density",
+    "appearanceTitle": "Appearance",
+    "appearances": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    },
+    "accentTitle": "Brand Accent",
+    "accents": {
+      "indigo": {
+        "label": "Deep Indigo",
+        "shortLabel": "Indigo",
+        "description": "Precision focus · Enterprise flagship"
+      },
+      "teal": {
+        "label": "Mineral Teal",
+        "shortLabel": "Teal",
+        "description": "Crisp & steady · Financial clarity"
+      },
+      "copper": {
+        "label": "Warm Copper",
+        "shortLabel": "Copper",
+        "description": "Warm paper · Quiet concentration"
+      }
+    },
+    "densityTitle": "Information Density",
+    "densities": {
+      "balanced": "Balanced",
+      "compact": "Compact"
+    }
+  },
+  "dashboard": {
+    "workspaceOverview": "{workspace} · Overview",
+    "title": "Enterprise Dashboard",
+    "subtitle": "Real-time overview of project health, overall progress, resource utilization, and timesheet approvals",
+    "governanceLink": "Governance & Audit",
+    "projectsLink": "Go to Projects",
+    "portfolioHealthTitle": "Portfolio Progress & Health",
+    "kpiActiveProjects": "Active Projects",
+    "kpiTotalProjects": "/ {count} total",
+    "kpiActiveRatio": "{ratio}% active",
+    "kpiTotalTasks": "Total WBS Tasks",
+    "kpiIncludingMilestones": "incl. milestones",
+    "kpiPendingMilestones": "Pending Milestones",
+    "kpiNextMilestone": "Next {date}",
+    "kpiNoSchedule": "No schedule",
+    "pulseResourceTitle": "Weekly Resource Load",
+    "pulseAvgUtilization": "Avg {pct}%",
+    "pulseOverloadedCount": "{count} overloaded",
+    "pulseCapacityHealthy": "Capacity within healthy range",
+    "pulseTimesheetApprovalTitle": "Timesheets & Approvals",
+    "pulseMyTimesheetTitle": "My Weekly Timesheet",
+    "pulsePendingTimesheets": "{count} pending approval",
+    "pulseNoPendingTimesheets": "No pending approvals",
+    "pulseTimesheetHint": "Log weekly project & task hours for approval",
+    "pulsePpmTitle": "Portfolios & EVM Overview",
+    "pulsePendingDemands": "{count} pending demands",
+    "pulseActivePortfolios": "{count} active portfolios",
+    "projectOverviewTitle": "Project Progress Overview",
+    "projectOverviewDesc": "Select a project to open its WBS tree, Kanban board, Gantt chart, and governance logs",
+    "viewAll": "View all",
+    "emptyProjectsTitle": "No projects in this workspace",
+    "emptyProjectsDesc": "Go to Projects to create your first project or convert an approved demand.",
+    "colProject": "Project",
+    "colStatus": "Status",
+    "colHealth": "Health",
+    "colOwner": "Owner",
+    "colProgress": "Progress",
+    "colCompletedTasks": "Tasks Done",
+    "unassigned": "Unassigned",
+    "milestonesTitle": "Upcoming Key Milestones",
+    "milestonesDesc": "Incomplete milestones ordered by planned date",
+    "emptyMilestonesTitle": "No upcoming milestones",
+    "tbd": "TBD",
+    "raidWarningsTitle": "High-Priority Risks & Issues",
+    "raidWarningsDesc": "Open or in-progress high/critical RAID items across projects",
+    "myTasksTitle": "Assigned to Me",
+    "myTasksDesc": "Your incomplete tasks in the current workspace",
+    "allTasks": "All tasks",
+    "emptyMyTasksTitle": "No assigned tasks right now",
+    "taskProgress": "{progress}% done"
+  },
+  "domain": {
+    "roles": {
+      "OWNER": "Owner",
+      "ADMIN": "Admin",
+      "PMO": "PMO Director",
+      "PROJECT_MANAGER": "Project Manager",
+      "MEMBER": "Member",
+      "VIEWER": "Viewer"
+    },
+    "notificationTypes": {
+      "TASK_ASSIGNED": "Task Assigned",
+      "TIMESHEET_SUBMITTED": "Timesheet Pending",
+      "TIMESHEET_REVIEWED": "Timesheet Reviewed",
+      "DEMAND_REVIEWED": "Demand Reviewed",
+      "RAID_CRITICAL": "Risk Alert",
+      "REPORT_PUBLISHED": "Report Published",
+      "MEMBER_CHANGED": "Member Updated",
+      "SYSTEM": "System"
+    },
+    "evmHealth": {
+      "HEALTHY": "Healthy",
+      "WATCH": "Watch",
+      "CRITICAL": "Critical"
+    },
+    "rag": {
+      "GREEN": "Green",
+      "AMBER": "Amber",
+      "RED": "Red"
+    },
+    "projectStatus": {
+      "PLANNING": "Planning",
+      "ACTIVE": "Active",
+      "ON_HOLD": "On Hold",
+      "COMPLETED": "Completed",
+      "ARCHIVED": "Archived",
+      "CANCELLED": "Cancelled"
+    },
+    "raidTypes": {
+      "RISK": "Risk",
+      "ASSUMPTION": "Assumption",
+      "ISSUE": "Issue",
+      "DECISION": "Decision",
+      "CHANGE": "Change"
+    },
+    "impactLevels": {
+      "LOW": "Low",
+      "MEDIUM": "Medium",
+      "HIGH": "High",
+      "CRITICAL": "Critical"
+    },
+    "taskStatus": {
+      "TODO": "To Do",
+      "IN_PROGRESS": "In Progress",
+      "IN_REVIEW": "In Review",
+      "DONE": "Done"
+    }
   }
 }
