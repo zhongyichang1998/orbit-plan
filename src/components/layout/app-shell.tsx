@@ -38,9 +38,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   getInitials,
-  NOTIFICATION_TYPE_LABELS,
   NOTIFICATION_TYPE_STYLES,
-  ROLE_LABELS,
   type AuthContextDTO,
   type NotificationDTO,
   type WorkspaceSummary,
@@ -83,8 +81,10 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const locale = useLocale();
+  const tBrand = useTranslations("brand");
   const tNav = useTranslations("nav");
   const tShell = useTranslations("shell");
+  const tDomain = useTranslations("domain");
   const { resolvedAppearance, setAppearance } = useOrbitTheme();
 
   React.useEffect(() => {
@@ -166,7 +166,7 @@ export function AppShell({
       if (lower === "d" && Date.now() - gChordRef.current > 900) {
         const next = resolvedAppearance === "dark" ? "light" : "dark";
         setAppearance(next);
-        toast.success(next === "dark" ? "已切换至曜石深色" : "已切换至温润瓷白");
+        toast.success(next === "dark" ? tShell("switchedDark") : tShell("switchedLight"));
         return;
       }
 
@@ -203,6 +203,7 @@ export function AppShell({
     setAppearance,
     router,
     triggerRouteBar,
+    tShell,
   ]);
 
   const toggleCollapsed = () => {
@@ -259,7 +260,7 @@ export function AppShell({
           ? []
           : prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso }))
       );
-      toast.success("已将全部通知标记为已读");
+      toast.success(tShell("notifAllMarkedRead"));
     }
   };
 
@@ -297,7 +298,7 @@ export function AppShell({
       const data = (await res.json()) as { unreadCount: number };
       setUnreadCount(data.unreadCount);
       setNotifications((prev) => prev.filter((item) => item.id !== id));
-      toast.success("已删除该条通知");
+      toast.success(tShell("notifDeleted"));
     }
   };
 
@@ -348,7 +349,7 @@ export function AppShell({
         body: JSON.stringify({ workspaceId: workspace.id }),
       });
       if (res.ok) {
-        toast.success(`已切换至「${workspace.name}」`);
+        toast.success(tShell("switchedWorkspace", { name: workspace.name }));
         router.push(workspace.type === "PERSONAL" ? "/my-day" : "/dashboard");
         router.refresh();
       }
@@ -373,10 +374,10 @@ export function AppShell({
       });
       const data = await res.json();
       if (!res.ok) {
-        setCreateError(data.error ?? "创建失败");
+        setCreateError(data.error ?? tShell("createWorkspaceFailed"));
         return;
       }
-      toast.success(`已创建并进入「${newWsName}」`);
+      toast.success(tShell("createdWorkspace", { name: newWsName }));
       setCreateOpen(false);
       setNewWsName("");
       setNewWsDesc("");
@@ -384,7 +385,7 @@ export function AppShell({
       router.push("/dashboard");
       router.refresh();
     } catch {
-      setCreateError("网络异常，请重试");
+      setCreateError(tShell("networkError"));
     } finally {
       setCreating(false);
     }
@@ -435,7 +436,7 @@ export function AppShell({
             {!isNarrow ? (
               <div className="min-w-0">
                 <div className="truncate text-[13.5px] font-bold tracking-tight text-[var(--foreground)]">
-                  星轨 · OrbitPlan
+                  {tBrand("name")}
                 </div>
                 <div className="text-[11px] text-[var(--subtle-foreground)]">
                   {isPersonal ? tShell("personalSpace") : tShell("enterpriseSpace")}
@@ -448,7 +449,7 @@ export function AppShell({
               type="button"
               className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
               onClick={() => setMobileOpen(false)}
-              aria-label="关闭侧边栏"
+              aria-label={tShell("closeSidebar")}
             >
               <X className="h-4 w-4" />
             </button>
@@ -459,7 +460,7 @@ export function AppShell({
         <div className={cn("relative border-b border-[var(--border)]", isNarrow ? "p-2" : "p-3")}>
           <button
             type="button"
-            title={isNarrow ? `${auth.activeWorkspace.name}（点击切换）` : undefined}
+            title={isNarrow ? tShell("switchWorkspaceHint", { name: auth.activeWorkspace.name }) : undefined}
             onClick={() => setSwitcherOpen((prev) => !prev)}
             className={cn(
               "flex w-full items-center rounded-xl border border-[var(--border)] bg-[var(--card-solid)] text-left shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--muted)]/60",
@@ -476,7 +477,7 @@ export function AppShell({
                     {auth.activeWorkspace.name}
                   </div>
                   <div className="truncate text-[11px] text-[var(--subtle-foreground)]">
-                    {isPersonal ? "个人空间" : ROLE_LABELS[auth.role]}
+                    {isPersonal ? tShell("personalWorkspaceLabel") : tDomain(`roles.${auth.role}`)}
                   </div>
                 </div>
               ) : null}
@@ -503,7 +504,7 @@ export function AppShell({
                 )}
               >
                 <div className="px-2.5 py-1.5 text-[11px] font-semibold tracking-wide text-[var(--subtle-foreground)]">
-                  切换工作空间
+                  {tShell("switchWorkspace")}
                 </div>
                 <div className="max-h-56 space-y-0.5 overflow-y-auto">
                   {auth.workspaces.map((ws) => {
@@ -529,7 +530,9 @@ export function AppShell({
                         <div className="min-w-0 flex-1">
                           <div className="truncate">{ws.name}</div>
                           <div className="text-[11px] font-normal text-[var(--subtle-foreground)]">
-                            {ws.type === "PERSONAL" ? "个人" : ROLE_LABELS[ws.role]}
+                            {ws.type === "PERSONAL"
+                              ? tShell("personalShort")
+                              : tDomain(`roles.${ws.role}`)}
                           </div>
                         </div>
                       </button>
@@ -546,7 +549,7 @@ export function AppShell({
                     className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--primary)] transition-colors hover:bg-[var(--secondary)]"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    新建企业空间
+                    {tShell("createWorkspaceShort")}
                   </button>
                 </div>
               </div>
@@ -558,7 +561,7 @@ export function AppShell({
         <nav className={cn("flex-1 space-y-0.5 overflow-y-auto py-3.5", isNarrow ? "px-2" : "px-3")}>
           {!isNarrow ? (
             <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[var(--subtle-foreground)]">
-              {isPersonal ? "专注与日程" : "企业协作"}
+              {isPersonal ? tShell("navGroupPersonal") : tShell("navGroupEnterprise")}
             </div>
           ) : null}
           {navItems.map((item) => {
@@ -606,7 +609,7 @@ export function AppShell({
             >
               <span className="flex items-center gap-2 truncate">
                 <Search className="h-3.5 w-3.5 shrink-0" />
-                搜索或执行操作…
+                {tShell("searchOrAction")}
               </span>
               <kbd className="rounded border border-[var(--border-strong)] bg-[var(--card-solid)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-[var(--muted-foreground)]">
                 ⌘K
@@ -618,8 +621,8 @@ export function AppShell({
             <button
               type="button"
               onClick={toggleCollapsed}
-              title={isNarrow ? "展开侧边栏" : "收起侧边栏"}
-              aria-label={isNarrow ? "展开侧边栏" : "收起侧边栏"}
+              title={isNarrow ? tShell("expandSidebar") : tShell("collapseSidebar")}
+              aria-label={isNarrow ? tShell("expandSidebar") : tShell("collapseSidebar")}
               className={cn(
                 "flex w-full items-center rounded-[10px] text-xs font-medium text-[var(--subtle-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]",
                 isNarrow ? "justify-center p-2" : "gap-2 px-2.5 py-1.5"
@@ -724,7 +727,7 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setMobileOpen(true)}
-                aria-label="打开菜单"
+                aria-label={tShell("openMenu")}
                 className="rounded-[10px] border border-[var(--border)] bg-[var(--card-solid)] p-1.5 text-[var(--foreground)] hover:bg-[var(--muted)] lg:hidden"
               >
                 <Menu className="h-4 w-4" />
@@ -809,8 +812,11 @@ export function AppShell({
         <Drawer
           open={notifOpen}
           onClose={() => setNotifOpen(false)}
-          title="站内通知中心"
-          subtitle={`${auth.activeWorkspace.name} · ${unreadCount} 条未读`}
+          title={tShell("notifCenterTitle")}
+          subtitle={tShell("notifUnreadSummary", {
+            workspace: auth.activeWorkspace.name,
+            count: unreadCount,
+          })}
         >
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -825,7 +831,7 @@ export function AppShell({
                       : "text-[var(--muted-foreground)]"
                   )}
                 >
-                  全部
+                  {tShell("notifFilterAll")}
                 </button>
                 <button
                   type="button"
@@ -837,14 +843,14 @@ export function AppShell({
                       : "text-[var(--muted-foreground)]"
                   )}
                 >
-                  未读 ({unreadCount})
+                  {tShell("notifFilterUnread", { count: unreadCount })}
                 </button>
               </div>
               <div className="flex items-center gap-2">
                 {unreadCount > 0 ? (
                   <Button type="button" variant="outline" size="sm" onClick={handleMarkAllRead}>
                     <CheckCheck className="h-3.5 w-3.5" />
-                    全部已读
+                    {tShell("notifMarkAllRead")}
                   </Button>
                 ) : null}
                 <Link
@@ -852,7 +858,7 @@ export function AppShell({
                   onClick={() => setNotifOpen(false)}
                   className="text-xs font-medium text-[var(--primary)] hover:underline"
                 >
-                  查看全部
+                  {tShell("viewAll")}
                 </Link>
               </div>
             </div>
@@ -866,11 +872,15 @@ export function AppShell({
             ) : notifications.length === 0 ? (
               <EmptyState
                 compact
-                title={notifFilter === "unread" ? "暂无未读通知" : "暂无站内通知"}
+                title={
+                  notifFilter === "unread"
+                    ? tShell("notifEmptyUnreadTitle")
+                    : tShell("notifEmptyAllTitle")
+                }
                 description={
                   notifFilter === "unread"
-                    ? "当前所有提醒都已处理完毕。"
-                    : "有新的任务指派、工时审批或风险预警时会第一时间送达这里。"
+                    ? tShell("notifEmptyUnreadDesc")
+                    : tShell("notifEmptyAllDesc")
                 }
               />
             ) : (
@@ -892,7 +902,7 @@ export function AppShell({
                           NOTIFICATION_TYPE_STYLES[n.type]
                         )}
                       >
-                        {NOTIFICATION_TYPE_LABELS[n.type]}
+                        {tDomain(`notificationTypes.${n.type}`)}
                       </span>
                       <div className="flex items-center gap-1">
                         <span className="font-mono text-[11px] text-[var(--subtle-foreground)]">
@@ -901,7 +911,7 @@ export function AppShell({
                         <button
                           type="button"
                           onClick={() => handleDeleteNotif(n.id)}
-                          aria-label="删除通知"
+                          aria-label={tShell("notifDelete")}
                           className="rounded-md p-0.5 text-[var(--subtle-foreground)] transition-colors hover:text-[var(--status-danger)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -936,17 +946,17 @@ export function AppShell({
         <Dialog
           open={createOpen}
           onClose={() => setCreateOpen(false)}
-          title="新建企业工作空间"
-          description="创建独立的组织空间用于团队项目管理与权限隔离"
+          title={tShell("createWorkspace")}
+          description={tShell("createWorkspaceDesc")}
         >
           <form onSubmit={handleCreateEnterpriseWorkspace} className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="ws-name" className="text-xs font-medium text-[var(--foreground)]">
-                企业 / 团队名称
+                {tShell("workspaceNameLabel")}
               </label>
               <Input
                 id="ws-name"
-                placeholder="例如：星河研发中心"
+                placeholder={tShell("workspaceNamePlaceholder")}
                 value={newWsName}
                 onChange={(e) => setNewWsName(e.target.value)}
                 required
@@ -954,11 +964,11 @@ export function AppShell({
             </div>
             <div className="space-y-1.5">
               <label htmlFor="ws-desc" className="text-xs font-medium text-[var(--foreground)]">
-                简介（可选）
+                {tShell("workspaceDescLabel")}
               </label>
               <Textarea
                 id="ws-desc"
-                placeholder="简要说明该空间的业务范围或部门定位"
+                placeholder={tShell("workspaceDescPlaceholder")}
                 value={newWsDesc}
                 onChange={(e) => setNewWsDesc(e.target.value)}
               />
@@ -970,10 +980,10 @@ export function AppShell({
             ) : null}
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
-                取消
+                {tShell("cancel")}
               </Button>
               <Button type="submit" disabled={creating}>
-                {creating ? "创建中…" : "创建并切换"}
+                {creating ? tShell("creating") : tShell("createAndSwitch")}
               </Button>
             </div>
           </form>

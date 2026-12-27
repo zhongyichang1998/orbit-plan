@@ -127,7 +127,45 @@
     "collapseSidebar": "收起侧边栏",
     "mustChangePasswordBanner": "为保障账户安全，请先修改初始密码。",
     "changeNow": "立即修改",
-    "notifications": "站内通知"
+    "notifications": "站内通知",
+    "expandSidebar": "展开侧边栏",
+    "closeSidebar": "关闭侧边栏",
+    "openMenu": "打开菜单",
+    "navGroupPersonal": "专注与日程",
+    "navGroupEnterprise": "企业协作",
+    "searchOrAction": "搜索或执行操作…",
+    "switchWorkspace": "切换工作空间",
+    "switchWorkspaceHint": "{name}（点击切换）",
+    "personalWorkspaceLabel": "个人空间",
+    "personalShort": "个人",
+    "createWorkspaceShort": "新建企业空间",
+    "createWorkspaceDesc": "创建独立的组织空间用于团队项目管理与权限隔离",
+    "workspaceNameLabel": "企业 / 团队名称",
+    "workspaceNamePlaceholder": "例如：星河研发中心",
+    "workspaceDescLabel": "简介（可选）",
+    "workspaceDescPlaceholder": "简要说明该空间的业务范围或部门定位",
+    "cancel": "取消",
+    "creating": "创建中…",
+    "createAndSwitch": "创建并切换",
+    "createWorkspaceFailed": "创建失败",
+    "networkError": "网络异常，请重试",
+    "switchedWorkspace": "已切换至「{name}」",
+    "createdWorkspace": "已创建并进入「{name}」",
+    "switchedDark": "已切换至曜石深色",
+    "switchedLight": "已切换至温润瓷白",
+    "notifCenterTitle": "站内通知中心",
+    "notifUnreadSummary": "{workspace} · {count} 条未读",
+    "notifFilterAll": "全部",
+    "notifFilterUnread": "未读 ({count})",
+    "notifMarkAllRead": "全部已读",
+    "viewAll": "查看全部",
+    "notifEmptyUnreadTitle": "暂无未读通知",
+    "notifEmptyAllTitle": "暂无站内通知",
+    "notifEmptyUnreadDesc": "当前所有提醒都已处理完毕。",
+    "notifEmptyAllDesc": "有新的任务指派、工时审批或风险预警时会第一时间送达这里。",
+    "notifAllMarkedRead": "已将全部通知标记为已读",
+    "notifDeleted": "已删除该条通知",
+    "notifDelete": "删除通知"
   },
   "settings": {
     "title": "空间设置",
@@ -181,5 +219,146 @@
     "confirmRevokeCurrentDesc": "退出后需要重新登录才能继续使用。",
     "cancel": "取消",
     "confirm": "确认退出"
+  },
+  "theme": {
+    "triggerAriaLabel": "外观与主题设置",
+    "triggerTitle": "外观、点缀色与密度",
+    "appearanceTitle": "外观模式",
+    "appearances": {
+      "light": "瓷白",
+      "dark": "曜石",
+      "system": "系统"
+    },
+    "accentTitle": "品牌点缀色",
+    "accents": {
+      "indigo": {
+        "label": "深空靛蓝",
+        "shortLabel": "靛蓝",
+        "description": "精密理性 · 企业级旗舰感"
+      },
+      "teal": {
+        "label": "矿石松青",
+        "shortLabel": "松青",
+        "description": "清爽稳健 · 金融级呼吸感"
+      },
+      "copper": {
+        "label": "暖铜琥珀",
+        "shortLabel": "暖铜",
+        "description": "温润纸感 · 静谧专注风"
+      }
+    },
+    "densityTitle": "信息密度",
+    "densities": {
+      "balanced": "优雅平衡",
+      "compact": "高效紧凑"
+    }
+  },
+  "dashboard": {
+    "workspaceOverview": "{workspace} · 概览",
+    "title": "企业工作台",
+    "subtitle": "实时汇总当前工作空间的项目健康度、整体进度、资源负载与待审批工时",
+    "governanceLink": "治理与审计",
+    "projectsLink": "进入项目管理",
+    "portfolioHealthTitle": "组合综合进度与健康度",
+    "kpiActiveProjects": "进行中项目",
+    "kpiTotalProjects": "/ 共 {count}",
+    "kpiActiveRatio": "活跃占比 {ratio}%",
+    "kpiTotalTasks": "WBS 任务总量",
+    "kpiIncludingMilestones": "含里程碑",
+    "kpiPendingMilestones": "待达成里程碑",
+    "kpiNextMilestone": "最近 {date}",
+    "kpiNoSchedule": "暂无排期",
+    "pulseResourceTitle": "本周资源池负载",
+    "pulseAvgUtilization": "平均负载 {pct}%",
+    "pulseOverloadedCount": "{count} 人超载预警",
+    "pulseCapacityHealthy": "全员产能处于合理范围",
+    "pulseTimesheetApprovalTitle": "工时填报与审批队列",
+    "pulseMyTimesheetTitle": "我的本周工时填报",
+    "pulsePendingTimesheets": "{count} 份周工时单待审批",
+    "pulseNoPendingTimesheets": "暂无待审批工时单",
+    "pulseTimesheetHint": "按自然周录入项目与任务工时并提交审核",
+    "pulsePpmTitle": "项目组合与 EVM 概览",
+    "pulsePendingDemands": "{count} 项待评审需求",
+    "pulseActivePortfolios": "{count} 个活跃组合",
+    "projectOverviewTitle": "项目进度总览",
+    "projectOverviewDesc": "点击任一项目进入 WBS 树表、看板、甘特图与治理台账",
+    "viewAll": "查看全部",
+    "emptyProjectsTitle": "当前空间暂无项目",
+    "emptyProjectsDesc": "前往「项目管理」创建第一个项目或从需求池一键立项。",
+    "colProject": "项目",
+    "colStatus": "状态",
+    "colHealth": "健康度",
+    "colOwner": "负责人",
+    "colProgress": "整体进度",
+    "colCompletedTasks": "完成任务",
+    "unassigned": "未指派",
+    "milestonesTitle": "近期关键里程碑",
+    "milestonesDesc": "按计划日期升序排列的未完成节点",
+    "emptyMilestonesTitle": "暂无待达成里程碑",
+    "tbd": "待定",
+    "raidWarningsTitle": "高优风险与问题预警",
+    "raidWarningsDesc": "跨项目聚合待处理或跟进中的高/严重等级 RAID 记录",
+    "myTasksTitle": "指派给我的任务",
+    "myTasksDesc": "当前空间内待完成的个人责任任务",
+    "allTasks": "全部任务",
+    "emptyMyTasksTitle": "当前没有待处理的指派任务",
+    "taskProgress": "进度 {progress}%"
+  },
+  "domain": {
+    "roles": {
+      "OWNER": "所有者",
+      "ADMIN": "管理员",
+      "PMO": "PMO 总监",
+      "PROJECT_MANAGER": "项目经理",
+      "MEMBER": "成员",
+      "VIEWER": "只读访客"
+    },
+    "notificationTypes": {
+      "TASK_ASSIGNED": "任务指派",
+      "TIMESHEET_SUBMITTED": "工时待审",
+      "TIMESHEET_REVIEWED": "工时结果",
+      "DEMAND_REVIEWED": "需求评审",
+      "RAID_CRITICAL": "风险预警",
+      "REPORT_PUBLISHED": "周报动态",
+      "MEMBER_CHANGED": "成员变更",
+      "SYSTEM": "系统消息"
+    },
+    "evmHealth": {
+      "HEALTHY": "受控健康",
+      "WATCH": "需关注",
+      "CRITICAL": "偏差预警"
+    },
+    "rag": {
+      "GREEN": "正常",
+      "AMBER": "预警",
+      "RED": "风险"
+    },
+    "projectStatus": {
+      "PLANNING": "规划中",
+      "ACTIVE": "进行中",
+      "ON_HOLD": "已暂停",
+      "COMPLETED": "已完成",
+      "ARCHIVED": "已归档",
+      "CANCELLED": "已终止"
+    },
+    "raidTypes": {
+      "RISK": "风险",
+      "ASSUMPTION": "假设",
+      "ISSUE": "问题",
+      "DECISION": "决策",
+      "CHANGE": "变更"
+    },
+    "impactLevels": {
+      "LOW": "低",
+      "MEDIUM": "中",
+      "HIGH": "高",
+      "CRITICAL": "严重"
+    },
+    "taskStatus": {
+      "TODO": "待处理",
+      "IN_PROGRESS": "进行中",
+      "IN_REVIEW": "评审中",
+      "DONE": "已完成"
+    }
   }
 }
