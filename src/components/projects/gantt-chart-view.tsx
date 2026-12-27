@@ -22,6 +22,7 @@ import {
   type GanttZoom,
 } from "@/lib/gantt";
 import { cn } from "@/lib/utils";
+import { EmptyState } from "@/components/ui/empty-state";
 import type {
   BaselineTaskVarianceDTO,
   CpmResultDTO,
@@ -320,9 +321,11 @@ export function GanttChartView({
 
   if (tasks.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] py-16 text-center text-sm text-[var(--muted-foreground)]">
-        暂无排期数据，请先在 WBS 树中添加带有起止日期的任务。
-      </div>
+      <EmptyState
+        compact
+        title="暂无排期数据"
+        description="请先在 WBS 树中添加带有起止日期的任务。"
+      />
     );
   }
 
@@ -337,14 +340,14 @@ export function GanttChartView({
             className={cn(
               "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors",
               showCriticalPath
-                ? "border-rose-300 bg-rose-50 text-rose-700"
+                ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
                 : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--muted)]"
             )}
           >
             <GitBranch className="h-3.5 w-3.5" />
             关键路径
             {cpm.criticalTaskIds.length > 0 ? (
-              <span className="rounded bg-white/80 px-1.5 py-0.2 text-[10px] tabular-nums">
+              <span className="rounded bg-[var(--card-solid)] px-1.5 py-0.2 text-[10px] tabular-nums">
                 {cpm.totalDurationDays}天
               </span>
             ) : null}
@@ -370,7 +373,7 @@ export function GanttChartView({
             className={cn(
               "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors",
               useWorkingCalendar
-                ? "border-amber-300 bg-amber-50 text-amber-800"
+                ? "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
                 : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
             )}
             title="开启后 CPM 与顺延排期将扣减周末、企业节假日与个人休假"
@@ -435,7 +438,7 @@ export function GanttChartView({
       <div className="flex overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
         {/* Left Sticky WBS List */}
         <div className="w-[240px] shrink-0 border-r border-[var(--border)] bg-[var(--card)] sm:w-[275px]">
-          <div className="flex h-14 items-center border-b border-[var(--border)] bg-slate-50/90 px-3 text-xs font-semibold text-[var(--muted-foreground)]">
+          <div className="flex h-14 items-center border-b border-[var(--border)] bg-[var(--muted)]/75 px-3 text-xs font-semibold text-[var(--muted-foreground)]">
             WBS 任务结构
           </div>
           <div className="divide-y divide-[var(--border)]">
@@ -455,14 +458,14 @@ export function GanttChartView({
                   style={{ height: ROW_HEIGHT, paddingLeft: `${12 + depth * 14}px` }}
                   className={cn(
                     "flex items-center gap-1.5 pr-2 text-xs",
-                    isPhase ? "bg-slate-50/60 font-semibold" : "hover:bg-slate-50/80"
+                    isPhase ? "bg-[var(--muted)]/55 font-semibold" : "hover:bg-[var(--muted)]/50"
                   )}
                 >
                   {hasChildren ? (
                     <button
                       type="button"
                       onClick={() => onToggleCollapse(task.id)}
-                      className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70"
+                      className="rounded p-0.5 text-[var(--subtle-foreground)] hover:bg-[var(--muted)]"
                     >
                       {isCollapsed ? (
                         <ChevronRight className="h-3 w-3" />
@@ -481,12 +484,12 @@ export function GanttChartView({
                       className={cn(
                         "h-3 w-3 shrink-0",
                         isCritical
-                          ? "fill-rose-100 text-rose-600"
-                          : "fill-amber-100 text-amber-600"
+                          ? "fill-[var(--status-danger)] text-[var(--status-danger)]"
+                          : "fill-[var(--status-warning)] text-[var(--status-warning)]"
                       )}
                     />
                   ) : (
-                    <CheckSquare className="h-3 w-3 shrink-0 text-slate-400" />
+                    <CheckSquare className="h-3 w-3 shrink-0 text-[var(--subtle-foreground)]" />
                   )}
 
                   <span className="shrink-0 font-mono text-[10px] text-[var(--muted-foreground)]">
@@ -497,7 +500,7 @@ export function GanttChartView({
                     onClick={() => onSelectTask(task)}
                     className={cn(
                       "truncate text-left hover:text-[var(--primary)]",
-                      isCritical && !isPhase ? "text-rose-700" : "text-[var(--foreground)]"
+                      isCritical && !isPhase ? "text-[var(--status-danger)]" : "text-[var(--foreground)]"
                     )}
                     title={task.title}
                   >
@@ -505,7 +508,7 @@ export function GanttChartView({
                   </button>
                   {blockedRisk ? (
                     <span
-                      className="shrink-0 rounded bg-rose-100 px-1 py-0.2 text-[9px] font-medium text-rose-700"
+                      className="shrink-0 rounded bg-[var(--status-danger-bg)] px-1 py-0.2 text-[9px] font-medium text-[var(--status-danger)]"
                       title={`${blockedRisk.predecessorTask.project.code}：${blockedRisk.reason}`}
                     >
                       阻塞
@@ -521,13 +524,13 @@ export function GanttChartView({
         <div ref={scrollRef} className="relative flex-1 overflow-x-auto select-none">
           <div style={{ width: totalWidth }} className="relative">
             {/* Timeline Header (56px total = 28 + 28) */}
-            <div className="sticky top-0 z-20 h-14 border-b border-[var(--border)] bg-slate-50/90">
+            <div className="sticky top-0 z-20 h-14 border-b border-[var(--border)] bg-[var(--muted)]/75">
               <div className="relative h-7 border-b border-[var(--border)]/70">
                 {groups.map((g) => (
                   <div
                     key={`${g.label}-${g.leftPx}`}
                     style={{ left: g.leftPx, width: g.widthPx }}
-                    className="absolute top-0 flex h-7 items-center border-r border-[var(--border)]/70 px-2 text-[11px] font-semibold text-slate-700"
+                    className="absolute top-0 flex h-7 items-center border-r border-[var(--border)]/70 px-2 text-[11px] font-semibold text-[var(--foreground)]"
                   >
                     <span className="truncate">{g.label}</span>
                   </div>
@@ -542,12 +545,12 @@ export function GanttChartView({
                       style={{ left: tick.leftPx, width: tick.widthPx }}
                       title={holiday ? `${holiday.name}${holiday.isWorkday ? "（补班）" : "（休假）"}` : undefined}
                       className={cn(
-                        "absolute top-0 flex h-7 items-center justify-center border-r border-[var(--border)]/50 text-[10px] text-[var(--muted-foreground)]",
+                        "absolute top-0 flex h-7 items-center justify-center border-r border-[var(--border)]/50 text-[10px] tabular-nums text-[var(--muted-foreground)]",
                         holiday
                           ? holiday.isWorkday
-                            ? "bg-emerald-100/60 font-semibold text-emerald-800"
-                            : "bg-amber-100/70 font-semibold text-amber-800"
-                          : tick.isWeekend && "bg-slate-200/40"
+                            ? "bg-[var(--status-success-bg)] font-semibold text-[var(--status-success)]"
+                            : "bg-[var(--status-warning-bg)] font-semibold text-[var(--status-warning)]"
+                          : tick.isWeekend && "bg-[var(--muted)]/50"
                       )}
                     >
                       {tick.label}
@@ -560,7 +563,7 @@ export function GanttChartView({
               {todayOffset >= 0 && todayOffset <= totalWidth ? (
                 <div
                   style={{ left: todayOffset + pxPerDay / 2 }}
-                  className="pointer-events-none absolute bottom-0 z-30 -translate-x-1/2 rounded-t bg-rose-500 px-1.5 py-[1px] text-[9px] font-semibold leading-tight text-white shadow-sm"
+                  className="pointer-events-none absolute bottom-0 z-30 -translate-x-1/2 rounded-t bg-[var(--status-danger)] px-1.5 py-[1px] text-[9px] font-semibold leading-tight text-[var(--background)] shadow-sm"
                 >
                   今
                 </div>
@@ -583,9 +586,9 @@ export function GanttChartView({
                       "pointer-events-none absolute inset-y-0 border-r border-[var(--border)]/40",
                       holiday
                         ? holiday.isWorkday
-                          ? "bg-emerald-50/40"
-                          : "bg-amber-100/45"
-                        : tick.isWeekend && "bg-slate-100/60"
+                          ? "bg-[var(--status-success-bg)]"
+                          : "bg-[var(--status-warning-bg)]"
+                        : tick.isWeekend && "bg-[var(--muted)]/40"
                     )}
                   />
                 );
@@ -595,7 +598,7 @@ export function GanttChartView({
               {todayOffset >= 0 && todayOffset <= totalWidth ? (
                 <div
                   style={{ left: todayOffset + pxPerDay / 2 }}
-                  className="pointer-events-none absolute inset-y-0 z-10 w-[1.5px] bg-rose-500/75"
+                  className="pointer-events-none absolute inset-y-0 z-10 w-[1.5px] bg-[var(--status-danger)]"
                 />
               ) : null}
 
@@ -615,7 +618,7 @@ export function GanttChartView({
                     markerHeight="6"
                     orient="auto-start-reverse"
                   >
-                    <path d="M 0 1 L 7 4 L 0 7 z" fill="#94a3b8" />
+                    <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--subtle-foreground)" />
                   </marker>
                   <marker
                     id="dep-arrow-rose"
@@ -626,7 +629,7 @@ export function GanttChartView({
                     markerHeight="6"
                     orient="auto-start-reverse"
                   >
-                    <path d="M 0 1 L 7 4 L 0 7 z" fill="#e11d48" />
+                    <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--status-danger)" />
                   </marker>
                 </defs>
                 {dependencies.map((dep) => {
@@ -637,7 +640,7 @@ export function GanttChartView({
                   const isHighlighted =
                     (showCriticalPath && criticalDepSet.has(dep.id)) ||
                     violatedDepSet.has(dep.id);
-                  const stroke = isHighlighted ? "#e11d48" : "#94a3b8";
+                  const stroke = isHighlighted ? "var(--status-danger)" : "var(--subtle-foreground)";
                   const marker = isHighlighted ? "url(#dep-arrow-rose)" : "url(#dep-arrow-slate)";
 
                   const startX =
@@ -715,14 +718,14 @@ export function GanttChartView({
                     style={{ top: idx * ROW_HEIGHT, height: ROW_HEIGHT }}
                     className={cn(
                       "absolute inset-x-0 border-b border-[var(--border)]/70",
-                      isPhase && "bg-slate-50/40"
+                      isPhase && "bg-[var(--muted)]"
                     )}
                   >
                     {/* Baseline Shadow Bar */}
                     {hasBaselineDates && !isMilestone ? (
                       <div
                         style={{ left: baseLeft, width: baseWidth, top: isPhase ? 30 : 34 }}
-                        className="pointer-events-none absolute z-10 h-1.5 rounded-full bg-slate-400/55"
+                        className="pointer-events-none absolute z-10 h-1.5 rounded-full bg-[var(--subtle-foreground)]"
                         title={`基线：${format(new Date(variance!.baselineStart!), "MM/dd")} – ${format(new Date(variance!.baselineEnd!), "MM/dd")}`}
                       />
                     ) : null}
@@ -744,16 +747,16 @@ export function GanttChartView({
                             className={cn(
                               "h-4 w-4 rotate-45 rounded-[2px] border-2 shadow-sm transition-transform hover:scale-110",
                               task.status === "DONE"
-                                ? "border-emerald-700 bg-emerald-500"
+                                ? "border-[var(--status-success)] bg-[var(--status-success)]"
                                 : isCritical
-                                  ? "border-rose-600 bg-rose-500"
-                                  : "border-amber-600 bg-amber-400"
+                                  ? "border-[var(--status-danger)] bg-[var(--status-danger)]"
+                                  : "border-[var(--status-warning)] bg-[var(--status-warning)]"
                             )}
                           />
-                          <span className="ml-2.5 whitespace-nowrap rounded bg-white/90 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">
+                          <span className="ml-2.5 whitespace-nowrap rounded bg-[var(--card-solid)]/90 px-1.5 py-0.5 text-[11px] font-medium text-[var(--foreground)]">
                             {task.title}
                             {isDraggingThis ? (
-                              <span className="ml-1.5 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-white">
+                              <span className="ml-1.5 rounded bg-[var(--foreground)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--background)]">
                                 {format(effective.start, "MM/dd")}
                               </span>
                             ) : null}
@@ -768,29 +771,29 @@ export function GanttChartView({
                           }}
                           className={cn(
                             "group absolute z-20 h-3 cursor-pointer rounded-sm",
-                            task.progress === 100 ? "bg-emerald-600" : "bg-slate-700/90"
+                            task.progress === 100 ? "bg-[var(--status-success)]" : "bg-[var(--muted-foreground)]/65"
                           )}
                         >
                           <div
                             style={{ width: `${task.progress}%` }}
                             className={cn(
                               "h-full rounded-sm transition-all",
-                              task.progress === 100 ? "bg-emerald-500" : "bg-[var(--primary)]"
+                              task.progress === 100 ? "bg-[var(--status-success)]" : "bg-[var(--primary)]"
                             )}
                           />
                           <span
                             className={cn(
                               "absolute -bottom-1.5 left-0 h-1.5 w-1.5",
-                              task.progress === 100 ? "bg-emerald-600" : "bg-slate-700"
+                              task.progress === 100 ? "bg-[var(--status-success)]" : "bg-[var(--muted-foreground)]"
                             )}
                           />
                           <span
                             className={cn(
                               "absolute -bottom-1.5 right-0 h-1.5 w-1.5",
-                              task.progress === 100 ? "bg-emerald-600" : "bg-slate-700"
+                              task.progress === 100 ? "bg-[var(--status-success)]" : "bg-[var(--muted-foreground)]"
                             )}
                           />
-                          <span className="absolute left-full ml-2 -top-0.5 whitespace-nowrap text-[10px] font-semibold text-slate-600">
+                          <span className="absolute left-full ml-2 -top-0.5 whitespace-nowrap text-[10px] font-semibold tabular-nums text-[var(--muted-foreground)]">
                             {task.progress}%
                           </span>
                         </div>
@@ -801,9 +804,9 @@ export function GanttChartView({
                           className={cn(
                             "group absolute z-20 flex h-6 items-center overflow-hidden rounded-md border shadow-sm",
                             task.status === "DONE"
-                              ? "border-emerald-300 bg-emerald-100 text-emerald-900"
+                              ? "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success)]"
                               : isCritical
-                                ? "border-rose-400 bg-rose-50 text-rose-950"
+                                ? "border-[var(--status-danger)] bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
                                 : "border-[var(--primary)]/35 bg-[var(--secondary)] text-[var(--foreground)]",
                             locked ? "cursor-pointer" : "cursor-grab active:cursor-grabbing",
                             isDraggingThis && "ring-2 ring-[var(--primary)]/50"
@@ -815,10 +818,10 @@ export function GanttChartView({
                             className={cn(
                               "pointer-events-none absolute inset-y-0 left-0 transition-all",
                               task.status === "DONE"
-                                ? "bg-emerald-500/80"
+                                ? "bg-[var(--status-success)]/85"
                                 : isCritical
-                                  ? "bg-rose-500/75"
-                                  : "bg-[var(--primary)]/75"
+                                  ? "bg-[var(--status-danger)]/80"
+                                  : "bg-[var(--primary)]/80"
                             )}
                           />
 
@@ -826,18 +829,18 @@ export function GanttChartView({
                           {!locked ? (
                             <div
                               onPointerDown={(e) => startDrag(e, task, "resize-left")}
-                              className="absolute inset-y-0 left-0 z-30 w-2 cursor-ew-resize hover:bg-slate-900/20"
+                              className="absolute inset-y-0 left-0 z-30 w-2 cursor-ew-resize hover:bg-[var(--foreground)]/20"
                             />
                           ) : null}
 
                           <span
                             className={cn(
-                              "relative z-10 truncate px-2 text-[11px] font-medium",
+                              "relative z-10 truncate px-2 text-[11px] font-medium tabular-nums",
                               task.progress > 45
-                                ? "text-white"
+                                ? "text-[var(--background)]"
                                 : task.progress === 0
-                                  ? "text-slate-400"
-                                  : "text-slate-800"
+                                  ? "text-[var(--subtle-foreground)]"
+                                  : "text-[var(--foreground)]"
                             )}
                           >
                             {barWidth >= 60 ? `${task.progress}%` : ""}
@@ -847,13 +850,13 @@ export function GanttChartView({
                           {!locked ? (
                             <div
                               onPointerDown={(e) => startDrag(e, task, "resize-right")}
-                              className="absolute inset-y-0 right-0 z-30 w-2 cursor-ew-resize hover:bg-slate-900/20"
+                              className="absolute inset-y-0 right-0 z-30 w-2 cursor-ew-resize hover:bg-[var(--foreground)]/20"
                             />
                           ) : null}
 
                           {/* Live Floating Date Tooltip during drag */}
                           {isDraggingThis ? (
-                            <span className="pointer-events-none fixed bottom-6 right-6 z-50 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white shadow-lg">
+                            <span className="pointer-events-none fixed bottom-6 right-6 z-50 rounded-lg bg-[var(--foreground)] px-3 py-1.5 text-xs font-medium text-[var(--background)] shadow-lg">
                               {task.title}：{format(effective.start, "yyyy-MM-dd")} →{" "}
                               {format(effective.end, "yyyy-MM-dd")}
                             </span>
@@ -874,8 +877,8 @@ export function GanttChartView({
                         className={cn(
                           "pointer-events-none absolute z-20 whitespace-nowrap rounded px-1 py-[1px] text-[10px] font-semibold tabular-nums",
                           variance.endVarianceDays > 0
-                            ? "bg-rose-50 text-rose-700"
-                            : "bg-emerald-50 text-emerald-700"
+                            ? "bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
+                            : "bg-[var(--status-success-bg)] text-[var(--status-success)]"
                         )}
                       >
                         {variance.endVarianceDays > 0

@@ -183,7 +183,7 @@ export function WbsTreeView({
   return (
     <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
       <table className="w-full min-w-[1080px] text-left text-sm">
-        <thead className="border-b border-[var(--border)] bg-slate-50/80 text-xs text-[var(--muted-foreground)]">
+        <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-xs text-[var(--muted-foreground)]">
           <tr>
             <th className="w-16 whitespace-nowrap px-4 py-3 font-medium">WBS</th>
             <th className="min-w-[240px] whitespace-nowrap px-3 py-3 font-medium">任务名称与层级</th>
@@ -217,8 +217,8 @@ export function WbsTreeView({
               <React.Fragment key={task.id}>
                 <tr
                   className={cn(
-                    "group transition-colors hover:bg-slate-50/90",
-                    isPhase && "bg-slate-50/50"
+                    "group transition-colors hover:bg-[var(--muted)]",
+                    isPhase && "bg-[var(--muted)]"
                   )}
                 >
                   <td className="px-4 py-2.5 font-mono text-xs text-[var(--muted-foreground)]">
@@ -233,7 +233,7 @@ export function WbsTreeView({
                         <button
                           type="button"
                           onClick={() => onToggleCollapse(task.id)}
-                          className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                          className="rounded p-0.5 text-[var(--subtle-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
                           aria-label={isCollapsed ? "展开子任务" : "折叠子任务"}
                         >
                           {isCollapsed ? (
@@ -253,12 +253,12 @@ export function WbsTreeView({
                           className={cn(
                             "h-3.5 w-3.5 shrink-0",
                             isCritical
-                              ? "fill-rose-100 text-rose-600"
-                              : "fill-amber-100 text-amber-600"
+                              ? "fill-[var(--status-danger)] text-[var(--status-danger)]"
+                              : "fill-[var(--status-warning)] text-[var(--status-warning)]"
                           )}
                         />
                       ) : (
-                        <CheckSquare className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <CheckSquare className="h-3.5 w-3.5 shrink-0 text-[var(--subtle-foreground)]" />
                       )}
 
                       <button
@@ -273,7 +273,7 @@ export function WbsTreeView({
                       </button>
 
                       {isCritical && !isPhase ? (
-                        <span className="shrink-0 rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                        <span className="shrink-0 rounded border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-danger)]">
                           关键
                         </span>
                       ) : null}
@@ -292,10 +292,10 @@ export function WbsTreeView({
                             className={cn(
                               "shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium",
                               top.severity === "BLOCKED"
-                                ? "border-rose-300 bg-rose-100 text-rose-800"
+                                ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
                                 : top.severity === "WARNING"
-                                  ? "border-amber-300 bg-amber-50 text-amber-800"
-                                  : "border-sky-200 bg-sky-50 text-sky-700"
+                                  ? "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
+                                  : "border-[var(--status-info-border)] bg-[var(--status-info-bg)] text-[var(--status-info)]"
                             )}
                           >
                             {top.severity === "BLOCKED"
@@ -309,7 +309,7 @@ export function WbsTreeView({
 
                       {predCount > 0 ? (
                         <span
-                          className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500"
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[var(--muted)] px-1.5 py-0.5 text-[10px] text-[var(--muted-foreground)]"
                           title={`关联 ${predCount} 项前置依赖`}
                         >
                           <Link2 className="h-2.5 w-2.5" />
@@ -377,7 +377,7 @@ export function WbsTreeView({
                       {(() => {
                         const metric = effortByTaskId?.[task.id];
                         if (!metric || (metric.totalLoggedHours === 0 && metric.estimatedHours === 0)) {
-                          return <span className="text-slate-300">—</span>;
+                          return <span className="text-[var(--border-strong)]">—</span>;
                         }
                         const overburn =
                           metric.estimatedHours > 0 &&
@@ -385,7 +385,7 @@ export function WbsTreeView({
                         return (
                           <span
                             className={cn(
-                              overburn ? "font-medium text-rose-600" : "text-slate-600"
+                              overburn ? "font-medium text-[var(--status-danger)]" : "text-[var(--muted-foreground)]"
                             )}
                             title={`已批 ${metric.approvedHours}h / 待批或草稿 ${metric.pendingHours}h / 计划 ${metric.estimatedHours}h`}
                           >
@@ -398,17 +398,17 @@ export function WbsTreeView({
                   {baselineByTaskId ? (
                     <td className="whitespace-nowrap px-3 py-2.5 text-xs">
                       {!variance || variance.varianceStatus === "UNBASELINED" ? (
-                        <span className="text-slate-300">—</span>
+                        <span className="text-[var(--border-strong)]">—</span>
                       ) : variance.varianceStatus === "DELAYED" ? (
-                        <span className="inline-flex whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-rose-700">
+                        <span className="inline-flex whitespace-nowrap rounded-full border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--status-danger)]">
                           +{variance.endVarianceDays}天
                         </span>
                       ) : variance.varianceStatus === "AHEAD" ? (
-                        <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-emerald-700">
+                        <span className="inline-flex whitespace-nowrap rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--status-success)]">
                           {variance.endVarianceDays}天
                         </span>
                       ) : (
-                        <span className="text-[11px] text-slate-500">按期</span>
+                        <span className="text-[11px] text-[var(--muted-foreground)]">按期</span>
                       )}
                     </td>
                   ) : null}
@@ -458,7 +458,7 @@ export function WbsTreeView({
                             }
                           }}
                           placeholder={`在「${task.title}」下快速添加子任务，按回车创建…`}
-                          className="h-8 min-w-[240px] flex-1 bg-white text-xs"
+                          className="h-8 min-w-[240px] flex-1 bg-[var(--card-solid)] text-xs"
                         />
                         <div className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
                           <span>工时</span>
@@ -477,7 +477,7 @@ export function WbsTreeView({
                                 closeInlineRow();
                               }
                             }}
-                            className="h-8 w-16 bg-white px-1.5 text-center text-xs tabular-nums"
+                            className="h-8 w-16 bg-[var(--card-solid)] px-1.5 text-center text-xs tabular-nums"
                           />
                           <span>h</span>
                         </div>
@@ -493,7 +493,7 @@ export function WbsTreeView({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-8 w-8 p-0 text-slate-500"
+                          className="h-8 w-8 p-0 text-[var(--muted-foreground)]"
                           onClick={closeInlineRow}
                           aria-label="取消快速创建"
                         >
@@ -537,7 +537,7 @@ export function WbsTreeView({
                         }
                       }}
                       placeholder="输入根级任务标题，按回车连续创建，Esc 取消…"
-                      className="h-8 min-w-[240px] flex-1 bg-white text-xs"
+                      className="h-8 min-w-[240px] flex-1 bg-[var(--card-solid)] text-xs"
                     />
                     <div className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
                       <span>工时</span>
@@ -548,7 +548,7 @@ export function WbsTreeView({
                         value={inlineHours}
                         disabled={inlineSaving}
                         onChange={(e) => setInlineHours(e.target.value)}
-                        className="h-8 w-16 bg-white px-1.5 text-center text-xs tabular-nums"
+                        className="h-8 w-16 bg-[var(--card-solid)] px-1.5 text-center text-xs tabular-nums"
                       />
                       <span>h</span>
                     </div>
@@ -564,7 +564,7 @@ export function WbsTreeView({
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-8 w-8 p-0 text-slate-500"
+                      className="h-8 w-8 p-0 text-[var(--muted-foreground)]"
                       onClick={closeInlineRow}
                       aria-label="取消快速创建"
                     >

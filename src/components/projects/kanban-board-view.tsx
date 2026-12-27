@@ -24,10 +24,10 @@ import { cn } from "@/lib/utils";
 import { Progress } from "@/components/ui/progress";
 
 const COLUMNS: Array<{ status: TaskStatus; title: string; accent: string }> = [
-  { status: "TODO", title: "待处理", accent: "bg-slate-400" },
-  { status: "IN_PROGRESS", title: "进行中", accent: "bg-blue-500" },
-  { status: "IN_REVIEW", title: "评审中", accent: "bg-amber-500" },
-  { status: "DONE", title: "已完成", accent: "bg-emerald-500" },
+  { status: "TODO", title: "待处理", accent: "bg-[var(--subtle-foreground)]" },
+  { status: "IN_PROGRESS", title: "进行中", accent: "bg-[var(--status-info)]" },
+  { status: "IN_REVIEW", title: "评审中", accent: "bg-[var(--status-warning)]" },
+  { status: "DONE", title: "已完成", accent: "bg-[var(--status-success)]" },
 ];
 
 interface KanbanCardProps {
@@ -58,7 +58,7 @@ function KanbanCard({ task, isCritical, canEdit, onSelect, onUpdateStatus }: Kan
       onClick={() => onSelect(task)}
       className={cn(
         "cursor-pointer rounded-2xl border bg-[var(--card-solid)]/95 p-3.5 shadow-[var(--shadow-card)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--primary)]/30 hover:shadow-[var(--shadow-card-hover)]",
-        isCritical ? "border-rose-200 ring-1 ring-rose-100" : "border-[var(--border)]",
+        isCritical ? "border-[var(--status-danger-border)] ring-1 ring-[var(--status-danger-border)]" : "border-[var(--border)]",
         isDragging && "z-30 scale-[1.03] rotate-1 opacity-90 shadow-[var(--shadow-float)] ring-2 ring-[var(--primary)]/35"
       )}
     >
@@ -68,7 +68,7 @@ function KanbanCard({ task, isCritical, canEdit, onSelect, onUpdateStatus }: Kan
             WBS {task.wbsCode}
           </span>
           {isCritical ? (
-            <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
+            <span className="rounded border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-1.5 py-0.5 text-[9px] font-semibold text-[var(--status-danger)]">
               关键路径
             </span>
           ) : null}
@@ -88,7 +88,7 @@ function KanbanCard({ task, isCritical, canEdit, onSelect, onUpdateStatus }: Kan
           <Diamond
             className={cn(
               "mt-0.5 h-3.5 w-3.5 shrink-0",
-              isCritical ? "fill-rose-100 text-rose-600" : "fill-amber-100 text-amber-600"
+              isCritical ? "fill-[var(--status-danger)] text-[var(--status-danger)]" : "fill-[var(--status-warning)] text-[var(--status-warning)]"
             )}
           />
         ) : null}
@@ -166,7 +166,7 @@ function KanbanColumn({
         "flex min-h-[420px] flex-col rounded-xl border p-3 transition-colors",
         isOver
           ? "border-[var(--primary)] bg-[var(--secondary)]/40"
-          : "border-[var(--border)] bg-slate-100/60"
+          : "border-[var(--border)] bg-[var(--muted)]"
       )}
     >
       <div className="mb-3 flex items-center justify-between px-1">
@@ -181,7 +181,7 @@ function KanbanColumn({
 
       <div className="flex-1 space-y-2.5">
         {tasks.length === 0 ? (
-          <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-slate-300/80 text-xs text-slate-400">
+          <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[var(--border-strong)] text-xs text-[var(--subtle-foreground)]">
             拖拽任务卡片到此处
           </div>
         ) : (
@@ -332,12 +332,12 @@ export function KanbanBoardView({
             className={cn(
               "inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors",
               onlyCritical
-                ? "border-rose-300 bg-rose-50 text-rose-700"
+                ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
                 : "border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--muted)]"
             )}
           >
             仅看关键路径
-            <span className="rounded bg-white/80 px-1 text-[10px] tabular-nums">{criticalCount}</span>
+            <span className="rounded bg-[var(--card-solid)] px-1 text-[10px] tabular-nums">{criticalCount}</span>
           </button>
 
           <button
@@ -346,12 +346,12 @@ export function KanbanBoardView({
             className={cn(
               "inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors",
               onlyMilestone
-                ? "border-amber-300 bg-amber-50 text-amber-800"
+                ? "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
                 : "border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--muted)]"
             )}
           >
             仅看里程碑
-            <span className="rounded bg-white/80 px-1 text-[10px] tabular-nums">{milestoneCount}</span>
+            <span className="rounded bg-[var(--card-solid)] px-1 text-[10px] tabular-nums">{milestoneCount}</span>
           </button>
 
           {hasFilters ? (

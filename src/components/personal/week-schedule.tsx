@@ -201,16 +201,16 @@ export function WeekSchedule({ initialTodos, assignedTasks }: WeekScheduleProps)
                     className={cn(
                       "flex w-full items-start gap-1.5 rounded-lg border px-2 py-1.5 text-left text-xs transition-colors",
                       todo.completed
-                        ? "border-slate-100 bg-slate-50 text-[var(--muted-foreground)] line-through"
-                        : "border-[var(--border)] bg-white text-[var(--foreground)] hover:border-slate-300"
+                        ? "border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)] line-through"
+                        : "border-[var(--border)] bg-[var(--card-solid)] text-[var(--foreground)] hover:border-[var(--border)]"
                     )}
                   >
                     <span
                       className={cn(
                         "mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
                         todo.completed
-                          ? "border-emerald-500 bg-emerald-500 text-white"
-                          : "border-slate-300"
+                          ? "border-[var(--status-success)] bg-[var(--status-success)] text-[var(--card-solid)]"
+                          : "border-[var(--border)]"
                       )}
                     >
                       {todo.completed ? <Check className="h-2.5 w-2.5" /> : null}
@@ -236,7 +236,7 @@ export function WeekSchedule({ initialTodos, assignedTasks }: WeekScheduleProps)
                 ))}
 
                 {dayTodos.length === 0 && dayTasks.length === 0 && addingDateKey !== dateKey ? (
-                  <div className="pt-6 text-center text-[11px] text-slate-400">暂无日程</div>
+                  <div className="pt-6 text-center text-[11px] text-[var(--muted-foreground)]">暂无日程</div>
                 ) : null}
               </div>
             </div>

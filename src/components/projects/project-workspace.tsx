@@ -40,6 +40,7 @@ import {
   type WorkspaceTab,
 } from "@/components/projects/project-workspace-header";
 import { ProjectWorkspaceDialogs } from "@/components/projects/project-workspace-dialogs";
+import { toast } from "sonner";
 
 interface ProjectWorkspaceProps {
   initialProject: ProjectDTO;
@@ -65,6 +66,8 @@ interface ProjectWorkspaceProps {
   canDeleteProject: boolean;
   enforceDemandIntake?: boolean;
   isPersonal?: boolean;
+  initialTab?: WorkspaceTab;
+  initialTaskId?: string | null;
 }
 
 export function ProjectWorkspace({
@@ -91,6 +94,8 @@ export function ProjectWorkspace({
   canDeleteProject,
   enforceDemandIntake = true,
   isPersonal = false,
+  initialTab,
+  initialTaskId = null,
 }: ProjectWorkspaceProps) {
   const router = useRouter();
   const [project, setProject] = React.useState<ProjectDTO>(initialProject);
@@ -106,9 +111,15 @@ export function ProjectWorkspace({
   const [projectMembers, setProjectMembers] = React.useState<ProjectMemberDTO[]>(initialProjectMembers);
   const [editDrawerOpen, setEditDrawerOpen] = React.useState(false);
 
-  const [activeTab, setActiveTab] = React.useState<WorkspaceTab>("wbs");
+  const [activeTab, setActiveTab] = React.useState<WorkspaceTab>(initialTab ?? "wbs");
   const [collapsedIds, setCollapsedIds] = React.useState<Set<string>>(() => new Set());
-  const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(initialTaskId);
+  React.useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
+  React.useEffect(() => {
+    if (initialTaskId) setSelectedTaskId(initialTaskId);
+  }, [initialTaskId]);
   const [showCriticalPath, setShowCriticalPath] = React.useState<boolean>(true);
   const [autoCascade, setAutoCascade] = React.useState<boolean>(true);
   const [useWorkingCalendar, setUseWorkingCalendar] = React.useState<boolean>(false);
@@ -116,6 +127,12 @@ export function ProjectWorkspace({
     () => initialBaselines.find((b) => b.isActive)?.id ?? initialBaselines[0]?.id ?? null
   );
   const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
+  React.useEffect(() => {
+    if (!feedback) return;
+    if (feedback.type === "ok") toast.success(feedback.text);
+    else toast.error(feedback.text);
+    setFeedback(null);
+  }, [feedback]);
 
   const [resumeModalOpen, setResumeModalOpen] = React.useState(false);
   const [resumeSuggestedDays, setResumeSuggestedDays] = React.useState(0);

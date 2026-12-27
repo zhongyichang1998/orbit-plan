@@ -11,6 +11,8 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   addDaysKey,
   round1,
@@ -69,15 +71,16 @@ export function TimesheetApprovalsTab({
       </div>
 
       {loadingApprovals ? (
-        <div className="py-12 text-center text-sm text-[var(--muted-foreground)]">
-          加载审批队列中…
+        <div className="space-y-3">
+          <Skeleton className="h-28 w-full rounded-xl" />
+          <Skeleton className="h-28 w-full rounded-xl" />
         </div>
       ) : approvals.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center text-sm text-[var(--muted-foreground)]">
-            当前筛选下暂无工时审批分片
-          </CardContent>
-        </Card>
+        <EmptyState
+          compact
+          title="当前筛选下暂无工时审批分片"
+          description="可切换状态筛选查看历史审批记录。"
+        />
       ) : (
         <div className="space-y-4">
           {approvals.map((item) => {
@@ -117,7 +120,7 @@ export function TimesheetApprovalsTab({
                 <CardHeader className="pb-3">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-white shadow-sm">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-[var(--primary-foreground)] shadow-sm">
                         {getInitials(item.user?.name ?? "OP")}
                       </div>
                       <div>
@@ -135,7 +138,7 @@ export function TimesheetApprovalsTab({
                             {TIMESHEET_STATUS_LABELS[item.status]}
                           </span>
                           {item.status === "APPROVED" ? (
-                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                            <span className="rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--status-success)]">
                               已固化费率 ¥{item.effectiveHourlyRate}/h
                             </span>
                           ) : null}
@@ -157,7 +160,7 @@ export function TimesheetApprovalsTab({
                           className={cn(
                             "mt-0.5 flex items-center justify-end font-semibold tabular-nums",
                             item.weeklyTotalHours > item.weeklyCapacityHours
-                              ? "text-rose-600"
+                              ? "text-[var(--status-danger)]"
                               : "text-[var(--foreground)]"
                           )}
                         >
@@ -166,7 +169,7 @@ export function TimesheetApprovalsTab({
                             {item.weeklyCapacityHours}h
                           </span>
                           {item.weeklyTotalHours > item.weeklyCapacityHours ? (
-                            <span className="ml-1.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                            <span className="ml-1.5 rounded bg-[var(--status-danger-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-danger)]">
                               超产能
                             </span>
                           ) : null}
@@ -174,7 +177,7 @@ export function TimesheetApprovalsTab({
                       </div>
                       <div className="text-right">
                         <div className="text-[var(--muted-foreground)]">核算人力成本</div>
-                        <div className="mt-0.5 font-semibold tabular-nums text-emerald-700">
+                        <div className="mt-0.5 font-semibold tabular-nums text-[var(--status-success)]">
                           ¥{item.estimatedCost.toLocaleString("zh-CN")}
                           <span className="ml-1 font-normal text-[var(--muted-foreground)]">
                             (¥{item.effectiveHourlyRate}/h)
@@ -188,7 +191,7 @@ export function TimesheetApprovalsTab({
                 <CardContent className="space-y-3 pt-0">
                   <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[var(--border)] bg-slate-50/70 text-[var(--muted-foreground)]">
+                      <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)]">
                         <tr>
                           <th className="px-3 py-2 font-medium">WBS 任务</th>
                           <th className="px-3 py-2 font-medium">成本归属</th>
@@ -207,8 +210,8 @@ export function TimesheetApprovalsTab({
                                 className={cn(
                                   "rounded border px-1.5 py-0.5 text-[10px] font-medium",
                                   gr.costType === "CAPEX"
-                                    ? "border-violet-200 bg-violet-50 text-violet-700"
-                                    : "border-slate-200 bg-slate-50 text-slate-600"
+                                    ? "border-[var(--status-violet-border)] bg-[var(--status-violet-bg)] text-[var(--status-violet)]"
+                                    : "border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)]"
                                 )}
                               >
                                 {gr.costType}
@@ -225,21 +228,21 @@ export function TimesheetApprovalsTab({
                   </div>
 
                   {item.reviewComment ? (
-                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--muted)] px-3 py-2 text-xs text-[var(--foreground)]">
                       审核备注（{item.reviewedBy?.name ?? "PM"}）：{item.reviewComment}
                     </div>
                   ) : null}
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                     {sliceClosed ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--muted)] px-2.5 py-1 text-[11px] text-[var(--muted-foreground)]">
                         <Lock className="h-3 w-3" />
                         财务已关账，只读
                       </span>
                     ) : null}
 
                     {item.status === "SUBMITTED" && item.isSelf ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--status-warning)]">
                         <ShieldAlert className="h-3 w-3" />
                         禁止自审，需其他项目负责人或 PMO 审核
                       </span>
@@ -250,7 +253,7 @@ export function TimesheetApprovalsTab({
                         <Button
                           size="sm"
                           variant="outline"
-                          className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                          className="border-[var(--status-danger-border)] text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                           disabled={reviewBusyId === item.id}
                           onClick={() => onRequestReject(item)}
                         >
@@ -272,7 +275,7 @@ export function TimesheetApprovalsTab({
                       <Button
                         size="sm"
                         variant="outline"
-                        className="border-amber-300 text-amber-800 hover:bg-amber-50"
+                        className="border-[var(--status-warning-border)] text-[var(--status-warning)] hover:bg-[var(--status-warning-bg)]"
                         disabled={reviewBusyId === item.id}
                         onClick={() => onRequestReopen(item)}
                       >

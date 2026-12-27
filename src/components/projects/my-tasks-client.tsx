@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { format } from "date-fns";
-import { CheckCircle2, Clock, Diamond } from "lucide-react";
+import { Clock, Diamond } from "lucide-react";
+import { toast } from "sonner";
 import {
   PRIORITY_LABELS,
   PRIORITY_STYLES,
@@ -13,6 +14,7 @@ import {
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
@@ -31,6 +33,12 @@ export function MyTasksClient({
   const [tasks, setTasks] = React.useState<WbsTaskDTO[]>(initialTasks);
   const [statusFilter, setStatusFilter] = React.useState<string>("OPEN");
   const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
+  React.useEffect(() => {
+    if (!feedback) return;
+    if (feedback.type === "ok") toast.success(feedback.text);
+    else toast.error(feedback.text);
+    setFeedback(null);
+  }, [feedback]);
   const [loggingTaskId, setLoggingTaskId] = React.useState<string | null>(null);
   const [customHoursByTask, setCustomHoursByTask] = React.useState<Record<string, string>>({});
 
@@ -126,35 +134,16 @@ export function MyTasksClient({
         </Select>
       </div>
 
-      {feedback ? (
-        <div
-          className={cn(
-            "flex items-center justify-between rounded-lg border px-3.5 py-2 text-xs",
-            feedback.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-700"
-          )}
-        >
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            className="ml-4 font-medium underline opacity-80 hover:opacity-100"
-            onClick={() => setFeedback(null)}
-          >
-            关闭
-          </button>
-        </div>
-      ) : null}
-
       <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
         {filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-16 text-sm text-[var(--muted-foreground)]">
-            <CheckCircle2 className="h-6 w-6 text-emerald-500" />
-            暂无符合条件的指派任务
-          </div>
+          <EmptyState
+            compact
+            title="暂无符合条件的指派任务"
+            description="可切换状态筛选查看其他任务。"
+          />
         ) : (
           <table className={cn("w-full text-left text-sm", showQuickLog ? "min-w-[940px]" : "min-w-[720px]")}>
-            <thead className="border-b border-[var(--border)] bg-slate-50/70 text-xs text-[var(--muted-foreground)]">
+            <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-xs text-[var(--muted-foreground)]">
               <tr>
                 <th className="px-5 py-3 font-medium">任务 / WBS</th>
                 <th className="px-4 py-3 font-medium">所属项目</th>
@@ -172,14 +161,14 @@ export function MyTasksClient({
                 const isBusy = loggingTaskId === task.id;
                 const customVal = customHoursByTask[task.id] ?? "";
                 return (
-                  <tr key={task.id} className="hover:bg-slate-50/70">
+                  <tr key={task.id} className="hover:bg-[var(--muted)]">
                     <td className="px-5 py-3">
                       <Link
                         href={`/projects/${task.projectId}`}
                         className="flex items-center gap-2 font-medium text-[var(--foreground)] hover:text-[var(--primary)]"
                       >
                         {task.type === "MILESTONE" ? (
-                          <Diamond className="h-3.5 w-3.5 shrink-0 fill-amber-100 text-amber-600" />
+                          <Diamond className="h-3.5 w-3.5 shrink-0 fill-[var(--status-warning)] text-[var(--status-warning)]" />
                         ) : null}
                         <span>{task.title}</span>
                       </Link>

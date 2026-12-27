@@ -60,8 +60,8 @@ export function ResourceCellDrawer({
       {data ? (
         <div className="space-y-4">
           {data.cell.level === "OVERLOADED" ? (
-            <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <div className="flex items-start gap-2 rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-xs text-[var(--status-danger)]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-danger)]" />
               <span>
                 该成员本周负载已超出标准产能（{data.cell.allocatedHours}h &gt;{" "}
                 {data.cell.capacityHours}h），建议下调跨项目工时投入或调整排期。
@@ -70,14 +70,14 @@ export function ResourceCellDrawer({
           ) : null}
 
           {data.cell.calendarNotes && data.cell.calendarNotes.length > 0 ? (
-            <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+            <div className="rounded-lg border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-3.5 py-2.5 text-xs text-[var(--status-warning)]">
               <div className="font-semibold">
                 工作日历与休假调整
                 {(data.cell.deductedHours ?? 0) > 0
                   ? `（净扣减 ${data.cell.deductedHours}h）`
                   : ""}
               </div>
-              <ul className="mt-1 space-y-0.5 pl-4 text-[11px] text-amber-800">
+              <ul className="mt-1 space-y-0.5 pl-4 text-[11px] text-[var(--status-warning)]">
                 {data.cell.calendarNotes.map((note, idx) => (
                   <li key={`${note}-${idx}`} className="list-disc">
                     {note}
@@ -169,7 +169,7 @@ export function ResourceCellDrawer({
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                            className="h-7 text-xs text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                             onClick={() => onDeleteAllocation(raw.id)}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -194,15 +194,15 @@ export function ResourceCellDrawer({
               (data.cell.taskItems ?? []).map((ti) => (
                 <div
                   key={ti.taskId}
-                  className="flex items-center justify-between rounded-lg bg-sky-50/60 px-3 py-1.5 text-xs"
+                  className="flex items-center justify-between rounded-lg bg-[var(--status-info-bg)] px-3 py-1.5 text-xs"
                 >
-                  <span className="truncate pr-2 text-slate-700">
-                    <span className="font-mono text-[10px] text-sky-700">
+                  <span className="truncate pr-2 text-[var(--foreground)]">
+                    <span className="font-mono text-[10px] text-[var(--status-info)]">
                       {ti.projectCode} {ti.wbsCode}
                     </span>{" "}
                     {ti.title}
                   </span>
-                  <span className="shrink-0 font-semibold tabular-nums text-sky-800">
+                  <span className="shrink-0 font-semibold tabular-nums text-[var(--status-info)]">
                     {ti.hours}h
                   </span>
                 </div>
@@ -220,13 +220,13 @@ export function ResourceCellDrawer({
               (data.cell.actualItems ?? []).map((ai) => (
                 <div
                   key={ai.projectId}
-                  className="flex items-center justify-between rounded-lg bg-emerald-50/60 px-3 py-1.5 text-xs"
+                  className="flex items-center justify-between rounded-lg bg-[var(--status-success-bg)] px-3 py-1.5 text-xs"
                 >
-                  <span className="truncate pr-2 text-slate-700">
-                    <span className="font-mono text-[10px] text-emerald-700">{ai.projectCode}</span>{" "}
+                  <span className="truncate pr-2 text-[var(--foreground)]">
+                    <span className="font-mono text-[10px] text-[var(--status-success)]">{ai.projectCode}</span>{" "}
                     {ai.projectName}
                   </span>
-                  <span className="shrink-0 font-semibold tabular-nums text-emerald-800">
+                  <span className="shrink-0 font-semibold tabular-nums text-[var(--status-success)]">
                     {ai.hours}h
                   </span>
                 </div>

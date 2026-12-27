@@ -172,7 +172,7 @@ export function TimesheetMatrixTab({
                 <span
                   className={cn(
                     "font-semibold",
-                    weeklyTotal > capacityHours ? "text-rose-600" : "text-[var(--foreground)]"
+                    weeklyTotal > capacityHours ? "text-[var(--status-danger)]" : "text-[var(--foreground)]"
                   )}
                 >
                   {weeklyTotal}h / {capacityHours}h
@@ -186,8 +186,8 @@ export function TimesheetMatrixTab({
 
       {/* Status & Closed Period Banners */}
       {isPeriodClosed ? (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
-          <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600" />
+        <div className="flex items-center gap-2 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-xs text-[var(--status-danger)]">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--status-danger)]" />
           <span>
             当前周已处于财务关账期间（关账截止日：{closedDateKey}），禁止新增、修改、提交、审批或冲红重开。
           </span>
@@ -200,7 +200,7 @@ export function TimesheetMatrixTab({
           {projectApprovals.map((pa) => (
             <div
               key={pa.id}
-              className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border)] bg-slate-50/70 px-2.5 py-1"
+              className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--muted)] px-2.5 py-1"
               title={pa.reviewComment ?? undefined}
             >
               <span className="font-mono font-semibold text-[var(--foreground)]">
@@ -216,14 +216,14 @@ export function TimesheetMatrixTab({
                 {TIMESHEET_STATUS_LABELS[pa.status]}
               </span>
               {pa.status === "REJECTED" && pa.reviewComment ? (
-                <span className="text-[11px] text-rose-700">（{pa.reviewComment}）</span>
+                <span className="text-[11px] text-[var(--status-danger)]">（{pa.reviewComment}）</span>
               ) : null}
               {pa.status === "SUBMITTED" && !isPeriodClosed && canEdit ? (
                 <button
                   type="button"
                   disabled={submitting}
                   onClick={() => onRecall(pa.projectId)}
-                  className="ml-0.5 inline-flex items-center gap-0.5 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 hover:bg-amber-100"
+                  className="ml-0.5 inline-flex items-center gap-0.5 rounded border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-warning)] transition hover:brightness-95"
                 >
                   <RotateCcw className="h-2.5 w-2.5" />
                   撤回
@@ -235,8 +235,8 @@ export function TimesheetMatrixTab({
       ) : (
         <>
           {status === "REJECTED" && timesheet?.reviewComment ? (
-            <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-xs text-[var(--status-danger)]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-danger)]" />
               <div>
                 <div className="font-semibold">
                   审批已驳回（审核人：{timesheet.reviewedBy?.name ?? "项目经理"}）
@@ -246,9 +246,9 @@ export function TimesheetMatrixTab({
             </div>
           ) : null}
           {status === "SUBMITTED" && !isPeriodClosed ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-3 text-xs text-[var(--status-warning)]">
               <div className="flex items-center gap-2">
-                <Lock className="h-4 w-4 shrink-0 text-amber-600" />
+                <Lock className="h-4 w-4 shrink-0 text-[var(--status-warning)]" />
                 <span>该周工时单已提交审批并暂时锁定，如需修改请先撤回为草稿。</span>
               </div>
               {canEdit ? (
@@ -260,8 +260,8 @@ export function TimesheetMatrixTab({
             </div>
           ) : null}
           {status === "APPROVED" ? (
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <div className="flex items-center gap-2 rounded-xl border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-3 text-xs text-[var(--status-success)]">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--status-success)]" />
               <span>
                 该周工时已获批准并计入项目实际工时统计（审核人：
                 {timesheet?.reviewedBy?.name ?? "项目经理"}）。
@@ -327,7 +327,7 @@ export function TimesheetMatrixTab({
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
-            <thead className="border-b border-[var(--border)] bg-slate-50/80 text-[var(--muted-foreground)]">
+            <thead className="border-b border-[var(--border)] bg-[var(--muted)]/70 text-[var(--muted-foreground)]">
               <tr>
                 <th className="min-w-[220px] px-3 py-3 font-medium">项目</th>
                 <th className="min-w-[220px] px-2 py-3 font-medium">WBS 任务（可选）</th>
@@ -372,7 +372,7 @@ export function TimesheetMatrixTab({
                   return (
                     <tr
                       key={row.rowKey}
-                      className={cn(rowLocked ? "bg-slate-50/60" : "hover:bg-slate-50/40")}
+                      className={cn(rowLocked ? "bg-[var(--muted)]/60" : "hover:bg-[var(--muted)]/45")}
                     >
                       <td className="px-3 py-2">
                         <div className="flex items-center gap-1.5">
@@ -397,7 +397,7 @@ export function TimesheetMatrixTab({
                             <span
                               title={`该项目分片已锁定（${TIMESHEET_STATUS_LABELS[rowSliceStatus]}）`}
                             >
-                              <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                              <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" />
                             </span>
                           ) : null}
                         </div>
@@ -441,7 +441,7 @@ export function TimesheetMatrixTab({
                           onChange={(e) =>
                             onUpdateRowField(row.rowKey, { billable: e.target.checked })
                           }
-                          className="rounded border-slate-300"
+                          className="rounded border-[var(--border)]"
                           aria-label="是否计费工时"
                         />
                       </td>
@@ -471,7 +471,7 @@ export function TimesheetMatrixTab({
                             type="button"
                             onClick={() => onRemoveRow(row.rowKey)}
                             aria-label="删除行"
-                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            className="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -482,7 +482,7 @@ export function TimesheetMatrixTab({
                 })
               )}
             </tbody>
-            <tfoot className="border-t border-[var(--border)] bg-slate-50/70 font-semibold">
+            <tfoot className="border-t border-[var(--border)] bg-[var(--muted)] font-semibold">
               <tr>
                 <td colSpan={4} className="px-3 py-2.5 text-right text-[var(--muted-foreground)]">
                   每日合计
@@ -496,10 +496,10 @@ export function TimesheetMatrixTab({
                       className={cn(
                         "px-1.5 py-2.5 text-center tabular-nums",
                         over
-                          ? "text-rose-600"
+                          ? "text-[var(--status-danger)]"
                           : val > 0
                             ? "text-[var(--foreground)]"
-                            : "text-slate-400"
+                            : "text-[var(--muted-foreground)]"
                       )}
                     >
                       {val}h
@@ -510,7 +510,7 @@ export function TimesheetMatrixTab({
                   className={cn(
                     "px-2 py-2.5 text-right tabular-nums",
                     weeklyTotal > capacityHours
-                      ? "text-rose-600"
+                      ? "text-[var(--status-danger)]"
                       : "text-[var(--secondary-foreground)]"
                   )}
                 >

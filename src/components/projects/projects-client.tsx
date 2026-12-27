@@ -6,13 +6,13 @@ import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import {
   Calendar,
-  FolderKanban,
   LayoutGrid,
   List,
   Pencil,
   Plus,
   Search,
 } from "lucide-react";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   PRIORITY_LABELS,
   PRIORITY_STYLES,
@@ -253,13 +253,11 @@ export function ProjectsClient({
 
       {/* Empty State */}
       {filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)]/70 py-16 text-center">
-          <FolderKanban className="h-8 w-8 text-slate-300" />
-          <div className="text-sm font-medium text-[var(--foreground)]">暂无匹配的项目</div>
-          <p className="text-xs text-[var(--muted-foreground)]">
-            {canCreate ? "点击右上角「新建项目」，从敏捷/瀑布模板快速启动" : "请联系项目经理创建项目"}
-          </p>
-        </div>
+        <EmptyState
+          compact
+          title="暂无匹配的项目"
+          description={canCreate ? "点击右上角「新建项目」，从敏捷/瀑布模板快速启动。" : "请联系项目经理创建项目。"}
+        />
       ) : viewMode === "card" ? (
         <div className="orbit-stagger grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((project) => (
@@ -295,7 +293,7 @@ export function ProjectsClient({
                             e.stopPropagation();
                             setEditingProject(project);
                           }}
-                          className="rounded p-1 text-slate-400 transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                          className="rounded p-1 text-[var(--subtle-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -337,7 +335,7 @@ export function ProjectsClient({
       ) : (
         <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
           <table className="w-full min-w-[780px] text-left text-sm">
-            <thead className="border-b border-[var(--border)] bg-slate-50/70 text-xs text-[var(--muted-foreground)]">
+            <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-xs text-[var(--muted-foreground)]">
               <tr>
                 <th className="px-5 py-3 font-medium">项目</th>
                 <th className="px-4 py-3 font-medium">状态</th>
@@ -350,7 +348,7 @@ export function ProjectsClient({
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
               {filtered.map((project) => (
-                <tr key={project.id} className="hover:bg-slate-50/70">
+                <tr key={project.id} className="hover:bg-[var(--muted)]">
                   <td className="px-5 py-3.5">
                     <Link
                       href={`/projects/${project.id}`}
@@ -408,7 +406,7 @@ export function ProjectsClient({
                           type="button"
                           aria-label={`编辑 ${project.name}`}
                           onClick={() => setEditingProject(project)}
-                          className="rounded p-1 text-slate-400 hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                          className="rounded p-1 text-[var(--subtle-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -554,7 +552,7 @@ export function ProjectsClient({
           </div>
 
           {formError ? (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger)]">
               {formError}
             </div>
           ) : null}

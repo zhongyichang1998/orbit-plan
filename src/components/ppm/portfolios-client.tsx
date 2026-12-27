@@ -45,6 +45,7 @@ interface PortfoliosClientProps {
   currentUserId: string;
   canCreateDemand: boolean;
   canManagePortfolio: boolean;
+  initialTab?: PpmTab;
 }
 
 export function PortfoliosClient({
@@ -59,9 +60,13 @@ export function PortfoliosClient({
   currentUserId,
   canCreateDemand,
   canManagePortfolio,
+  initialTab = "cockpit",
 }: PortfoliosClientProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = React.useState<PpmTab>("cockpit");
+  const [activeTab, setActiveTab] = React.useState<PpmTab>(initialTab);
+  React.useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [portfolios, setPortfolios] = React.useState<PortfolioDTO[]>(initialPortfolios);
   const [programs, setPrograms] = React.useState<ProgramDTO[]>(initialPrograms);
   const [demands, setDemands] = React.useState<DemandRequestDTO[]>(initialDemands);

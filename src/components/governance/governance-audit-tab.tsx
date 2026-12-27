@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export interface AuditSummaryState {
   totalCount: number;
@@ -108,7 +110,7 @@ export function GovernanceAuditTab({
         <Card>
           <CardContent className="p-4">
             <div className="text-xs text-[var(--muted-foreground)]">涉及操作人数</div>
-            <div className="mt-1 text-2xl font-bold tabular-nums text-emerald-600">
+            <div className="mt-1 text-2xl font-bold tabular-nums text-[var(--status-success)]">
               {auditSummary.uniqueActorsCount}
             </div>
           </CardContent>
@@ -174,7 +176,7 @@ export function GovernanceAuditTab({
         </CardHeader>
         <CardContent className="overflow-x-auto p-0">
           <table className="w-full min-w-[780px] text-left text-xs">
-            <thead className="border-y border-[var(--border)] bg-slate-50/70 text-[var(--muted-foreground)]">
+            <thead className="border-y border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)]">
               <tr>
                 <th className="w-8 px-4 py-2.5" />
                 <th className="px-3 py-2.5 font-medium">时间 (UTC)</th>
@@ -188,14 +190,22 @@ export function GovernanceAuditTab({
             <tbody className="divide-y divide-[var(--border)]">
               {auditLoading ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-[var(--muted-foreground)]">
-                    查询审计日志中…
+                  <td colSpan={7} className="p-4">
+                    <div className="space-y-2">
+                      <Skeleton className="h-8 w-full" />
+                      <Skeleton className="h-8 w-full" />
+                      <Skeleton className="h-8 w-full" />
+                    </div>
                   </td>
                 </tr>
               ) : auditLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-[var(--muted-foreground)]">
-                    当前筛选条件下暂无审计记录
+                  <td colSpan={7} className="p-4">
+                    <EmptyState
+                      compact
+                      title="暂无审计记录"
+                      description="当前筛选条件下没有匹配的操作日志。"
+                    />
                   </td>
                 </tr>
               ) : (
@@ -203,7 +213,7 @@ export function GovernanceAuditTab({
                   const expanded = expandedAuditId === log.id;
                   return (
                     <React.Fragment key={log.id}>
-                      <tr className="hover:bg-slate-50/60">
+                      <tr className="hover:bg-[var(--muted)]/50">
                         <td className="px-4 py-2.5">
                           {log.metadata ? (
                             <button
@@ -231,7 +241,7 @@ export function GovernanceAuditTab({
                             {AUDIT_ENTITY_LABELS[log.entityType] ?? log.entityType}
                           </Badge>
                         </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">
+                        <td className="whitespace-nowrap px-3 py-2.5 text-[var(--foreground)]">
                           {AUDIT_ACTION_LABELS[log.action] ?? log.action}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-[var(--secondary-foreground)]">
@@ -240,7 +250,7 @@ export function GovernanceAuditTab({
                         <td className="px-4 py-2.5 text-[var(--foreground)]">{log.summary}</td>
                       </tr>
                       {expanded && log.metadata ? (
-                        <tr className="bg-slate-50/80">
+                        <tr className="bg-[var(--muted)]">
                           <td colSpan={7} className="px-10 py-3">
                             <div className="flex flex-wrap gap-x-6 gap-y-1 text-[11px] text-[var(--muted-foreground)]">
                               <span>来源 IP：{log.ipAddress ?? "—"}</span>
@@ -248,7 +258,7 @@ export function GovernanceAuditTab({
                                 <span className="max-w-md truncate">UA：{log.userAgent}</span>
                               ) : null}
                             </div>
-                            <pre className="mt-2 overflow-x-auto rounded-lg border border-[var(--border)] bg-white p-2.5 font-mono text-[11px] text-slate-700">
+                            <pre className="mt-2 overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card-solid)] p-2.5 font-mono text-[11px] text-[var(--foreground)]">
                               {JSON.stringify(log.metadata, null, 2)}
                             </pre>
                           </td>

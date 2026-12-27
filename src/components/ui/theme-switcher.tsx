@@ -268,7 +268,7 @@ export function ThemeSwitcher({
             <>
               <span
                 aria-hidden="true"
-                className="h-2.5 w-2.5 rounded-full ring-1 ring-black/10 dark:ring-white/20"
+                className="h-2.5 w-2.5 rounded-full ring-1 ring-[var(--border-strong)]"
                 style={{ backgroundColor: activeSwatch }}
               />
               <span className="text-[var(--muted-foreground)]">{currentAccent.shortLabel}</span>
@@ -327,7 +327,7 @@ export function ThemeSwitcher({
                   )}
                 >
                   <span
-                    className="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white/50"
+                    className="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-[var(--border-strong)]"
                     style={{ backgroundColor: swatchColor }}
                   />
                   <div className="min-w-0 flex-1">

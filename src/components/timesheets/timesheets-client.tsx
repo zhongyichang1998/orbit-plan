@@ -9,7 +9,7 @@ import type {
   TimesheetProjectApprovalDTO,
   TimesheetStatus,
 } from "@/types/domain";
-import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import { AnimatedTabs } from "@/components/ui/animated-tabs";
 import {
   addDaysKey,
@@ -70,6 +70,12 @@ export function TimesheetsClient({
   const [saving, setSaving] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
+  React.useEffect(() => {
+    if (!feedback) return;
+    if (feedback.type === "ok") toast.success(feedback.text);
+    else toast.error(feedback.text);
+    setFeedback(null);
+  }, [feedback]);
 
   const [pendingCount, setPendingCount] = React.useState(initialPendingCount);
   const [approvalFilter, setApprovalFilter] = React.useState<ApprovalFilter>("SUBMITTED");
@@ -561,26 +567,6 @@ export function TimesheetsClient({
           </p>
         </div>
       </div>
-
-      {feedback ? (
-        <div
-          className={cn(
-            "flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs",
-            feedback.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-700"
-          )}
-        >
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            className="ml-4 font-medium underline opacity-80 hover:opacity-100"
-            onClick={() => setFeedback(null)}
-          >
-            关闭
-          </button>
-        </div>
-      ) : null}
 
       <AnimatedTabs<TimesheetTab>
         variant="underline"

@@ -248,8 +248,8 @@ export function GovernanceWebhookDialogs({
       >
         {revealedSecret ? (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
-              <code className="min-w-0 flex-1 break-all font-mono text-xs text-amber-950">
+            <div className="flex items-center gap-2 rounded-lg border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] p-3">
+              <code className="min-w-0 flex-1 break-all font-mono text-xs text-[var(--status-warning)]">
                 {revealedSecret.secret}
               </code>
               <Button
@@ -262,7 +262,7 @@ export function GovernanceWebhookDialogs({
                 }}
               >
                 {copiedSecret ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
@@ -271,7 +271,7 @@ export function GovernanceWebhookDialogs({
             </div>
             <div>
               <div className="mb-1 text-xs font-medium">Node.js 验签示例：</div>
-              <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-[11px] text-slate-100">
+              <pre className="overflow-x-auto rounded-lg bg-[var(--muted-hover)] p-3 font-mono text-[11px] text-[var(--muted-foreground)]">
                 {HMAC_SAMPLE}
               </pre>
             </div>
@@ -315,12 +315,12 @@ export function GovernanceWebhookDialogs({
               </Button>
             </div>
             {testResult ? (
-              <div className="space-y-2 rounded-lg border border-[var(--border)] bg-slate-50 p-3 text-xs">
+              <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--muted)] p-3 text-xs">
                 <div className="flex items-center gap-2 font-medium">
                   {testResult.delivery.status === "FAILED" ? (
-                    <XCircle className="h-4 w-4 text-rose-600" />
+                    <XCircle className="h-4 w-4 text-[var(--status-danger)]" />
                   ) : (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    <CheckCircle2 className="h-4 w-4 text-[var(--status-success)]" />
                   )}
                   <span>
                     状态：{WEBHOOK_DELIVERY_STATUS_LABELS[testResult.delivery.status]}
@@ -329,7 +329,7 @@ export function GovernanceWebhookDialogs({
                       : ""}
                   </span>
                 </div>
-                <div className="break-all font-mono text-[10px] text-slate-600">
+                <div className="break-all font-mono text-[10px] text-[var(--muted-foreground)]">
                   X-OrbitPlan-Timestamp: {testResult.timestamp}
                   <br />
                   X-OrbitPlan-Signature: {testResult.signaturePreview}

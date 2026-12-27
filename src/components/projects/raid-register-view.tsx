@@ -3,6 +3,7 @@
 import * as React from "react";
 import { format } from "date-fns";
 import { AlertTriangle, CheckCircle2, GitBranch, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import {
   IMPACT_LABELS,
   IMPACT_STYLES,
@@ -21,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -49,6 +51,11 @@ export function RaidRegisterView({
   const [createOpen, setCreateOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<RaidItemDTO | null>(null);
   const [feedback, setFeedback] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!feedback) return;
+    toast.error(feedback);
+    setFeedback(null);
+  }, [feedback]);
 
   // Create form state
   const [newType, setNewType] = React.useState<RaidType>("RISK");
@@ -168,27 +175,27 @@ export function RaidRegisterView({
           <CardContent className="flex items-center justify-between p-4">
             <div>
               <p className="text-xs text-[var(--muted-foreground)]">开放风险</p>
-              <p className="mt-0.5 text-xl font-bold text-rose-600">{openRiskCount}</p>
+              <p className="mt-0.5 text-xl font-bold text-[var(--status-danger)]">{openRiskCount}</p>
             </div>
-            <AlertTriangle className="h-5 w-5 text-rose-500" />
+            <AlertTriangle className="h-5 w-5 text-[var(--status-danger)]" />
           </CardContent>
         </Card>
         <Card>
           <CardContent className="flex items-center justify-between p-4">
             <div>
               <p className="text-xs text-[var(--muted-foreground)]">待解问题</p>
-              <p className="mt-0.5 text-xl font-bold text-orange-600">{openIssueCount}</p>
+              <p className="mt-0.5 text-xl font-bold text-[var(--status-warning)]">{openIssueCount}</p>
             </div>
-            <ShieldAlert className="h-5 w-5 text-orange-500" />
+            <ShieldAlert className="h-5 w-5 text-[var(--status-warning)]" />
           </CardContent>
         </Card>
         <Card>
           <CardContent className="flex items-center justify-between p-4">
             <div>
               <p className="text-xs text-[var(--muted-foreground)]">变更请求</p>
-              <p className="mt-0.5 text-xl font-bold text-violet-600">{changeCount}</p>
+              <p className="mt-0.5 text-xl font-bold text-[var(--status-violet)]">{changeCount}</p>
             </div>
-            <GitBranch className="h-5 w-5 text-violet-500" />
+            <GitBranch className="h-5 w-5 text-[var(--status-violet)]" />
           </CardContent>
         </Card>
         <Card>
@@ -241,21 +248,17 @@ export function RaidRegisterView({
         ) : null}
       </div>
 
-      {feedback ? (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-          {feedback}
-        </div>
-      ) : null}
-
       {/* Table */}
       <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
         {filtered.length === 0 ? (
-          <div className="py-12 text-center text-sm text-[var(--muted-foreground)]">
-            暂无符合条件的 RAID 台账记录
-          </div>
+          <EmptyState
+            compact
+            title="暂无符合条件的 RAID 台账记录"
+            description="可调整筛选条件或点击右上角登记风险、假设、问题与依赖。"
+          />
         ) : (
           <table className="w-full min-w-[820px] text-left text-sm">
-            <thead className="border-b border-[var(--border)] bg-slate-50/70 text-xs text-[var(--muted-foreground)]">
+            <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-xs text-[var(--muted-foreground)]">
               <tr>
                 <th className="w-24 px-4 py-3 font-medium">编号</th>
                 <th className="w-20 px-3 py-3 font-medium">类型</th>
@@ -271,7 +274,7 @@ export function RaidRegisterView({
                 <tr
                   key={item.id}
                   onClick={() => setEditing(item)}
-                  className="cursor-pointer transition-colors hover:bg-slate-50/80"
+                  className="cursor-pointer transition-colors hover:bg-[var(--muted)]"
                 >
                   <td className="px-4 py-3 font-mono text-xs text-[var(--muted-foreground)]">
                     {item.code}
@@ -543,7 +546,7 @@ export function RaidRegisterView({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="text-rose-600 hover:bg-rose-50"
+                  className="text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                   onClick={() => handleDelete(editing)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />

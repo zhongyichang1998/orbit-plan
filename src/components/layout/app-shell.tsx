@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import { MotionConfig } from "motion/react";
 import { toast } from "sonner";
 import {
@@ -81,7 +82,14 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const locale = useLocale();
+  const tNav = useTranslations("nav");
+  const tShell = useTranslations("shell");
   const { resolvedAppearance, setAppearance } = useOrbitTheme();
+
+  React.useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
@@ -297,25 +305,25 @@ export function AppShell({
     () =>
       isPersonal
         ? [
-            { label: "今日待办", href: "/my-day", icon: Sun, keywords: "todo my day task" },
-            { label: "收件箱与待办", href: "/inbox", icon: Inbox, keywords: "inbox list" },
-            { label: "周日程", href: "/schedule", icon: CalendarDays, keywords: "calendar week" },
-            { label: "个人项目", href: "/projects", icon: FolderKanban, keywords: "project wbs" },
-            { label: "数据与通知", href: "/governance", icon: ShieldCheck, keywords: "export notice" },
-            { label: "空间设置", href: "/settings", icon: Settings, keywords: "setting workspace" },
+            { label: tNav("myDay"), href: "/my-day", icon: Sun, keywords: "todo my day task 今日待办" },
+            { label: tNav("inbox"), href: "/inbox", icon: Inbox, keywords: "inbox list 收件箱 待办" },
+            { label: tNav("schedule"), href: "/schedule", icon: CalendarDays, keywords: "calendar week 周日程" },
+            { label: tNav("personalProjects"), href: "/projects", icon: FolderKanban, keywords: "project wbs 个人项目" },
+            { label: tNav("dataAndNotices"), href: "/governance", icon: ShieldCheck, keywords: "export notice 数据 通知" },
+            { label: tNav("workspaceSettings"), href: "/settings", icon: Settings, keywords: "setting workspace 空间设置" },
           ]
         : [
-            { label: "企业工作台", href: "/dashboard", icon: LayoutDashboard, keywords: "home kpi overview" },
-            { label: "项目管理", href: "/projects", icon: FolderKanban, keywords: "project wbs kanban gantt" },
-            { label: "项目组合 (PPM)", href: "/portfolios", icon: PieChart, keywords: "portfolio program evm demand" },
-            { label: "我的任务", href: "/my-tasks", icon: CheckSquare, keywords: "task assigned" },
-            { label: "资源与负载", href: "/resources", icon: Gauge, keywords: "resource capacity heatmap" },
-            { label: "工时填报", href: "/timesheets", icon: Clock, keywords: "timesheet hours approval" },
-            { label: "治理与审计", href: "/governance", icon: ShieldCheck, keywords: "audit webhook export csv excel" },
-            { label: "成员与权限", href: "/settings/members", icon: Users, keywords: "member rbac role" },
-            { label: "空间设置", href: "/settings", icon: Settings, keywords: "setting workspace" },
+            { label: tNav("dashboard"), href: "/dashboard", icon: LayoutDashboard, keywords: "home kpi overview 工作台" },
+            { label: tNav("projects"), href: "/projects", icon: FolderKanban, keywords: "project wbs kanban gantt 项目管理" },
+            { label: tNav("portfolios"), href: "/portfolios", icon: PieChart, keywords: "portfolio program evm demand 项目组合" },
+            { label: tNav("myTasks"), href: "/my-tasks", icon: CheckSquare, keywords: "task assigned 我的任务" },
+            { label: tNav("resources"), href: "/resources", icon: Gauge, keywords: "resource capacity heatmap 资源 负载" },
+            { label: tNav("timesheets"), href: "/timesheets", icon: Clock, keywords: "timesheet hours approval 工时填报" },
+            { label: tNav("governance"), href: "/governance", icon: ShieldCheck, keywords: "audit webhook export csv excel 治理 审计" },
+            { label: tNav("members"), href: "/settings/members", icon: Users, keywords: "member rbac role 成员 权限" },
+            { label: tNav("workspaceSettings"), href: "/settings", icon: Settings, keywords: "setting workspace 空间设置" },
           ],
-    [isPersonal]
+    [isPersonal, tNav]
   );
 
   const activeNavLabel = React.useMemo(() => {
@@ -324,8 +332,8 @@ export function AppShell({
         ? pathname === "/settings"
         : pathname === item.href || pathname.startsWith(`${item.href}/`)
     );
-    return matched?.label ?? (pathname.startsWith("/projects/") ? "项目工作区" : "工作台");
-  }, [navItems, pathname]);
+    return matched?.label ?? (pathname.startsWith("/projects/") ? tNav("projectWorkspace") : tNav("workspace"));
+  }, [navItems, pathname, tNav]);
 
   const handleSwitchWorkspace = async (workspace: WorkspaceSummary) => {
     setSwitcherOpen(false);
@@ -392,13 +400,13 @@ export function AppShell({
     <button
       type="button"
       onClick={openNotificationDrawer}
-      aria-label="打开通知中心"
-      title="站内通知"
+      aria-label={tShell("notifications")}
+      title={tShell("notifications")}
       className="group relative flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--card-solid)] text-[var(--muted-foreground)] shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] active:scale-95"
     >
       <Bell className="h-4 w-4 transition-transform duration-200 group-hover:rotate-6" />
       {unreadCount > 0 ? (
-        <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--status-danger)] px-1 font-mono text-[10px] font-semibold leading-none text-white ring-2 ring-[var(--background)]">
+        <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--status-danger)] px-1 font-mono text-[10px] font-semibold leading-none text-[var(--background)] ring-2 ring-[var(--background)]">
           {unreadCount > 99 ? "99+" : unreadCount}
         </span>
       ) : null}
@@ -430,7 +438,7 @@ export function AppShell({
                   星轨 · OrbitPlan
                 </div>
                 <div className="text-[11px] text-[var(--subtle-foreground)]">
-                  {isPersonal ? "个人静谧空间" : "企业 PPM 治理"}
+                  {isPersonal ? tShell("personalSpace") : tShell("enterpriseSpace")}
                 </div>
               </div>
             ) : null}
@@ -622,7 +630,7 @@ export function AppShell({
               ) : (
                 <>
                   <PanelLeftClose className="h-4 w-4" />
-                  <span>收起侧边栏</span>
+                  <span>{tShell("collapseSidebar")}</span>
                 </>
               )}
             </button>
@@ -634,7 +642,15 @@ export function AppShell({
               isNarrow ? "flex-col gap-2 p-2" : "justify-between gap-2 px-2 py-2"
             )}
           >
-            <div className="flex min-w-0 items-center gap-2.5">
+            <Link
+              href="/settings?tab=account"
+              onClick={() => {
+                setMobileOpen(false);
+                triggerRouteBar();
+              }}
+              title={tShell("accountSecurity")}
+              className="flex min-w-0 items-center gap-2.5 rounded-lg transition-opacity hover:opacity-80"
+            >
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[11px] font-semibold text-[var(--primary-foreground)]">
                 {getInitials(auth.user.name)}
               </div>
@@ -648,12 +664,12 @@ export function AppShell({
                   </div>
                 </div>
               ) : null}
-            </div>
+            </Link>
             <button
               type="button"
               onClick={handleLogout}
-              title="退出登录"
-              aria-label="退出登录"
+              title={tShell("signOut")}
+              aria-label={tShell("signOut")}
               className="rounded-lg p-1.5 text-[var(--subtle-foreground)] transition-colors hover:bg-[var(--card-solid)] hover:text-[var(--status-danger)]"
             >
               <LogOut className="h-3.5 w-3.5" />
@@ -718,7 +734,7 @@ export function AppShell({
                   {activeNavLabel}
                 </span>
                 <span className="hidden rounded-full border border-[var(--border)] bg-[var(--muted)]/70 px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] sm:inline-flex">
-                  {isPersonal ? "个人模式" : auth.activeWorkspace.name}
+                  {isPersonal ? tShell("personalMode") : auth.activeWorkspace.name}
                 </span>
               </div>
             </div>
@@ -728,10 +744,10 @@ export function AppShell({
                 type="button"
                 onClick={() => setPaletteOpen(true)}
                 className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--card-solid)] px-2.5 text-xs text-[var(--muted-foreground)] shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] sm:px-3"
-                aria-label="打开全能行动中心"
+                aria-label={tShell("searchPlaceholder")}
               >
                 <Search className="h-3.5 w-3.5 text-[var(--primary)]" />
-                <span className="hidden md:inline">快捷指令…</span>
+                <span className="hidden md:inline">{tShell("searchPlaceholder")}</span>
                 <kbd className="hidden rounded border border-[var(--border-strong)] bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[10px] leading-none sm:inline-block">
                   ⌘K
                 </kbd>
@@ -739,8 +755,8 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setShortcutOpen(true)}
-                aria-label="查看快捷键速查"
-                title="快捷键速查 (?)"
+                aria-label={tShell("shortcuts")}
+                title={`${tShell("shortcuts")} (?)`}
                 className="hidden h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--card-solid)] text-[var(--muted-foreground)] shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] sm:inline-flex"
               >
                 <Keyboard className="h-4 w-4" />
@@ -750,6 +766,18 @@ export function AppShell({
               {bellButton}
             </div>
           </header>
+
+          {auth.user.mustChangePassword && pathname !== "/settings" ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-2.5 text-[13px] text-[var(--status-warning)] sm:px-6 lg:px-8"
+            >
+              <span>{tShell("mustChangePasswordBanner")}</span>
+              <Link href="/settings?tab=account" className="font-semibold underline underline-offset-2">
+                {tShell("changeNow")}
+              </Link>
+            </div>
+          ) : null}
 
           <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
             <div key={pathname} className="orbit-page-enter mx-auto w-full max-w-[1440px]">

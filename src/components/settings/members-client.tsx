@@ -178,8 +178,8 @@ export function MembersClient({
         <div
           className={`rounded-lg border px-3 py-2 text-xs ${
             message.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-              : "border-rose-200 bg-rose-50 text-rose-700"
+              ? "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success)]"
+              : "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger)]"
           }`}
         >
           {message.text}
@@ -195,7 +195,7 @@ export function MembersClient({
         </CardHeader>
         <CardContent className="overflow-x-auto p-0">
           <table className="w-full min-w-[600px] text-left text-sm">
-            <thead className="border-y border-[var(--border)] bg-slate-50/70 text-xs text-[var(--muted-foreground)]">
+            <thead className="border-y border-[var(--border)] bg-[var(--muted)]/60 text-xs text-[var(--muted-foreground)]">
               <tr>
                 <th className="px-6 py-2.5 font-medium">成员</th>
                 <th className="px-4 py-2.5 font-medium">角色</th>
@@ -209,10 +209,10 @@ export function MembersClient({
                 const lockedOwner = member.role === "OWNER" && currentRole !== "OWNER";
 
                 return (
-                  <tr key={member.id} className="hover:bg-slate-50/70">
+                  <tr key={member.id} className="hover:bg-[var(--muted)]/60">
                     <td className="px-6 py-3">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-white shadow-sm">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--ring)] text-xs font-semibold text-[var(--primary-foreground)] shadow-sm">
                           {getInitials(member.user.name)}
                         </div>
                         <div>
@@ -261,13 +261,13 @@ export function MembersClient({
                         <button
                           type="button"
                           onClick={() => handleRemove(member)}
-                          className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
                           title="移除成员"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
                       ) : (
-                        <span className="text-xs text-slate-300">—</span>
+                        <span className="text-xs text-[var(--muted-foreground)]">—</span>
                       )}
                     </td>
                   </tr>

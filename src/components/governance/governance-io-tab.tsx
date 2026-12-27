@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { EmptyState } from "@/components/ui/empty-state";
 
 interface ProjectOption {
   id: string;
@@ -174,7 +175,7 @@ export function GovernanceIoTab({
                   </a>
                   <a
                     href={`/api/v1/exports?dataset=${item.key}&format=xls`}
-                    className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                    className="rounded-md border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--status-success)] hover:bg-[var(--status-success-bg)]"
                   >
                     Excel
                   </a>
@@ -210,9 +211,11 @@ export function GovernanceIoTab({
           </CardHeader>
           <CardContent className="space-y-4">
             {projects.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[var(--muted-foreground)]">
-                当前空间暂无项目
-              </div>
+              <EmptyState
+                compact
+                title="当前空间暂无项目"
+                description="创建项目后即可在此导出单项目治理包。"
+              />
             ) : (
               <>
                 <Select
@@ -248,7 +251,7 @@ export function GovernanceIoTab({
                         </a>
                         <a
                           href={`/api/v1/exports?dataset=${item.key}&format=xls&projectId=${exportProjectId}`}
-                          className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                          className="rounded-md border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--status-success)] hover:bg-[var(--status-success-bg)]"
                         >
                           Excel
                         </a>
@@ -387,7 +390,7 @@ export function GovernanceIoTab({
                 {importedInfo ? (
                   <Link
                     href={`/projects/${importedInfo.projectId}`}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--status-success-bg)] px-3 py-1.5 text-xs font-medium text-[var(--status-success)] hover:bg-[var(--status-success-bg)]"
                   >
                     已导入 {importedInfo.count} 项，查看项目 →
                   </Link>
@@ -395,7 +398,7 @@ export function GovernanceIoTab({
               </div>
 
               {previewResult ? (
-                <div className="space-y-3 rounded-xl border border-[var(--border)] bg-slate-50/50 p-4">
+                <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--muted)] p-4">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <Badge variant={previewResult.errorCount > 0 ? "danger" : "success"}>
                       有效 {previewResult.validCount} 行 / 错误 {previewResult.errorCount} 行
@@ -406,7 +409,7 @@ export function GovernanceIoTab({
                   </div>
 
                   {previewResult.errors.length > 0 ? (
-                    <ul className="space-y-1 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+                    <ul className="space-y-1 rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3 text-xs text-[var(--status-danger)]">
                       {previewResult.errors.map((err, i) => (
                         <li key={i}>
                           第 {err.rowNumber} 行：{err.message}
@@ -416,7 +419,7 @@ export function GovernanceIoTab({
                   ) : null}
 
                   {previewResult.warnings.length > 0 ? (
-                    <ul className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                    <ul className="space-y-1 rounded-lg border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] p-3 text-xs text-[var(--status-warning)]">
                       {previewResult.warnings.map((w, i) => (
                         <li key={i}>• {w}</li>
                       ))}
@@ -424,9 +427,9 @@ export function GovernanceIoTab({
                   ) : null}
 
                   {previewResult.previewRows.length > 0 ? (
-                    <div className="overflow-x-auto rounded-lg border border-[var(--border)] bg-white">
+                    <div className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card-solid)]">
                       <table className="w-full min-w-[680px] text-left text-xs">
-                        <thead className="border-b border-[var(--border)] bg-slate-50 text-[var(--muted-foreground)]">
+                        <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)]">
                           <tr>
                             <th className="px-3 py-2">WBS</th>
                             <th className="px-3 py-2">父级</th>
@@ -452,7 +455,7 @@ export function GovernanceIoTab({
                                 {row.assigneeEmail ? (
                                   <span
                                     className={
-                                      row.assigneeMatched ? "text-emerald-700" : "text-amber-700"
+                                      row.assigneeMatched ? "text-[var(--status-success)]" : "text-[var(--status-warning)]"
                                     }
                                   >
                                     {row.assigneeEmail}

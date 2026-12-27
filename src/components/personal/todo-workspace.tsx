@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import {
   PRIORITY_LABELS,
   PRIORITY_STYLES,
@@ -66,6 +67,11 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
   const [editing, setEditing] = React.useState<PersonalTodoDTO | null>(null);
   const [savingEdit, setSavingEdit] = React.useState(false);
   const [feedback, setFeedback] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!feedback) return;
+    toast.error(feedback);
+    setFeedback(null);
+  }, [feedback]);
 
   const allTags = React.useMemo(() => {
     const set = new Set<string>();
@@ -237,7 +243,7 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
           className={cn(
             "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-all duration-200 active:scale-90",
             todo.completed
-              ? "orbit-check-pop border-emerald-500 bg-emerald-500 text-white shadow-[0_2px_8px_rgba(16,185,129,0.35)]"
+              ? "orbit-check-pop border-[var(--status-success)] bg-[var(--status-success)] text-[var(--card-solid)] shadow-[0_2px_8px_color-mix(in_srgb,var(--status-success)_35%,transparent)]"
               : "border-[var(--border-strong)] hover:border-[var(--primary)] hover:bg-[var(--secondary)]/60"
           )}
         >
@@ -272,7 +278,7 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
                 className={cn(
                   "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px]",
                   due.overdue
-                    ? "bg-rose-50 font-medium text-rose-700"
+                    ? "bg-[var(--status-danger-bg)] font-medium text-[var(--status-danger)]"
                     : "bg-[var(--muted)] text-[var(--muted-foreground)]"
                 )}
               >
@@ -291,7 +297,7 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
             {todo.tags.map((tag) => (
               <span
                 key={tag}
-                className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600"
+                className="inline-flex items-center gap-1 rounded-md bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)]"
               >
                 <Tag className="h-2.5 w-2.5" />
                 {tag}
@@ -309,8 +315,8 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
               className={cn(
                 "rounded-md p-1.5 transition-colors",
                 todo.isMyDay
-                  ? "bg-amber-50 text-amber-600"
-                  : "text-slate-400 hover:bg-[var(--muted)] hover:text-amber-600"
+                  ? "bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
+                  : "text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--status-warning)]"
               )}
             >
               <Sun className="h-4 w-4" />
@@ -320,7 +326,7 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
             type="button"
             onClick={() => handleDelete(todo.id)}
             title="删除待办"
-            className="rounded-md p-1.5 text-slate-400 opacity-0 transition-all hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+            className="rounded-md p-1.5 text-[var(--muted-foreground)] opacity-0 transition-all hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)] group-hover:opacity-100"
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -349,7 +355,7 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
             type="checkbox"
             checked={showCompleted}
             onChange={(e) => setShowCompleted(e.target.checked)}
-            className="rounded border-slate-300"
+            className="rounded border-[var(--border)]"
           />
           显示已完成（{todos.filter((t) => t.completed).length}）
         </label>
@@ -404,12 +410,6 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
         </div>
       </form>
 
-      {feedback ? (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-          {feedback}
-        </div>
-      ) : null}
-
       {/* Inbox Filters */}
       {mode === "inbox" ? (
         <div className="flex flex-wrap items-center gap-2.5">
@@ -451,7 +451,7 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
       {/* Overdue Section (My Day) */}
       {overdueList.length > 0 ? (
         <section className="space-y-2.5">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-rose-600">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--status-danger)]">
             已逾期提醒（{overdueList.length}）
           </h2>
           <div className="space-y-2">{overdueList.map(renderTodoRow)}</div>
@@ -588,7 +588,7 @@ export function TodoWorkspace({ mode, initialTodos, projects }: TodoWorkspacePro
                 type="button"
                 variant="outline"
                 size="sm"
-                className="text-rose-600 hover:bg-rose-50"
+                className="text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
                 onClick={() => handleDelete(editing.id)}
               >
                 <Trash2 className="h-3.5 w-3.5" />
