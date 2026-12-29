@@ -110,7 +110,7 @@ export function GuideWorkspace() {
                   <strong className="font-semibold text-[var(--foreground)]">项目经理</strong>{" "}
                   的企业级项目管理与 PPM 治理指南：按角色拆解核心痛点、真实页面路径、落地机制与 5 分钟体验动作，并附 4 个可直接登录的演示账号。
                 </p>
-                <div className="flex flex-wrap items-center gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-3 pt-1 no-print">
                   <a href="#demo" className={cn(buttonVariants({ size: "lg" }), "gap-2")}>
                     分角色体验演示账号
                     <ArrowRight className="h-4 w-4" />
@@ -165,7 +165,7 @@ export function GuideWorkspace() {
           ))}
         </nav>
 
-        <div className="mt-8 grid gap-8 lg:mt-12 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10">
+        <div className="mt-8 grid gap-8 lg:mt-12 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10 print:block">
           <aside className="no-print hidden lg:block print:hidden">
             <nav className="sticky top-20 space-y-1" aria-label="手册目录">
               <p className="px-3 pb-2 text-[11px] font-semibold tracking-[0.08em] text-[var(--subtle-foreground)]">
