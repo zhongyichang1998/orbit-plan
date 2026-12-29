@@ -22,7 +22,9 @@ interface SharedBucketRow {
 }
 
 const MAX_BUCKETS = 5000;
+const CLEANUP_INTERVAL = 50;
 const store = new Map<string, Bucket>();
+let sharedCallCount = 0;
 
 function pruneExpired(now: number) {
   for (const [key, bucket] of store.entries()) {
@@ -80,49 +82,82 @@ export function checkRateLimit(
   };
 }
 
+function cleanupExpiredBuckets(now: Date) {
+  try {
+    const cleanup = prisma.rateLimitBucket?.deleteMany({
+      where: { resetAt: { lte: now } },
+    });
+    if (cleanup) {
+      void Promise.resolve(cleanup).catch(() => {});
+    }
+  } catch {
+    // Opportunistic cleanup must never affect the rate limit decision.
+  }
+}
+
 /**
  * 多实例共享的固定窗口限流器（PostgreSQL 原子 UPSERT）。
  * 单条 INSERT ... ON CONFLICT DO UPDATE RETURNING 在同一行锁内完成
- * 过期重置 / 计数递增，避免 Serverless 多实例之间计数不共享或并发超发。
+ * 过期重置 / 计数递增，并将计数封顶在 limit+1，避免持续爆破无限累加。
+ * 数据库不可用或显式配置内存模式时降级回退到进程内限流。
  */
 export async function checkRateLimitShared(
   key: string,
   options: RateLimitOptions
 ): Promise<RateLimitResult> {
-  const now = new Date();
-  const resetAt = new Date(now.getTime() + options.windowMs);
-
-  const rows = await prisma.$queryRaw<SharedBucketRow[]>`
-    INSERT INTO "RateLimitBucket" ("key", "count", "resetAt")
-    VALUES (${key}, 1, ${resetAt})
-    ON CONFLICT ("key") DO UPDATE SET
-      "count" = CASE
-        WHEN "RateLimitBucket"."resetAt" <= ${now} THEN 1
-        ELSE "RateLimitBucket"."count" + 1
-      END,
-      "resetAt" = CASE
-        WHEN "RateLimitBucket"."resetAt" <= ${now} THEN EXCLUDED."resetAt"
-        ELSE "RateLimitBucket"."resetAt"
-      END
-    RETURNING "count", "resetAt"
-  `;
-
-  const row = rows[0];
-  if (!row) {
-    throw new Error("Rate limit bucket update returned no row");
+  if (
+    process.env.RATE_LIMIT_STORE === "memory" ||
+    typeof prisma.$queryRaw !== "function"
+  ) {
+    return checkRateLimit(key, options);
   }
 
-  const count = Number(row.count);
-  const resetAtMs = new Date(row.resetAt).getTime();
-  const allowed = count <= options.limit;
+  const now = new Date();
+  const resetAt = new Date(now.getTime() + options.windowMs);
+  const cappedNextCount = options.limit + 1;
 
-  return {
-    allowed,
-    remaining: allowed ? Math.max(0, options.limit - count) : 0,
-    retryAfterSeconds: allowed
-      ? 0
-      : Math.max(1, Math.ceil((resetAtMs - now.getTime()) / 1000)),
-  };
+  try {
+    const rows = await prisma.$queryRaw<SharedBucketRow[]>`
+      INSERT INTO "RateLimitBucket" ("key", "count", "resetAt")
+      VALUES (${key}, 1, ${resetAt})
+      ON CONFLICT ("key") DO UPDATE SET
+        "count" = CASE
+          WHEN "RateLimitBucket"."resetAt" <= ${now} THEN 1
+          ELSE LEAST("RateLimitBucket"."count" + 1, (${cappedNextCount})::int)
+        END,
+        "resetAt" = CASE
+          WHEN "RateLimitBucket"."resetAt" <= ${now} THEN EXCLUDED."resetAt"
+          ELSE "RateLimitBucket"."resetAt"
+        END
+      RETURNING "count", "resetAt"
+    `;
+
+    const row = rows[0];
+    if (!row) {
+      console.error("Shared rate limit update returned no row; falling back to memory");
+      return checkRateLimit(key, options);
+    }
+
+    sharedCallCount += 1;
+    if (sharedCallCount % CLEANUP_INTERVAL === 0) {
+      cleanupExpiredBuckets(now);
+    }
+
+    const count = Number(row.count);
+    const resetAtMs = new Date(row.resetAt).getTime();
+    const allowed = count <= options.limit;
+
+    return {
+      allowed,
+      remaining: allowed ? Math.max(0, options.limit - count) : 0,
+      retryAfterSeconds: allowed
+        ? 0
+        : Math.max(1, Math.ceil((resetAtMs - now.getTime()) / 1000)),
+    };
+  } catch (error) {
+    console.error("Shared rate limit failed; falling back to memory", error);
+    return checkRateLimit(key, options);
+  }
 }
 
 export function resetRateLimiter(): void {

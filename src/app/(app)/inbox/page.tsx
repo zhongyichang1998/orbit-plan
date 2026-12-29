@@ -27,11 +27,15 @@ export default async function InboxPage() {
     }),
     prisma.wbsTask.findMany({
       where: {
-        project: { workspaceId: auth.activeWorkspace.id },
+        project: {
+          workspaceId: auth.activeWorkspace.id,
+          status: { notIn: ["ARCHIVED", "CANCELLED"] },
+        },
         type: { not: "PHASE" },
       },
       select: TODO_LINKABLE_TASK_SELECT,
       orderBy: [{ projectId: "asc" }, { sortOrder: "asc" }, { wbsCode: "asc" }],
+      take: 300,
     }),
   ]);
 

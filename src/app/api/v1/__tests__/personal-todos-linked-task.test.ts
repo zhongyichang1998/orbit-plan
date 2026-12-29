@@ -118,7 +118,7 @@ describe("GAP-08: personal todos lightweight linked WBS task", () => {
     vi.clearAllMocks();
     requireApiAuthMock.mockResolvedValue({ auth: makeAuth(), response: null });
     projectFindFirstMock.mockResolvedValue({ id: "proj-1" });
-    wbsTaskFindFirstMock.mockResolvedValue({ id: "task-1" });
+    wbsTaskFindFirstMock.mockResolvedValue({ id: "task-1", projectId: "proj-1" });
   });
 
   it("GET returns serialized linkedTask metadata for each todo", async () => {
@@ -174,7 +174,7 @@ describe("GAP-08: personal todos lightweight linked WBS task", () => {
     expect(res.status).toBe(201);
     expect(wbsTaskFindFirstMock).toHaveBeenCalledWith({
       where: { id: "task-1", project: { workspaceId: "ws-1" } },
-      select: { id: true },
+      select: { id: true, projectId: true },
     });
     expect(todoCreateMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -218,7 +218,7 @@ describe("GAP-08: personal todos lightweight linked WBS task", () => {
     expect(res.status).toBe(200);
     expect(wbsTaskFindFirstMock).toHaveBeenCalledWith({
       where: { id: "task-1", project: { workspaceId: "ws-1" } },
-      select: { id: true },
+      select: { id: true, projectId: true },
     });
     expect(todoUpdateMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -265,5 +265,123 @@ describe("GAP-08: personal todos lightweight linked WBS task", () => {
 
     expect(res.status).toBe(400);
     expect(todoUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("POST auto-fills projectId from linkedTask when projectId is omitted or null", async () => {
+    wbsTaskFindFirstMock.mockResolvedValueOnce({
+      id: "task-auto",
+      projectId: "proj-task",
+    });
+    todoCreateMock.mockResolvedValueOnce(
+      makeTodo({
+        projectId: "proj-task",
+        project: { id: "proj-task", code: "PRJ-T", name: "任务归属项目" },
+        linkedTaskId: "task-auto",
+        linkedTask: {
+          ...linkedTask,
+          id: "task-auto",
+          projectId: "proj-task",
+          project: { id: "proj-task", code: "PRJ-T", name: "任务归属项目" },
+        },
+      })
+    );
+
+    const res = await createTodo(
+      jsonRequest("http://localhost/api/v1/personal/todos", "POST", {
+        title: "只关联任务",
+        linkedTaskId: "task-auto",
+      })
+    );
+
+    expect(res.status).toBe(201);
+    expect(projectFindFirstMock).not.toHaveBeenCalled();
+    expect(todoCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          projectId: "proj-task",
+          linkedTaskId: "task-auto",
+        }),
+      })
+    );
+  });
+
+  it("POST rejects a linkedTask whose project conflicts with an explicit projectId (400)", async () => {
+    wbsTaskFindFirstMock.mockResolvedValueOnce({
+      id: "task-2",
+      projectId: "proj-2",
+    });
+
+    const res = await createTodo(
+      jsonRequest("http://localhost/api/v1/personal/todos", "POST", {
+        title: "错配项目与任务",
+        projectId: "proj-1",
+        linkedTaskId: "task-2",
+      })
+    );
+    const payload = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(payload.error).toBe("关联任务不属于所选项目");
+    expect(todoCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("PATCH clears linkedTaskId when projectId is changed or cleared without linkedTaskId", async () => {
+    todoFindFirstMock.mockResolvedValue(makeTodo());
+    todoUpdateMock.mockResolvedValueOnce(
+      makeTodo({
+        projectId: "proj-2",
+        project: { id: "proj-2", code: "PRJ-2", name: "新项目" },
+        linkedTaskId: null,
+        linkedTask: null,
+      })
+    );
+
+    const changed = await patchTodo(
+      jsonRequest("http://localhost/api/v1/personal/todos/todo-1", "PATCH", {
+        projectId: "proj-2",
+      }),
+      { params: Promise.resolve({ todoId: "todo-1" }) }
+    );
+
+    expect(changed.status).toBe(200);
+    expect(projectFindFirstMock).toHaveBeenCalledWith({
+      where: { id: "proj-2", workspaceId: "ws-1" },
+      select: { id: true },
+    });
+    expect(wbsTaskFindFirstMock).not.toHaveBeenCalled();
+    expect(todoUpdateMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          projectId: "proj-2",
+          linkedTaskId: null,
+        }),
+      })
+    );
+
+    todoUpdateMock.mockResolvedValueOnce(
+      makeTodo({
+        projectId: null,
+        project: null,
+        linkedTaskId: null,
+        linkedTask: null,
+      })
+    );
+
+    const cleared = await patchTodo(
+      jsonRequest("http://localhost/api/v1/personal/todos/todo-1", "PATCH", {
+        projectId: null,
+      }),
+      { params: Promise.resolve({ todoId: "todo-1" }) }
+    );
+
+    expect(cleared.status).toBe(200);
+    expect(todoUpdateMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          projectId: null,
+          linkedTaskId: null,
+        }),
+      })
+    );
   });
 });

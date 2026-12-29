@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const queryRawMock = vi.fn();
+const deleteManyMock = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   prisma: {
     $queryRaw: (...args: unknown[]) => queryRawMock(...args),
+    rateLimitBucket: {
+      deleteMany: (...args: unknown[]) => deleteManyMock(...args),
+    },
   },
 }));
 
@@ -67,11 +71,16 @@ describe("rate limiter", () => {
 describe("shared database rate limiter (GAP-09)", () => {
   beforeEach(() => {
     queryRawMock.mockReset();
+    deleteManyMock.mockReset();
+    deleteManyMock.mockResolvedValue({ count: 0 });
+    delete process.env.RATE_LIMIT_STORE;
+    resetRateLimiter();
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-29T00:00:00.000Z"));
   });
 
   afterEach(() => {
+    delete process.env.RATE_LIMIT_STORE;
     vi.useRealTimers();
   });
 
@@ -95,10 +104,13 @@ describe("shared database rate limiter (GAP-09)", () => {
     const sqlText = (call[0] as TemplateStringsArray).join("?");
     expect(sqlText).toContain('INSERT INTO "RateLimitBucket" ("key", "count", "resetAt")');
     expect(sqlText).toContain('ON CONFLICT ("key") DO UPDATE SET');
+    expect(sqlText).toContain('LEAST("RateLimitBucket"."count" + 1, (?)::int)');
     expect(sqlText).toContain('RETURNING "count", "resetAt"');
     expect(call[1]).toBe("login:203.0.113.10:demo@orbitplan.local");
     expect(call[2]).toEqual(new Date("2026-12-29T00:05:00.000Z"));
     expect(call[3]).toEqual(new Date("2026-12-29T00:00:00.000Z"));
+    expect(call[4]).toBe(31);
+    expect(call[5]).toEqual(new Date("2026-12-29T00:00:00.000Z"));
   });
 
   it("blocks when the shared bucket count exceeds the limit and returns retryAfter", async () => {
@@ -118,10 +130,78 @@ describe("shared database rate limiter (GAP-09)", () => {
     });
   });
 
-  it("throws if the atomic upsert unexpectedly returns no row", async () => {
+  it("falls back to memory with console.error when the atomic upsert returns no row", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     queryRawMock.mockResolvedValueOnce([]);
-    await expect(
-      checkRateLimitShared("register:203.0.113.10", { limit: 15, windowMs: 600_000 })
-    ).rejects.toThrow("Rate limit bucket update returned no row");
+
+    const result = await checkRateLimitShared("register:203.0.113.10", {
+      limit: 15,
+      windowMs: 600_000,
+    });
+
+    expect(result).toEqual({
+      allowed: true,
+      remaining: 14,
+      retryAfterSeconds: 0,
+    });
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("returned no row")
+    );
+    errorSpy.mockRestore();
+  });
+
+  it("uses the in-memory limiter when RATE_LIMIT_STORE=memory", async () => {
+    process.env.RATE_LIMIT_STORE = "memory";
+
+    const first = await checkRateLimitShared("login:memory-mode", {
+      limit: 1,
+      windowMs: 5_000,
+    });
+    const second = await checkRateLimitShared("login:memory-mode", {
+      limit: 1,
+      windowMs: 5_000,
+    });
+
+    expect(first).toMatchObject({ allowed: true, remaining: 0 });
+    expect(second).toMatchObject({ allowed: false, remaining: 0 });
+    expect(queryRawMock).not.toHaveBeenCalled();
+    expect(deleteManyMock).not.toHaveBeenCalled();
+  });
+
+  it("falls back to memory with console.error when $queryRaw throws", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    queryRawMock.mockRejectedValueOnce(new Error("database unavailable"));
+
+    const result = await checkRateLimitShared("login:db-down", {
+      limit: 2,
+      windowMs: 60_000,
+    });
+
+    expect(result).toEqual({
+      allowed: true,
+      remaining: 1,
+      retryAfterSeconds: 0,
+    });
+    expect(queryRawMock).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("falling back to memory"),
+      expect.any(Error)
+    );
+    errorSpy.mockRestore();
+  });
+
+  it("opportunistically cleans up expired buckets every 50 shared calls", async () => {
+    queryRawMock.mockResolvedValue([
+      { count: 1, resetAt: new Date("2026-12-29T00:05:00.000Z") },
+    ]);
+
+    for (let i = 0; i < 50; i += 1) {
+      await checkRateLimitShared(`cleanup:${i}`, { limit: 30, windowMs: 300_000 });
+    }
+
+    expect(deleteManyMock).toHaveBeenCalledTimes(1);
+    expect(deleteManyMock).toHaveBeenCalledWith({
+      where: { resetAt: { lte: new Date("2026-12-29T00:00:00.000Z") } },
+    });
   });
 });
