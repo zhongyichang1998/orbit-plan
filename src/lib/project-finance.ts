@@ -37,14 +37,15 @@ export interface ProjectFinanceBundle {
   evm: EvmMetricsDTO;
 }
 
-function selectLeafBaselineTasks(
-  snapshots: Array<{
+export function selectLeafBaselineTasks<
+  T extends {
     wbsCode: string;
-    startDate: Date | null;
-    endDate: Date | null;
-    estimatedHours: number | null;
-  }>
-) {
+    isLeaf?: boolean | null;
+  },
+>(snapshots: T[]): T[] {
+  if (snapshots.some((s) => typeof s.isLeaf === "boolean")) {
+    return snapshots.filter((s) => s.isLeaf === true);
+  }
   const codes = snapshots.map((s) => s.wbsCode);
   return snapshots.filter(
     (s) => !codes.some((other) => other !== s.wbsCode && other.startsWith(`${s.wbsCode}.`))
@@ -284,13 +285,15 @@ export async function loadProjectFinanceBundle(
         where: { isActive: true },
         orderBy: { createdAt: "desc" },
         take: 1,
-        include: {
+        select: {
+          bacSnapshot: true,
           snapshots: {
             select: {
               wbsCode: true,
               startDate: true,
               endDate: true,
               estimatedHours: true,
+              isLeaf: true,
             },
           },
         },
@@ -392,6 +395,7 @@ export async function loadProjectFinanceBundle(
     startDate: project.startDate,
     endDate: project.endDate,
     baselineTasks: baselineLeafTasks,
+    baselineBac: activeBaseline?.bacSnapshot ?? null,
     wbsTasks: leafWbsTasks,
     isOnHold: project.status === "ON_HOLD",
     pausedAt: project.pausedAt,
@@ -460,13 +464,15 @@ export async function loadWorkspacePpmOverview(
             where: { isActive: true },
             orderBy: { createdAt: "desc" },
             take: 1,
-            include: {
+            select: {
+              bacSnapshot: true,
               snapshots: {
                 select: {
                   wbsCode: true,
                   startDate: true,
                   endDate: true,
                   estimatedHours: true,
+                  isLeaf: true,
                 },
               },
             },
@@ -586,6 +592,7 @@ export async function loadWorkspacePpmOverview(
       startDate: p.startDate,
       endDate: p.endDate,
       baselineTasks: baselineLeafTasks,
+      baselineBac: activeBaseline?.bacSnapshot ?? null,
       wbsTasks: leafTasks,
       isOnHold: p.status === "ON_HOLD",
       pausedAt: p.pausedAt,

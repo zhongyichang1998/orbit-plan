@@ -7,6 +7,7 @@ import { canManageProject } from "@/lib/project-access";
 import { assertProjectFinancialWritable, evaluateBudgetCapGate } from "@/lib/project-governance";
 import { serializeBudgetLine } from "@/lib/serializers";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { assertChangeApprovedForGovernance } from "@/lib/change-control";
 import type { ProjectStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -78,13 +79,20 @@ export async function PATCH(
     if (parsed.data.changeRaidItemId) {
       const raid = await prisma.raidItem.findFirst({
         where: { id: parsed.data.changeRaidItemId, projectId, type: "CHANGE" },
-        select: { id: true },
+        select: { id: true, type: true, changeApprovalStatus: true },
       });
       if (!raid) {
         return NextResponse.json(
           { error: "关联的变更单（CHANGE 类型 RAID）不存在" },
           { status: 400 }
         );
+      }
+      const changeCheck = assertChangeApprovedForGovernance({
+        workspaceType: auth.activeWorkspace.type,
+        raid,
+      });
+      if (!changeCheck.ok) {
+        return NextResponse.json({ error: changeCheck.error }, { status: changeCheck.status });
       }
     }
 

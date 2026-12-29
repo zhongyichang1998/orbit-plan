@@ -4,6 +4,9 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { canMutateProjectTasks } from "@/lib/project-access";
 import { parseOptionalDate, serializeRaidItem } from "@/lib/serializers";
+import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { validateChangeApprovalTransition } from "@/lib/change-control";
+import type { ChangeApprovalStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +19,13 @@ const updateRaidSchema = z.object({
   mitigationPlan: z.string().trim().max(2000).nullable().optional(),
   ownerId: z.string().nullable().optional(),
   dueDate: z.string().nullable().optional(),
+  changeApprovalStatus: z
+    .enum(["DRAFT", "SUBMITTED", "APPROVED", "REJECTED", "IMPLEMENTED"])
+    .optional(),
+  impactScheduleDays: z.number().int().nullable().optional(),
+  impactBudget: z.number().nullable().optional(),
+  changeReviewNotes: z.string().trim().max(2000).nullable().optional(),
+  reviewNotes: z.string().trim().max(2000).nullable().optional(),
 });
 
 export async function PATCH(
@@ -49,22 +59,94 @@ export async function PATCH(
     }
 
     const dueDate = parseOptionalDate(parsed.data.dueDate);
+    const isChange = existing.type === "CHANGE";
+    const reviewNotes = parsed.data.changeReviewNotes ?? parsed.data.reviewNotes ?? null;
+    const previousStatus = (existing.changeApprovalStatus ?? "DRAFT") as ChangeApprovalStatus;
+    let nextChangeStatus: ChangeApprovalStatus | undefined;
+    const data: Record<string, unknown> = {
+      ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+      ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
+      ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
+      ...(parsed.data.severity !== undefined ? { severity: parsed.data.severity } : {}),
+      ...(parsed.data.probability !== undefined ? { probability: parsed.data.probability } : {}),
+      ...(parsed.data.mitigationPlan !== undefined
+        ? { mitigationPlan: parsed.data.mitigationPlan }
+        : {}),
+      ...(parsed.data.ownerId !== undefined ? { ownerId: parsed.data.ownerId } : {}),
+      ...(dueDate !== undefined ? { dueDate } : {}),
+    };
+
+    if (isChange) {
+      if (parsed.data.impactScheduleDays !== undefined) {
+        data.impactScheduleDays = parsed.data.impactScheduleDays;
+      }
+      if (parsed.data.impactBudget !== undefined) {
+        data.impactBudget = parsed.data.impactBudget;
+      }
+      if (parsed.data.changeApprovalStatus !== undefined) {
+        const next = parsed.data.changeApprovalStatus;
+        const check = validateChangeApprovalTransition({
+          workspaceType: auth.activeWorkspace.type,
+          currentStatus: previousStatus,
+          nextStatus: next,
+          canManagePortfolio: auth.permissions.canManagePortfolio,
+          reviewNotes,
+        });
+        if (!check.ok) {
+          return NextResponse.json({ error: check.error }, { status: check.status });
+        }
+        nextChangeStatus = next;
+        data.changeApprovalStatus = next;
+        if (next === "APPROVED" || next === "REJECTED") {
+          data.changeReviewedById = auth.user.id;
+          data.changeReviewedAt = new Date();
+          data.changeReviewNotes = reviewNotes?.trim() || null;
+        } else if (parsed.data.changeReviewNotes !== undefined) {
+          data.changeReviewNotes = reviewNotes?.trim() || null;
+        }
+      } else if (parsed.data.changeReviewNotes !== undefined) {
+        data.changeReviewNotes = reviewNotes?.trim() || null;
+      }
+    }
+
     const updated = await prisma.raidItem.update({
       where: { id: itemId },
-      data: {
-        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
-        ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
-        ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
-        ...(parsed.data.severity !== undefined ? { severity: parsed.data.severity } : {}),
-        ...(parsed.data.probability !== undefined ? { probability: parsed.data.probability } : {}),
-        ...(parsed.data.mitigationPlan !== undefined
-          ? { mitigationPlan: parsed.data.mitigationPlan }
-          : {}),
-        ...(parsed.data.ownerId !== undefined ? { ownerId: parsed.data.ownerId } : {}),
-        ...(dueDate !== undefined ? { dueDate } : {}),
+      data,
+      include: {
+        owner: { select: { id: true, name: true, email: true } },
+        changeReviewedBy: { select: { id: true, name: true, email: true } },
       },
-      include: { owner: { select: { id: true, name: true, email: true } } },
     });
+
+    const changeActionMap: Partial<Record<ChangeApprovalStatus, string>> = {
+      SUBMITTED: "CHANGE_SUBMITTED",
+      APPROVED: "CHANGE_APPROVED",
+      REJECTED: "CHANGE_REJECTED",
+      IMPLEMENTED: "CHANGE_IMPLEMENTED",
+    };
+    const changeAction = nextChangeStatus ? changeActionMap[nextChangeStatus] : undefined;
+    if (isChange && changeAction) {
+      await emitGovernanceEvent({
+        audit: {
+          workspaceId: auth.activeWorkspace.id,
+          actorId: auth.user.id,
+          action: changeAction,
+          entityType: "RAID",
+          entityId: updated.id,
+          entityLabel: updated.code,
+          summary: `变更单「${updated.code} ${updated.title}」状态更新为 ${nextChangeStatus}`,
+          metadata: {
+            projectId,
+            fromStatus: previousStatus,
+            toStatus: nextChangeStatus,
+            impactScheduleDays: updated.impactScheduleDays ?? null,
+            impactBudget: updated.impactBudget ?? null,
+            changeReviewNotes: updated.changeReviewNotes ?? null,
+          },
+          ...getRequestAuditMeta(req),
+        },
+      });
+    }
 
     return NextResponse.json({ item: serializeRaidItem(updated) });
   } catch (error) {

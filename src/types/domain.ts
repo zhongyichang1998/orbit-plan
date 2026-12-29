@@ -32,6 +32,8 @@ export type RaidType = "RISK" | "ASSUMPTION" | "ISSUE" | "DECISION" | "CHANGE";
 
 export type RaidStatus = "OPEN" | "IN_PROGRESS" | "MITIGATED" | "RESOLVED" | "CLOSED";
 
+export type ChangeApprovalStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "IMPLEMENTED";
+
 export type ImpactLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 
 export type DeliverableStatus =
@@ -274,6 +276,17 @@ export interface BaselineSnapshotDTO {
   endDate: string | null;
   progress: number;
   estimatedHours: number | null;
+  isLeaf?: boolean | null;
+}
+
+export interface BaselineBudgetSnapshotDTO {
+  id: string;
+  baselineId: string;
+  budgetLineId: string | null;
+  name: string;
+  type: BudgetType;
+  category: BudgetCategory;
+  plannedAmount: number;
 }
 
 export interface ProjectBaselineDTO {
@@ -282,10 +295,17 @@ export interface ProjectBaselineDTO {
   name: string;
   description: string | null;
   isActive: boolean;
+  bacSnapshot?: number | null;
+  changeRaidItemId?: string | null;
+  changeRaidItem?: { id: string; code: string; title: string } | null;
+  rebaselineReason?: string | null;
+  approvedById?: string | null;
+  approvedBy?: ProjectOwnerDTO | null;
   createdById: string | null;
   createdBy: ProjectOwnerDTO | null;
   createdAt: string;
   snapshots: BaselineSnapshotDTO[];
+  budgetSnapshots?: BaselineBudgetSnapshotDTO[];
 }
 
 export interface RaidItemDTO {
@@ -302,6 +322,13 @@ export interface RaidItemDTO {
   ownerId: string | null;
   owner: ProjectOwnerDTO | null;
   dueDate: string | null;
+  changeApprovalStatus?: ChangeApprovalStatus | null;
+  impactScheduleDays?: number | null;
+  impactBudget?: number | null;
+  changeReviewedById?: string | null;
+  changeReviewedBy?: ProjectOwnerDTO | null;
+  changeReviewedAt?: string | null;
+  changeReviewNotes?: string | null;
   createdAt: string;
   updatedAt: string;
   project?: {
@@ -347,6 +374,10 @@ export interface StatusReportDTO {
   evmHealthSnapshot?: EvmHealth | null;
   cpiSnapshot?: number | null;
   spiSnapshot?: number | null;
+  approvedLaborCostSnapshot?: number | null;
+  pendingLaborCostSnapshot?: number | null;
+  cpiWithPendingSnapshot?: number | null;
+  unestimatedLeafCountSnapshot?: number | null;
   ragOverrideReason?: string | null;
   authorId: string | null;
   author: ProjectOwnerDTO | null;
@@ -1053,6 +1084,16 @@ export interface EvmMetricsDTO {
   schedulePlannedPct: number;
   pvBasis?: "BASELINE" | "WBS" | "LINEAR" | "FROZEN";
   pvFrozen?: boolean;
+  baselineBac?: number | null;
+  pvBacSource?: "BASELINE_BAC" | "LIVE_BAC";
+  acWithPending?: number;
+  cpiWithPending?: number;
+  cvWithPending?: number;
+  pendingLaborSharePct?: number;
+  healthWithPending?: EvmHealth;
+  leafTaskCount?: number;
+  unestimatedLeafCount?: number;
+  estimateCoveragePct?: number;
   pv: number;
   ev: number;
   ac: number;

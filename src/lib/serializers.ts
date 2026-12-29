@@ -1,6 +1,7 @@
 import type {
   AllocationStatus,
   AuditLogDTO,
+  BaselineBudgetSnapshotDTO,
   BaselineSnapshotDTO,
   BudgetCategory,
   BudgetLineDTO,
@@ -241,6 +242,7 @@ export function serializeBaselineSnapshot(s: {
   endDate: Date | null;
   progress: number;
   estimatedHours: number | null;
+  isLeaf?: boolean | null;
 }): BaselineSnapshotDTO {
   return {
     id: s.id,
@@ -252,6 +254,7 @@ export function serializeBaselineSnapshot(s: {
     endDate: toIsoOrNull(s.endDate),
     progress: s.progress,
     estimatedHours: s.estimatedHours,
+    isLeaf: s.isLeaf ?? null,
   };
 }
 
@@ -261,6 +264,12 @@ export function serializeBaseline(b: {
   name: string;
   description: string | null;
   isActive: boolean;
+  bacSnapshot?: number | null;
+  changeRaidItemId?: string | null;
+  changeRaidItem?: { id: string; code: string; title: string } | null;
+  rebaselineReason?: string | null;
+  approvedById?: string | null;
+  approvedBy?: { id: string; name: string; email: string } | null;
   createdById: string | null;
   createdBy?: { id: string; name: string; email: string } | null;
   createdAt: Date;
@@ -274,6 +283,16 @@ export function serializeBaseline(b: {
     endDate: Date | null;
     progress: number;
     estimatedHours: number | null;
+    isLeaf?: boolean | null;
+  }>;
+  budgetSnapshots?: Array<{
+    id: string;
+    baselineId: string;
+    budgetLineId: string | null;
+    name: string;
+    type: string;
+    category: string;
+    plannedAmount: number;
   }>;
 }): ProjectBaselineDTO {
   return {
@@ -282,10 +301,25 @@ export function serializeBaseline(b: {
     name: b.name,
     description: b.description,
     isActive: b.isActive,
+    bacSnapshot: b.bacSnapshot ?? null,
+    changeRaidItemId: b.changeRaidItemId ?? null,
+    changeRaidItem: b.changeRaidItem ?? null,
+    rebaselineReason: b.rebaselineReason ?? null,
+    approvedById: b.approvedById ?? null,
+    approvedBy: b.approvedBy ?? null,
     createdById: b.createdById,
     createdBy: b.createdBy ?? null,
     createdAt: b.createdAt.toISOString(),
     snapshots: (b.snapshots ?? []).map(serializeBaselineSnapshot),
+    budgetSnapshots: (b.budgetSnapshots ?? []).map((snap) => ({
+      id: snap.id,
+      baselineId: snap.baselineId,
+      budgetLineId: snap.budgetLineId,
+      name: snap.name,
+      type: snap.type as BudgetType,
+      category: snap.category as BudgetCategory,
+      plannedAmount: snap.plannedAmount,
+    } satisfies BaselineBudgetSnapshotDTO)),
   };
 }
 
@@ -303,6 +337,13 @@ export function serializeRaidItem(item: {
   ownerId: string | null;
   owner?: { id: string; name: string; email: string } | null;
   dueDate: Date | null;
+  changeApprovalStatus?: string | null;
+  impactScheduleDays?: number | null;
+  impactBudget?: number | null;
+  changeReviewedById?: string | null;
+  changeReviewedBy?: { id: string; name: string; email: string } | null;
+  changeReviewedAt?: Date | null;
+  changeReviewNotes?: string | null;
   createdAt: Date;
   updatedAt: Date;
   project?: { id: string; code: string; name: string };
@@ -321,6 +362,13 @@ export function serializeRaidItem(item: {
     ownerId: item.ownerId,
     owner: item.owner ?? null,
     dueDate: toIsoOrNull(item.dueDate),
+    changeApprovalStatus: (item.changeApprovalStatus as RaidItemDTO["changeApprovalStatus"]) ?? null,
+    impactScheduleDays: item.impactScheduleDays ?? null,
+    impactBudget: item.impactBudget ?? null,
+    changeReviewedById: item.changeReviewedById ?? null,
+    changeReviewedBy: item.changeReviewedBy ?? null,
+    changeReviewedAt: toIsoOrNull(item.changeReviewedAt),
+    changeReviewNotes: item.changeReviewNotes ?? null,
     createdAt: item.createdAt.toISOString(),
     updatedAt: item.updatedAt.toISOString(),
     project: item.project,
@@ -382,6 +430,10 @@ export function serializeStatusReport(report: {
   evmHealthSnapshot?: string | null;
   cpiSnapshot?: number | null;
   spiSnapshot?: number | null;
+  approvedLaborCostSnapshot?: number | null;
+  pendingLaborCostSnapshot?: number | null;
+  cpiWithPendingSnapshot?: number | null;
+  unestimatedLeafCountSnapshot?: number | null;
   ragOverrideReason?: string | null;
   authorId: string | null;
   author?: { id: string; name: string; email: string } | null;
@@ -405,6 +457,10 @@ export function serializeStatusReport(report: {
     evmHealthSnapshot: (report.evmHealthSnapshot as EvmHealth | null) ?? null,
     cpiSnapshot: report.cpiSnapshot ?? null,
     spiSnapshot: report.spiSnapshot ?? null,
+    approvedLaborCostSnapshot: report.approvedLaborCostSnapshot ?? null,
+    pendingLaborCostSnapshot: report.pendingLaborCostSnapshot ?? null,
+    cpiWithPendingSnapshot: report.cpiWithPendingSnapshot ?? null,
+    unestimatedLeafCountSnapshot: report.unestimatedLeafCountSnapshot ?? null,
     ragOverrideReason: report.ragOverrideReason ?? null,
     authorId: report.authorId,
     author: report.author ?? null,

@@ -80,6 +80,16 @@ export function evaluateKillCriteria(
   const reasons: string[] = [];
   if (evm.ac > 0 && evm.cpi < 0.75) {
     reasons.push(`CPI ${evm.cpi.toFixed(2)} < 0.75（成本严重超支）`);
+  } else if (
+    typeof evm.acWithPending === "number" &&
+    evm.acWithPending > 0 &&
+    evm.cpi >= 0.75 &&
+    typeof evm.cpiWithPending === "number" &&
+    evm.cpiWithPending < 0.75
+  ) {
+    reasons.push(
+      `含待批工时 CPI ${evm.cpiWithPending.toFixed(2)} < 0.75（待批人工成本 ¥${Math.round(evm.pendingLaborCost).toLocaleString("zh-CN")} 尚未审批入账，审批后可能触发熔断）`
+    );
   }
   if (evm.pv > 0 && evm.spi < 0.75) {
     reasons.push(`SPI ${evm.spi.toFixed(2)} < 0.75（进度严重滞后）`);

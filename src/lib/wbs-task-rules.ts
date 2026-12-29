@@ -56,3 +56,36 @@ export function getTaskTypeChangeError(params: {
   }
   return null;
 }
+
+/**
+ * Surface effort/progress anomalies on leaf task updates without blocking the write.
+ */
+export function evaluateTaskProgressEffortWarnings(params: {
+  progress: number;
+  estimatedHours?: number | null;
+  loggedHours: number;
+}): string[] {
+  const { progress, estimatedHours, loggedHours } = params;
+  const warnings: string[] = [];
+  if (
+    estimatedHours !== null &&
+    estimatedHours !== undefined &&
+    estimatedHours > 0 &&
+    progress < 100 &&
+    loggedHours >= estimatedHours * 1.5
+  ) {
+    warnings.push(
+      `累计已登记工时 ${loggedHours}h 已达估算工时 ${estimatedHours}h 的 150%，请复核估算或任务进度`
+    );
+  }
+  if (
+    progress >= 80 &&
+    estimatedHours !== null &&
+    estimatedHours !== undefined &&
+    estimatedHours >= 8 &&
+    loggedHours === 0
+  ) {
+    warnings.push(`任务进度已达 ${progress}% 但尚未登记任何工时，请确认工时填报`);
+  }
+  return warnings;
+}

@@ -1,5 +1,6 @@
 import { differenceInCalendarDays, startOfDay } from "date-fns";
 import type { BaselineSnapshotDTO, BaselineTaskVarianceDTO } from "@/types/domain";
+import { selectTrueLeafTasks } from "@/lib/project-governance";
 
 export interface BaselineCompareTask {
   id: string;
@@ -69,17 +70,19 @@ export function computeBaselineComparison(
     const progressVariance = task.progress - snap.progress;
 
     let varianceStatus: BaselineTaskVarianceDTO["varianceStatus"] = "ON_TRACK";
-    if (endVarianceDays !== null) {
-      if (endVarianceDays > 0) {
-        varianceStatus = "DELAYED";
-        delayedCount += 1;
-        if (endVarianceDays > maxDelayDays) maxDelayDays = endVarianceDays;
-      } else if (endVarianceDays < 0) {
-        varianceStatus = "AHEAD";
-        aheadCount += 1;
-      } else {
-        onTrackCount += 1;
-      }
+    if (endVarianceDays !== null && endVarianceDays > 0) {
+      varianceStatus = "DELAYED";
+      delayedCount += 1;
+      if (endVarianceDays > maxDelayDays) maxDelayDays = endVarianceDays;
+    } else if (
+      (endVarianceDays === null || endVarianceDays === 0) &&
+      progressVariance < -10
+    ) {
+      varianceStatus = "DELAYED";
+      delayedCount += 1;
+    } else if (endVarianceDays !== null && endVarianceDays < 0) {
+      varianceStatus = "AHEAD";
+      aheadCount += 1;
     } else {
       onTrackCount += 1;
     }
@@ -99,5 +102,75 @@ export function computeBaselineComparison(
   return {
     byTaskId,
     summary: { delayedCount, aheadCount, onTrackCount, maxDelayDays },
+  };
+}
+
+export interface BaselineStructureDriftSnapshot {
+  taskId: string;
+  wbsCode?: string | null;
+  isLeaf?: boolean | null;
+}
+
+export interface BaselineStructureDriftTask {
+  id: string;
+  parentId?: string | null;
+  type: string;
+}
+
+export interface BaselineStructureDriftResult {
+  addedTaskCount: number;
+  removedTaskCount: number;
+  leafRoleChangedCount: number;
+  totalDriftCount: number;
+}
+
+/**
+ * Compare a baseline snapshot's structure (task set + leaf roles) with current WBS tasks.
+ * Legacy snapshots without isLeaf fall back to wbsCode prefix nesting.
+ */
+export function detectBaselineStructureDrift(
+  snapshots: BaselineStructureDriftSnapshot[],
+  currentTasks: BaselineStructureDriftTask[]
+): BaselineStructureDriftResult {
+  const snapshotIds = new Set(snapshots.map((s) => s.taskId));
+  const currentIds = new Set(currentTasks.map((t) => t.id));
+
+  const hasExplicitLeaf = snapshots.some((s) => typeof s.isLeaf === "boolean");
+  const snapshotLeaf = new Map<string, boolean>();
+  if (hasExplicitLeaf) {
+    for (const s of snapshots) snapshotLeaf.set(s.taskId, s.isLeaf === true);
+  } else {
+    const codes = snapshots.map((s) => ({ id: s.taskId, code: s.wbsCode?.trim() ?? "" }));
+    for (const s of codes) {
+      const hasNestedChild =
+        s.code.length > 0 &&
+        codes.some((other) => other.id !== s.id && other.code.startsWith(`${s.code}.`));
+      snapshotLeaf.set(s.id, !hasNestedChild);
+    }
+  }
+
+  const currentLeafIds = new Set(selectTrueLeafTasks(currentTasks).map((t) => t.id));
+
+  let addedTaskCount = 0;
+  for (const id of currentIds) {
+    if (!snapshotIds.has(id)) addedTaskCount += 1;
+  }
+  let removedTaskCount = 0;
+  for (const id of snapshotIds) {
+    if (!currentIds.has(id)) removedTaskCount += 1;
+  }
+  let leafRoleChangedCount = 0;
+  for (const id of currentIds) {
+    if (!snapshotIds.has(id)) continue;
+    const before = snapshotLeaf.get(id) === true;
+    const after = currentLeafIds.has(id);
+    if (before !== after) leafRoleChangedCount += 1;
+  }
+
+  return {
+    addedTaskCount,
+    removedTaskCount,
+    leafRoleChangedCount,
+    totalDriftCount: addedTaskCount + removedTaskCount + leafRoleChangedCount,
   };
 }

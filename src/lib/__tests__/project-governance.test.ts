@@ -575,3 +575,39 @@ describe("v1.2-1 assertProjectFinancialWritable", () => {
     ).toEqual({ ok: true });
   });
 });
+
+describe("v1.2-4 report RAG override pending-labor health", () => {
+  it("blocks GREEN reports when healthWithPending is CRITICAL without override reason", () => {
+    expect(
+      evaluateReportRagOverride({
+        evmHealth: "HEALTHY",
+        cpi: 1.0,
+        spi: 1.0,
+        healthWithPending: "CRITICAL",
+        cpiWithPending: 0.62,
+        overallRag: "GREEN",
+        ragOverrideReason: "  ",
+      })
+    ).toMatchObject({ ok: false, status: 400 });
+
+    expect(
+      evaluateReportRagOverride({
+        evmHealth: "HEALTHY",
+        cpi: 1.0,
+        spi: 1.0,
+        healthWithPending: "CRITICAL",
+        cpiWithPending: 0.62,
+        overallRag: "GREEN",
+        ragOverrideReason: "待批工时下周完成审批，已确认无额外预算缺口",
+      })
+    ).toEqual({ ok: true });
+
+    expect(
+      evaluateReportRagOverride({
+        evmHealth: "HEALTHY",
+        healthWithPending: "CRITICAL",
+        overallRag: "AMBER",
+      })
+    ).toEqual({ ok: true });
+  });
+});

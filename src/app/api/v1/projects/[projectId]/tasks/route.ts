@@ -154,12 +154,7 @@ export async function POST(
           assigneeId: parsed.data.assigneeId === undefined ? null : parsed.data.assigneeId,
           startDate,
           endDate: parsed.data.type === "MILESTONE" ? startDate : endDate,
-          estimatedHours:
-            parsed.data.estimatedHours !== undefined
-              ? parsed.data.estimatedHours
-              : parsed.data.type === "MILESTONE"
-                ? 4
-                : 8,
+          estimatedHours: parsed.data.estimatedHours ?? null,
           progress,
         },
       });
