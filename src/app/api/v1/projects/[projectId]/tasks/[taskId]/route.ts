@@ -8,6 +8,7 @@ import { recalculateProjectRollups, wouldCreateCycle } from "@/lib/wbs-rollup";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import { canMutateProjectTasks, ensureProjectMember } from "@/lib/project-access";
 import { computeCascadeDateUpdates } from "@/lib/cpm";
+import { getTaskTypeChangeError, resolveTaskLeafStatusProgress } from "@/lib/wbs-task-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -91,31 +92,28 @@ export async function PATCH(
     const nextType = parsed.data.type ?? existing.type;
 
     const childCount = await prisma.wbsTask.count({ where: { parentId: taskId } });
-    let nextStatus = parsed.data.status ?? existing.status;
-    let nextProgress = parsed.data.progress;
-
-    if (childCount === 0) {
-      if (parsed.data.status !== undefined && parsed.data.progress === undefined) {
-        if (parsed.data.status === "DONE") nextProgress = 100;
-        else if (parsed.data.status === "TODO") nextProgress = 0;
-        else if (parsed.data.status === "IN_PROGRESS" && (existing.progress === 0 || existing.progress === 100)) {
-          nextProgress = 50;
-        } else if (parsed.data.status === "IN_REVIEW" && (existing.progress < 80 || existing.progress === 100)) {
-          nextProgress = 85;
-        }
-      } else if (parsed.data.progress !== undefined && parsed.data.status === undefined) {
-        if (parsed.data.progress === 100) nextStatus = "DONE";
-        else if (parsed.data.progress === 0) nextStatus = "TODO";
-        else if (existing.status === "TODO" || existing.status === "DONE") {
-          nextStatus = "IN_PROGRESS";
-        }
-      } else if (parsed.data.status !== undefined && parsed.data.progress !== undefined) {
-        if (parsed.data.progress === 100) nextStatus = "DONE";
-        else if (parsed.data.progress === 0) nextStatus = "TODO";
-        else if (parsed.data.status === "DONE") nextProgress = 100;
-        else if (parsed.data.status === "TODO") nextProgress = 0;
-      }
+    if (parsed.data.type !== undefined && parsed.data.type !== existing.type) {
+      const deliverableCount =
+        existing.type === "MILESTONE"
+          ? await prisma.deliverable.count({ where: { projectId, taskId } })
+          : 0;
+      const typeError = getTaskTypeChangeError({
+        existingType: existing.type,
+        nextType: parsed.data.type,
+        childCount,
+        deliverableCount,
+      });
+      if (typeError) return NextResponse.json({ error: typeError }, { status: 400 });
     }
+
+    const leaf = resolveTaskLeafStatusProgress({
+      existingStatus: existing.status,
+      existingProgress: existing.progress,
+      requestedStatus: parsed.data.status,
+      requestedProgress: parsed.data.progress,
+    });
+    const nextStatus = childCount === 0 ? leaf.nextStatus : (parsed.data.status ?? existing.status);
+    const nextProgress = childCount === 0 ? leaf.nextProgress : parsed.data.progress;
 
     // Deliverable gates Milestone completion
     if (

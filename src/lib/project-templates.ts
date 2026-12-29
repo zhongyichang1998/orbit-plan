@@ -1,5 +1,7 @@
-import { addDays, startOfDay } from "date-fns";
+import { addUtcDays, toUtcDay } from "@/lib/work-calendar";
 import type { Priority, ProjectTemplate, TaskStatus, TaskType } from "@/types/domain";
+
+export type WbsPlanTemplateKey = "AGILE" | "WATERFALL" | "STANDARD_5_PHASE";
 
 export interface TemplateTaskNode {
   title: string;
@@ -14,7 +16,7 @@ export interface TemplateTaskNode {
 }
 
 export function buildTemplateTasks(
-  template: ProjectTemplate,
+  template: ProjectTemplate | WbsPlanTemplateKey,
   baseStartDate: Date = new Date()
 ): Array<
   Omit<TemplateTaskNode, "startOffsetDays" | "endOffsetDays" | "children"> & {
@@ -30,7 +32,7 @@ export function buildTemplateTasks(
     >;
   }
 > {
-  const anchor = startOfDay(baseStartDate);
+  const anchor = toUtcDay(baseStartDate) ?? toUtcDay(new Date())!;
 
   let rawNodes: TemplateTaskNode[] = [];
 
@@ -212,6 +214,79 @@ export function buildTemplateTasks(
         ],
       },
     ];
+  } else if (template === "STANDARD_5_PHASE") {
+    const phaseSpecs: Array<{
+      title: string;
+      start: number;
+      children: Array<[string, TaskType, Priority, number, number, number]>;
+    }> = [
+      {
+        title: "阶段 1：立项规划",
+        start: 0,
+        children: [
+          ["项目立项与章程编制", "TASK", "HIGH", 0, 3, 16],
+          ["范围界定与干系人规划", "TASK", "HIGH", 2, 7, 16],
+          ["立项评审里程碑", "MILESTONE", "URGENT", 9, 9, 4],
+        ],
+      },
+      {
+        title: "阶段 2：需求设计",
+        start: 10,
+        children: [
+          ["业务调研与需求蓝图", "TASK", "HIGH", 10, 15, 24],
+          ["原型设计与技术方案设计", "TASK", "HIGH", 14, 22, 32],
+          ["需求与设计评审里程碑", "MILESTONE", "URGENT", 24, 24, 4],
+        ],
+      },
+      {
+        title: "阶段 3：开发实现",
+        start: 25,
+        children: [
+          ["核心架构搭建与接口开发", "TASK", "HIGH", 25, 36, 64],
+          ["业务功能开发与单元测试", "TASK", "HIGH", 30, 45, 72],
+          ["联调与代码评审里程碑", "MILESTONE", "HIGH", 49, 49, 6],
+        ],
+      },
+      {
+        title: "阶段 4：测试验收",
+        start: 50,
+        children: [
+          ["系统集成与回归测试", "TASK", "HIGH", 50, 59, 40],
+          ["性能安全测试与缺陷修复", "TASK", "HIGH", 55, 64, 32],
+          ["UAT 用户验收里程碑", "MILESTONE", "URGENT", 69, 69, 8],
+        ],
+      },
+      {
+        title: "阶段 5：上线收尾",
+        start: 70,
+        children: [
+          ["生产发布与用户培训", "TASK", "HIGH", 70, 75, 24],
+          ["上线切换里程碑", "MILESTONE", "URGENT", 76, 76, 4],
+          ["项目复盘与运维移交", "TASK", "MEDIUM", 77, 84, 12],
+        ],
+      },
+    ];
+    rawNodes = phaseSpecs.map((phase) => {
+      const children: TemplateTaskNode[] = phase.children.map(
+        ([title, type, priority, startOffsetDays, endOffsetDays, estimatedHours]) => ({
+          title,
+          type,
+          priority,
+          startOffsetDays,
+          endOffsetDays,
+          estimatedHours,
+        })
+      );
+      return {
+        title: phase.title,
+        type: "PHASE" as TaskType,
+        priority: "HIGH" as Priority,
+        startOffsetDays: phase.start,
+        endOffsetDays: Math.max(...children.map((c) => c.endOffsetDays)),
+        estimatedHours: 0,
+        children,
+      };
+    });
   }
 
   return rawNodes.map((node) => {
@@ -223,8 +298,8 @@ export function buildTemplateTasks(
       priority: child.priority ?? "MEDIUM",
       assigneeId: null as null,
       estimatedHours: child.estimatedHours,
-      startDate: addDays(anchor, child.startOffsetDays),
-      endDate: addDays(anchor, child.endOffsetDays),
+      startDate: addUtcDays(anchor, child.startOffsetDays),
+      endDate: addUtcDays(anchor, child.endOffsetDays),
     }));
 
     const hasChildren = children.length > 0;
@@ -233,10 +308,10 @@ export function buildTemplateTasks(
       : node.estimatedHours;
     const startDate = hasChildren
       ? new Date(Math.min(...children.map((c) => c.startDate.getTime())))
-      : addDays(anchor, node.startOffsetDays);
+      : addUtcDays(anchor, node.startOffsetDays);
     const endDate = hasChildren
       ? new Date(Math.max(...children.map((c) => c.endDate.getTime())))
-      : addDays(anchor, node.endOffsetDays);
+      : addUtcDays(anchor, node.endOffsetDays);
 
     return {
       title: node.title,

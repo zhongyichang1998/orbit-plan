@@ -141,7 +141,6 @@ export function ProjectsClient({
       setProjects((prev) => [created, ...prev]);
       setCreateOpen(false);
       router.push(`/projects/${created.id}`);
-      router.refresh();
     } catch {
       setFormError("网络异常，请重试");
     } finally {
@@ -579,7 +578,6 @@ export function ProjectsClient({
         isPersonal={isPersonal}
         onUpdated={(updated) => {
           setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-          router.refresh();
         }}
       />
     </div>
