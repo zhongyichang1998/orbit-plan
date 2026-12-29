@@ -4,11 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Orbit, Sparkles } from "lucide-react";
+import { Info, Orbit, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ThemeSwitcher } from "@/components/ui/theme-switcher";
+import { findDemoAccount, resolveDemoAccountParam } from "@/lib/demo-accounts";
 
 function LoginForm() {
   const router = useRouter();
@@ -48,12 +49,17 @@ function LoginForm() {
     [router]
   );
 
+  const demoAccount = React.useMemo(
+    () => resolveDemoAccountParam(searchParams.get("demo")),
+    [searchParams]
+  );
+  const quickAccount = demoAccount ?? findDemoAccount("owner");
+
   React.useEffect(() => {
-    if (searchParams.get("demo") === "1") {
-      setEmail("demo@orbitplan.local");
-      setPassword("Orbit1234!");
-    }
-  }, [searchParams]);
+    if (!demoAccount) return;
+    setEmail(demoAccount.email);
+    setPassword(demoAccount.password);
+  }, [demoAccount]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,6 +92,14 @@ function LoginForm() {
           <CardDescription>使用邮箱和密码进入你的个人与企业工作空间</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {demoAccount ? (
+            <div className="flex items-start gap-2 rounded-[10px] border border-[var(--status-info-border)] bg-[var(--status-info-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--status-info)]">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                已为你预填：{demoAccount.name} · {demoAccount.roleLabel} 演示账号，直接点击登录即可体验
+              </span>
+            </div>
+          ) : null}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="login-email" className="text-xs font-medium text-[var(--foreground)]">
@@ -147,18 +161,28 @@ function LoginForm() {
             variant="secondary"
             className="w-full"
             disabled={loading}
-            onClick={() => performLogin("demo@orbitplan.local", "Orbit1234!")}
+            onClick={() => performLogin(quickAccount.email, quickAccount.password)}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            使用演示账号体验（张明 · 个人+企业）
+            {demoAccount
+              ? `以${demoAccount.name} · ${demoAccount.roleLabel} 演示账号直接登录`
+              : "使用演示账号体验（张明 · 个人+企业）"}
           </Button>
 
-          <p className="pt-1 text-center text-xs text-[var(--muted-foreground)]">
-            还没有账号？{" "}
-            <Link href="/register" className="font-medium text-[var(--primary)] hover:underline">
-              立即免费注册
-            </Link>
-          </p>
+          <div className="space-y-1.5 pt-1 text-center text-xs text-[var(--muted-foreground)]">
+            <p>
+              还没有账号？{" "}
+              <Link href="/register" className="font-medium text-[var(--primary)] hover:underline">
+                立即免费注册
+              </Link>
+            </p>
+            <p>
+              初次了解星轨？{" "}
+              <Link href="/guide" className="font-medium text-[var(--primary)] hover:underline">
+                查看《产品使用手册》
+              </Link>
+            </p>
+          </div>
         </CardContent>
       </Card>
     </div>

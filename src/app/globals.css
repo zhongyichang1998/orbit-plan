@@ -565,3 +565,106 @@ html.theme-transitioning *::after {
     transition: none !important;
   }
 }
+
+/* ----------------------------------------------------------------------------
+   6. Print Stylesheet — /guide 出版级 PDF 导出
+   强制浅色打印变量（深色模式下点打印同样输出白底深字）、隐藏 .no-print、
+   取消粘性定位 / 动画 / 阴影，并避免卡片与表格行跨页被拦腰截断。
+   ---------------------------------------------------------------------------- */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm;
+  }
+
+  html,
+  html[data-appearance],
+  html[data-accent],
+  html[data-appearance][data-accent] {
+    --background: #ffffff;
+    --background-personal: #ffffff;
+    --foreground: #14161a;
+    --card: #ffffff;
+    --card-solid: #ffffff;
+    --card-elevated: #ffffff;
+    --card-foreground: #14161a;
+    --muted: #f4f3ef;
+    --muted-hover: #ecebe5;
+    --muted-foreground: #3f4450;
+    --subtle-foreground: #5c6370;
+    --border: rgba(24, 24, 27, 0.16);
+    --border-strong: rgba(24, 24, 27, 0.26);
+    --topbar-bg: #ffffff;
+    --sidebar-bg: #ffffff;
+    --pill-active-bg: #ffffff;
+    --pill-active-shadow: none;
+    --specular-top: transparent;
+    --shadow-sm: none;
+    --shadow-card: none;
+    --shadow-card-hover: none;
+    --shadow-float: none;
+    --shadow-primary: none;
+    --primary: #363ec9;
+    --primary-hover: #363ec9;
+    --primary-foreground: #ffffff;
+    --secondary: #eef0fd;
+    --secondary-foreground: #2f36b5;
+    --ring: #6366f1;
+    --status-success: #15803d;
+    --status-success-bg: rgba(21, 128, 61, 0.08);
+    --status-success-border: rgba(21, 128, 61, 0.28);
+    --status-warning: #92400e;
+    --status-warning-bg: rgba(180, 83, 9, 0.08);
+    --status-warning-border: rgba(180, 83, 9, 0.28);
+    --status-danger: #be123c;
+    --status-danger-bg: rgba(190, 18, 60, 0.08);
+    --status-danger-border: rgba(190, 18, 60, 0.26);
+    --status-info: #075985;
+    --status-info-bg: rgba(3, 105, 161, 0.08);
+    --status-info-border: rgba(3, 105, 161, 0.26);
+    --status-neutral: #525763;
+    --status-neutral-bg: #f2f0eb;
+    --status-neutral-border: rgba(24, 24, 27, 0.14);
+    --skeleton-a: #ffffff;
+    --skeleton-b: #ffffff;
+    color-scheme: light;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #14161a !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    animation: none !important;
+    transition: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  /* 取消粘性 / 固定定位，避免分页时导航与目录重复或遮挡正文 */
+  .sticky,
+  .fixed {
+    position: static !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+}

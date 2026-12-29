@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   ArrowRight,
+  BookOpen,
   Building2,
   CalendarDays,
   CheckCircle2,
@@ -72,6 +73,14 @@ export default async function HomePage() {
               <Database className="h-3 w-3" />
               {dbConnected ? "数据库已就绪" : "数据库未连接"}
             </Badge>
+            <Link
+              href="/guide"
+              aria-label="使用手册"
+              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">使用手册</span>
+            </Link>
             <ThemeSwitcher compact className="sm:hidden" />
             <ThemeSwitcher className="hidden sm:inline-flex" />
             <Link
@@ -113,6 +122,13 @@ export default async function HomePage() {
                 className="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--card-solid)] px-6 text-sm font-medium text-[var(--foreground)] shadow-[var(--shadow-sm)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--muted)]"
               >
                 创建专属账号
+              </Link>
+              <Link
+                href="/guide"
+                className="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--card-solid)] px-6 text-sm font-medium text-[var(--foreground)] shadow-[var(--shadow-sm)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--muted)]"
+              >
+                <BookOpen className="h-4 w-4 text-[var(--primary)]" />
+                阅读产品手册
               </Link>
             </div>
 
