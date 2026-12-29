@@ -57,6 +57,7 @@ export async function PATCH(
       evmHealthSnapshot: true,
       cpiSnapshot: true,
       spiSnapshot: true,
+      cpiWithPendingSnapshot: true,
     },
   });
   if (!existing) {
@@ -83,11 +84,20 @@ export async function PATCH(
     const evmHealth = financeBundle?.evm.health ?? existing.evmHealthSnapshot;
     const cpi = financeBundle?.evm.cpi ?? existing.cpiSnapshot;
     const spi = financeBundle?.evm.spi ?? existing.spiSnapshot;
+    const healthWithPending =
+      financeBundle?.evm.healthWithPending ??
+      (existing.cpiWithPendingSnapshot != null && existing.cpiWithPendingSnapshot < 0.85
+        ? "CRITICAL"
+        : null);
+    const cpiWithPending =
+      financeBundle?.evm.cpiWithPending ?? existing.cpiWithPendingSnapshot ?? null;
 
     const ragCheck = evaluateReportRagOverride({
       evmHealth,
       cpi,
       spi,
+      healthWithPending,
+      cpiWithPending,
       overallRag: effectiveOverallRag,
       ragOverrideReason: effectiveOverrideReason,
     });

@@ -52,7 +52,7 @@ export function validateProjectCreateStatus(input: {
  * Explicit ENTERPRISE project lifecycle transition matrix.
  * Same-status updates are always allowed (handled before lookup).
  */
-const PROJECT_STATUS_TRANSITIONS: Record<ProjectStatus, ProjectStatus[]> = {
+export const PROJECT_STATUS_TRANSITIONS: Record<ProjectStatus, ProjectStatus[]> = {
   PLANNING: ["ACTIVE", "CANCELLED"],
   ACTIVE: ["ON_HOLD", "COMPLETED", "CANCELLED"],
   ON_HOLD: ["ACTIVE", "CANCELLED"],

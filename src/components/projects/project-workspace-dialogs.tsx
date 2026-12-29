@@ -6,6 +6,10 @@ import type {
 } from "@/types/domain";
 import { BaselineSaveDialog } from "@/components/projects/baseline-save-dialog";
 import { TaskCreateDialog } from "@/components/projects/task-create-dialog";
+import {
+  ProjectClosureDialog,
+  ProjectReopenDialog,
+} from "@/components/projects/project-lifecycle-dialogs";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -30,6 +34,12 @@ interface ProjectWorkspaceDialogsProps {
   resumeModalOpen: boolean;
   resumeSuggestedDays: number;
   onCloseResumeModal: () => void;
+  closureDialogOpen: boolean;
+  reopenDialogOpen: boolean;
+  onCloseClosureDialog: () => void;
+  onCloseReopenDialog: () => void;
+  onProjectCompleted: (project: ProjectDTO) => void;
+  onProjectReopened: (project: ProjectDTO) => void;
   onProjectResumed: (
     project: ProjectDTO, tasks: WbsTaskDTO[] | undefined, shiftEnabled: boolean,
     shiftedTaskCount: number, shiftDays: number | undefined
@@ -47,7 +57,8 @@ interface ProjectWorkspaceDialogsProps {
 export function ProjectWorkspaceDialogs({
   project, tasks, members, currentUserId, baselines, raidItems, currentBac, canManagePortfolio, isPersonal,
   baselineModalOpen, onCloseBaselineModal, onBaselineSaved, createOpen, createParentId, onCloseCreateModal,
-  resumeModalOpen, resumeSuggestedDays, onCloseResumeModal, onProjectResumed,
+  resumeModalOpen, resumeSuggestedDays, onCloseResumeModal, closureDialogOpen, reopenDialogOpen,
+  onCloseClosureDialog, onCloseReopenDialog, onProjectCompleted, onProjectReopened, onProjectResumed,
   splitTarget, onCloseSplitModal, onProjectSplit, onApplyServerTaskResult, onFeedback,
 }: ProjectWorkspaceDialogsProps) {
   const [resumeShiftEnabled, setResumeShiftEnabled] = React.useState(true);
@@ -130,6 +141,20 @@ export function ProjectWorkspaceDialogs({
 
   return (
     <>
+      <ProjectClosureDialog
+        open={closureDialogOpen}
+        project={project}
+        tasks={tasks}
+        raidItems={raidItems}
+        onClose={onCloseClosureDialog}
+        onCompleted={onProjectCompleted}
+      />
+      <ProjectReopenDialog
+        open={reopenDialogOpen}
+        project={project}
+        onClose={onCloseReopenDialog}
+        onReopened={onProjectReopened}
+      />
       <BaselineSaveDialog
         open={baselineModalOpen}
         projectId={project.id}

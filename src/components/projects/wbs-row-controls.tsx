@@ -297,10 +297,10 @@ export function WbsInlineHoursCell({
   loggedHours?: number;
   canEdit: boolean;
   disabled?: boolean;
-  onSave: (hours: number) => void;
+  onSave: (hours: number | null) => void;
 }) {
   const [editing, setEditing] = React.useState(false);
-  const [value, setValue] = React.useState(String(estimatedHours ?? 0));
+  const [value, setValue] = React.useState(estimatedHours === null ? "" : String(estimatedHours));
   const cancelRef = React.useRef(false);
   const hours = estimatedHours ?? 0;
   const overburn = loggedHours !== undefined && hours > 0 && loggedHours > hours;
@@ -310,9 +310,11 @@ export function WbsInlineHoursCell({
       cancelRef.current = false;
       return;
     }
-    const parsed = Number.parseFloat(value);
+    const raw = value.trim();
+    const parsed = Number.parseFloat(raw);
     setEditing(false);
-    if (Number.isFinite(parsed) && parsed >= 0) onSave(parsed);
+    if (!raw) onSave(null);
+    else if (Number.isFinite(parsed) && parsed >= 0) onSave(parsed);
   };
 
   if (editing && canEdit && !disabled) {
@@ -335,6 +337,18 @@ export function WbsInlineHoursCell({
         }}
         className="h-7 w-16 rounded border border-[var(--border-strong)] bg-[var(--card-solid)] px-1.5 text-center text-xs tabular-nums text-[var(--foreground)]"
       />
+    );
+  }
+
+  if (!disabled && estimatedHours === null) {
+    const warnClass = "inline-flex rounded-full border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--status-warning)]";
+    const unestimatedText = loggedHours !== undefined && loggedHours > 0 ? `${loggedHours}h/待估算` : "待估算";
+    const unestimatedTitle = "当前任务尚未填写估算工时，点击行内补填";
+    if (!canEdit) return <span title={unestimatedTitle} className={warnClass}>{unestimatedText}</span>;
+    return (
+      <button type="button" title={unestimatedTitle} onClick={(e) => { e.stopPropagation(); setValue(""); cancelRef.current = false; setEditing(true); }} className={cn(warnClass, "cursor-pointer hover:opacity-80")}>
+        {unestimatedText}
+      </button>
     );
   }
 

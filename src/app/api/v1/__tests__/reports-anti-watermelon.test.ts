@@ -192,6 +192,38 @@ describe("GAP-01 / AC-25: PATCH & DELETE /api/v1/projects/[projectId]/reports/[r
     expect(emitGovernanceEventMock).not.toHaveBeenCalled();
   });
 
+  it("blocks PATCH setting GREEN under critical pending-labor CPI even when approved CPI is healthy (400)", async () => {
+    statusReportFindFirstMock.mockResolvedValueOnce({
+      id: "rep-1",
+      periodLabel: "2026年第52周",
+      overallRag: "AMBER",
+      ragOverrideReason: null,
+      evmHealthSnapshot: "HEALTHY",
+      cpiSnapshot: 1.02,
+      spiSnapshot: 1.0,
+      cpiWithPendingSnapshot: null,
+    });
+    loadProjectFinanceBundleMock.mockResolvedValueOnce({
+      evm: {
+        health: "HEALTHY",
+        cpi: 1.02,
+        spi: 1.0,
+        healthWithPending: "CRITICAL",
+        cpiWithPending: 0.78,
+      },
+    });
+
+    const res = await PATCH(makePatchReq({ overallRag: "GREEN" }), {
+      params: Promise.resolve({ projectId: "proj-1", reportId: "rep-1" }),
+    });
+    const payload = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(payload.error).toContain("含待批工时");
+    expect(statusReportUpdateMock).not.toHaveBeenCalled();
+    expect(emitGovernanceEventMock).not.toHaveBeenCalled();
+  });
+
   it("blocks whitespace-only ragOverrideReason when setting GREEN under CRITICAL EVM (400)", async () => {
     const res = await PATCH(
       makePatchReq({ overallRag: "GREEN", ragOverrideReason: "    " }),

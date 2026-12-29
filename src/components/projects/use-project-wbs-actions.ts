@@ -163,6 +163,9 @@ export function useProjectWbsActions(params: {
             toast.error(data.error ?? "更新任务失败");
             return;
           }
+          if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+            data.warnings.forEach((msg: unknown) => toast.warning(String(msg)));
+          }
           const isLatestForTask = taskSeqRef.current.get(taskId) === requestSeq;
           if (isLatestForTask) {
             taskSeqRef.current.delete(taskId);

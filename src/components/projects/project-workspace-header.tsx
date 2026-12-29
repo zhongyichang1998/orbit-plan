@@ -33,6 +33,7 @@ import {
   type TaskEffortSummaryDTO,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
+import { getAllowedProjectStatusOptions } from "@/lib/project-status-ui";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
@@ -99,6 +100,13 @@ export function ProjectWorkspaceHeader({
   onOpenCreateTask,
   onDeleteProject,
 }: ProjectWorkspaceHeaderProps) {
+  const statusOptions = getAllowedProjectStatusOptions({
+    currentStatus: project.status,
+    isPersonal,
+    canManagePortfolio,
+    enforceDemandIntake,
+    hasSourceDemand: Boolean(project.sourceDemandId),
+  });
   return (
     <>
       <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
@@ -180,38 +188,11 @@ export function ProjectWorkspaceHeader({
                   }
                   className="h-9 w-28 text-xs"
                 >
-                  {(Object.keys(PROJECT_STATUS_LABELS) as ProjectStatus[])
-                    .filter((s) => {
-                      if (
-                        s === "CANCELLED" &&
-                        !isPersonal &&
-                        !canManagePortfolio &&
-                        project.status !== "CANCELLED"
-                      )
-                        return false;
-                      if (
-                        s === "ACTIVE" &&
-                        !isPersonal &&
-                        enforceDemandIntake &&
-                        !canManagePortfolio &&
-                        project.status !== "ACTIVE" &&
-                        !project.sourceDemandId
-                      )
-                        return false;
-                      if (
-                        s === "PLANNING" &&
-                        !isPersonal &&
-                        !canManagePortfolio &&
-                        project.status !== "PLANNING"
-                      )
-                        return false;
-                      return true;
-                    })
-                    .map((s) => (
-                      <option key={s} value={s}>
-                        {PROJECT_STATUS_LABELS[s]}
-                      </option>
-                    ))}
+                  {statusOptions.map((s) => (
+                    <option key={s} value={s}>
+                      {PROJECT_STATUS_LABELS[s]}
+                    </option>
+                  ))}
                 </Select>
                 <Select
                   aria-label="项目健康度"
