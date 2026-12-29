@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
@@ -59,7 +60,7 @@ export async function clearSessionCookie(): Promise<void> {
   });
 }
 
-export async function getAuthContext(): Promise<AuthContextDTO | null> {
+async function getAuthContextUncached(): Promise<AuthContextDTO | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;
@@ -137,6 +138,11 @@ export async function getAuthContext(): Promise<AuthContextDTO | null> {
     workspaces,
   };
 }
+
+// 单次服务端请求内去重（layout 与子页面共享同一次鉴权查询）。
+// 在 React 缓存作用域之外（如 Vitest Node 环境）自动退化为直接调用，行为不变。
+export const getAuthContext: () => Promise<AuthContextDTO | null> =
+  typeof cache === "function" ? cache(getAuthContextUncached) : getAuthContextUncached;
 
 export async function requireApiAuth(): Promise<
   | { auth: AuthContextDTO; response: null }
