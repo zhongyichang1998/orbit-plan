@@ -7,6 +7,80 @@ export type ProjectTaskAccessResult =
   | { ok: true; isProjectManager: boolean; ownerId: string | null }
   | { ok: false; error: string; status: number };
 
+/**
+ * Unified timesheet approval authority check.
+ * ENTERPRISE requires workspace canApproveTimesheet (PROJECT_MANAGER+) AND one of:
+ * PMO+, project.ownerId === userId, or ProjectMember(userId, role === "PM").
+ * Self-approval is always forbidden. PERSONAL workspaces keep the existing legacy scope.
+ */
+export function canApproveProjectTimesheet(input: {
+  workspaceType: "PERSONAL" | "ENTERPRISE";
+  canApproveTimesheet: boolean;
+  isPmoPlus: boolean;
+  userId: string;
+  projectOwnerId: string | null;
+  projectMemberRole?: string | null;
+  isSelf?: boolean;
+}): boolean {
+  if (input.isSelf) return false;
+  if (input.workspaceType === "PERSONAL") {
+    return (
+      input.isPmoPlus ||
+      input.projectOwnerId === input.userId ||
+      input.projectMemberRole === "PM"
+    );
+  }
+  if (!input.canApproveTimesheet) return false;
+  if (input.isPmoPlus) return true;
+  if (input.projectOwnerId === input.userId) return true;
+  return input.projectMemberRole === "PM";
+}
+
+/**
+ * Unified Prisma filter for TimesheetProjectApproval approval queues / pending counters.
+ * Non-PMO approvers only see projects they own or where they are ProjectMember.role === "PM".
+ * Users without canApproveTimesheet get a deny-all filter.
+ */
+export function buildApprovalsProjectFilter(input: {
+  workspaceType: "PERSONAL" | "ENTERPRISE";
+  canApproveTimesheet: boolean;
+  isPmoPlus: boolean;
+  userId: string;
+}): Prisma.TimesheetProjectApprovalWhereInput {
+  if (
+    input.workspaceType === "ENTERPRISE" &&
+    !input.canApproveTimesheet
+  ) {
+    return { id: { in: [] } };
+  }
+  if (input.isPmoPlus) {
+    return {};
+  }
+  return {
+    project: {
+      OR: [
+        { ownerId: input.userId },
+        { projectMembers: { some: { userId: input.userId, role: "PM" } } },
+      ],
+    },
+  };
+}
+
+/**
+ * Best-effort list of ProjectMember.role === "PM" user ids for notification recipients.
+ */
+export async function getProjectPmUserIds(projectId: string): Promise<string[]> {
+  try {
+    const members = await prisma.projectMember.findMany({
+      where: { projectId, role: "PM" },
+      select: { userId: true },
+    });
+    return members.map((m) => m.userId);
+  } catch {
+    return [];
+  }
+}
+
 export type ProjectManageAccessResult =
   | { ok: true; ownerId: string | null }
   | { ok: false; error: string; status: number };

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { buildApprovalsProjectFilter } from "@/lib/project-access";
 import { loadWorkspacePpmOverview } from "@/lib/project-finance";
 import { buildWeekBuckets, computeCapacityHeatmap } from "@/lib/resource-capacity";
 import {
@@ -88,7 +89,12 @@ export default async function DashboardPage() {
           where: {
             status: "SUBMITTED",
             timesheet: { workspaceId, userId: { not: auth.user.id } },
-            ...(!auth.permissions.canManagePortfolio ? { project: { ownerId: auth.user.id } } : {}),
+            ...buildApprovalsProjectFilter({
+              workspaceType: auth.activeWorkspace.type,
+              canApproveTimesheet: auth.permissions.canApproveTimesheet,
+              isPmoPlus: auth.permissions.canManagePortfolio,
+              userId: auth.user.id,
+            }),
           },
         })
       : Promise.resolve(0),

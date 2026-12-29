@@ -8,16 +8,10 @@ import {
   formatUtcDateKey,
   normalizeWeekStart,
 } from "@/lib/timesheet";
+import { isProjectTimesheetLocked } from "@/lib/timesheets/schemas";
 import type { BudgetType, TimesheetStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
-
-const LOCKED_PROJECT_STATUSES = new Set([
-  "ON_HOLD",
-  "COMPLETED",
-  "ARCHIVED",
-  "CANCELLED",
-]);
 
 const quickLogSchema = z.object({
   projectId: z.string().min(1, "请选择项目"),
@@ -110,7 +104,7 @@ export async function POST(req: NextRequest) {
       }),
       prisma.project.findFirst({
         where: { id: parsed.data.projectId, workspaceId },
-        select: { id: true, code: true, name: true, status: true },
+        select: { id: true, code: true, name: true, status: true, ownerId: true },
       }),
       taskId
         ? prisma.wbsTask.findFirst({
@@ -123,7 +117,26 @@ export async function POST(req: NextRequest) {
     if (!project) {
       return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
     }
-    if (LOCKED_PROJECT_STATUSES.has(project.status)) {
+
+    // ENTERPRISE reporting member boundary: must be ProjectMember, owner, or PMO+.
+    if (
+      auth.activeWorkspace.type === "ENTERPRISE" &&
+      !auth.permissions.canManagePortfolio &&
+      project.ownerId !== auth.user.id
+    ) {
+      const membership = await prisma.projectMember.findUnique({
+        where: { projectId_userId: { projectId: project.id, userId: auth.user.id } },
+        select: { id: true },
+      });
+      if (!membership) {
+        return NextResponse.json(
+          { error: `您不是项目「${project.name}」的成员，无权在该项目填报工时` },
+          { status: 403 }
+        );
+      }
+    }
+
+    if (isProjectTimesheetLocked(project.status, auth.activeWorkspace.type)) {
       return NextResponse.json(
         { error: `项目「${project.name}」当前状态（${project.status}）不允许继续填报工时` },
         { status: 400 }

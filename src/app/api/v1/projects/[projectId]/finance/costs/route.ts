@@ -4,9 +4,13 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
 import { canManageProject } from "@/lib/project-access";
-import { checkFinancialClosedPeriod } from "@/lib/project-governance";
+import {
+  assertProjectFinancialWritable,
+  checkFinancialClosedPeriod,
+} from "@/lib/project-governance";
 import { parseOptionalDate, serializeCostEntry } from "@/lib/serializers";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import type { ProjectStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -36,10 +40,24 @@ export async function POST(
 
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true, code: true, name: true, autoLaborCosting: true },
+    select: { id: true, code: true, name: true, autoLaborCosting: true, status: true },
   });
   if (!project) {
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  }
+
+  const financialWriteCheck = assertProjectFinancialWritable(
+    {
+      workspaceType: auth.activeWorkspace.type,
+      status: project.status as ProjectStatus,
+    },
+    "COST_CREATE"
+  );
+  if (!financialWriteCheck.ok) {
+    return NextResponse.json(
+      { error: financialWriteCheck.error },
+      { status: financialWriteCheck.status }
+    );
   }
 
   try {

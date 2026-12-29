@@ -13,6 +13,11 @@ import {
   getRequestAuditMeta,
   getWorkspaceManagerUserIds,
 } from "@/lib/governance";
+import {
+  canApproveProjectTimesheet,
+  getProjectPmUserIds,
+} from "@/lib/project-access";
+import { isProjectTimesheetLocked } from "@/lib/timesheets/schemas";
 import type { TimesheetStatus } from "@/types/domain";
 const timesheetInclude = {
   user: { select: { id: true, name: true, email: true } },
@@ -40,13 +45,6 @@ const actionSchema = z.object({
   projectId: z.string().optional(),
   comment: z.string().trim().max(500).nullable().optional(),
 });
-
-const INACTIVE_PROJECT_STATUSES = new Set([
-  "ON_HOLD",
-  "COMPLETED",
-  "ARCHIVED",
-  "CANCELLED",
-]);
 
 export async function POST(
   req: NextRequest,
@@ -126,20 +124,46 @@ export async function POST(
       if (!slice) {
         return NextResponse.json({ error: "未找到该项目的工时审批分片" }, { status: 404 });
       }
-      if (action === "SUBMIT" && INACTIVE_PROJECT_STATUSES.has(slice.project.status)) {
+      if (
+        (action === "SUBMIT" || action === "APPROVE") &&
+        isProjectTimesheetLocked(slice.project.status, auth.activeWorkspace.type)
+      ) {
         return NextResponse.json(
-          { error: `项目「${slice.project.name}」当前状态不支持提交工时` },
+          {
+            error: `项目「${slice.project.name}」当前状态（${slice.project.status}）不允许${action === "SUBMIT" ? "提交" : "批准入账"}工时`,
+          },
           { status: 400 }
         );
       }
 
       const isProjectOwner = slice.project.ownerId === auth.user.id;
+      let projectMemberRole: string | null = null;
+      if (
+        auth.activeWorkspace.type === "ENTERPRISE" &&
+        !isPmoPlus &&
+        !isProjectOwner
+      ) {
+        const membership = await prisma.projectMember.findUnique({
+          where: { projectId_userId: { projectId, userId: auth.user.id } },
+          select: { role: true },
+        });
+        projectMemberRole = membership?.role ?? null;
+      }
+      const canApproveSlice = canApproveProjectTimesheet({
+        workspaceType: auth.activeWorkspace.type,
+        canApproveTimesheet: auth.permissions.canApproveTimesheet,
+        isPmoPlus,
+        userId: auth.user.id,
+        projectOwnerId: slice.project.ownerId,
+        projectMemberRole,
+        isSelf: isOwner,
+      });
       const transition = validateTimesheetTransition(
         slice.status as TimesheetStatus,
         action,
         {
           isOwner,
-          canApprove: isPmoPlus || isProjectOwner,
+          canApprove: canApproveSlice,
           canReopen: isPmoPlus,
           totalHours: slice.totalHours,
           comment,
@@ -245,15 +269,26 @@ export async function POST(
                 ? "TIMESHEET_SUBMITTED"
                 : "TIMESHEET_RECALLED";
 
-      const pmoFallbackIds = await getWorkspaceManagerUserIds(workspaceId, "PMO");
-      const recipientIds =
-        action === "SUBMIT"
-          ? (slice.project.ownerId && slice.project.ownerId !== auth.user.id
-              ? [slice.project.ownerId]
-              : pmoFallbackIds.filter((id) => id !== auth.user.id))
-          : action === "RECALL"
-            ? []
-            : [existing.userId];
+      let recipientIds: string[] = [];
+      if (action === "SUBMIT") {
+        const candidateIds = new Set<string>();
+        if (slice.project.ownerId && slice.project.ownerId !== auth.user.id) {
+          candidateIds.add(slice.project.ownerId);
+        }
+        for (const pmUserId of await getProjectPmUserIds(projectId)) {
+          if (pmUserId !== auth.user.id) candidateIds.add(pmUserId);
+        }
+        if (candidateIds.size > 0) {
+          recipientIds = Array.from(candidateIds);
+        } else {
+          const pmoFallbackIds = await getWorkspaceManagerUserIds(workspaceId, "PMO");
+          recipientIds = pmoFallbackIds.filter((id) => id !== auth.user.id);
+        }
+      } else if (action === "RECALL") {
+        recipientIds = [];
+      } else {
+        recipientIds = [existing.userId];
+      }
 
       await emitGovernanceEvent({
         audit: {
@@ -337,9 +372,9 @@ export async function POST(
         return NextResponse.json({ error: "当前周暂无可提交的草稿或驳回项目工时" }, { status: 400 });
       }
       for (const slice of targetProjects) {
-        if (INACTIVE_PROJECT_STATUSES.has(slice.project.status)) {
+        if (isProjectTimesheetLocked(slice.project.status, auth.activeWorkspace.type)) {
           return NextResponse.json(
-            { error: `项目「${slice.project.name}」已暂停/关闭，不可提交工时` },
+            { error: `项目「${slice.project.name}」当前状态（${slice.project.status}）不允许提交工时` },
             { status: 400 }
           );
         }
@@ -365,15 +400,19 @@ export async function POST(
         });
       });
 
-      const pmoIds = await getWorkspaceManagerUserIds(workspaceId, "PMO");
       const recipientSet = new Set<string>();
       for (const slice of targetProjects) {
         if (slice.project.ownerId && slice.project.ownerId !== auth.user.id) {
           recipientSet.add(slice.project.ownerId);
-        } else {
-          for (const id of pmoIds) {
-            if (id !== auth.user.id) recipientSet.add(id);
-          }
+        }
+        for (const pmUserId of await getProjectPmUserIds(slice.projectId)) {
+          if (pmUserId !== auth.user.id) recipientSet.add(pmUserId);
+        }
+      }
+      if (recipientSet.size === 0) {
+        const pmoIds = await getWorkspaceManagerUserIds(workspaceId, "PMO");
+        for (const id of pmoIds) {
+          if (id !== auth.user.id) recipientSet.add(id);
         }
       }
 

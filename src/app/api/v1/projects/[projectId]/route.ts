@@ -16,6 +16,12 @@ import {
 } from "@/lib/project-finance";
 import { canManageProject, ensureProjectMember } from "@/lib/project-access";
 import {
+  collectProjectClosureSnapshot,
+  countProjectDeletionReferences,
+  hasProjectDeletionReferences,
+  type ProjectClosureSnapshot,
+} from "@/lib/project-lifecycle";
+import {
   evaluateBudgetCapGate,
   resolveBudgetCapCheckTargets,
   validateProjectStatusTransition,
@@ -45,6 +51,9 @@ const updateProjectSchema = z.object({
   shiftIncompleteTasks: z.boolean().optional().default(false),
   resumeShiftDays: z.coerce.number().int().min(0).max(3650).optional(),
   budgetCapOverrideReason: z.string().trim().max(1000).nullable().optional(),
+  closureSummary: z.string().trim().max(2000).nullable().optional(),
+  closureExceptionReason: z.string().trim().max(1000).nullable().optional(),
+  reopenReason: z.string().trim().max(500).nullable().optional(),
 });
 
 export async function GET(
@@ -140,6 +149,15 @@ export async function PATCH(
       enforceDemandIntake = Boolean(ws?.enforceDemandIntake);
     }
 
+    const isEnterpriseCompletion =
+      auth.activeWorkspace.type === "ENTERPRISE" &&
+      nextStatus === "COMPLETED" &&
+      existing.status !== "COMPLETED";
+    let closureSnapshot: ProjectClosureSnapshot | null = null;
+    if (isEnterpriseCompletion) {
+      closureSnapshot = await collectProjectClosureSnapshot(projectId);
+    }
+
     const transitionCheck = validateProjectStatusTransition({
       workspaceType: auth.activeWorkspace.type,
       enforceDemandIntake,
@@ -147,10 +165,17 @@ export async function PATCH(
       currentStatus: existing.status as ProjectStatus,
       nextStatus,
       hasSourceDemand: Boolean(existing.sourceDemand),
+      closureSummary: parsed.data.closureSummary,
+      closureExceptionReason: parsed.data.closureExceptionReason,
+      closureBlockers: closureSnapshot?.blockers ?? [],
+      reopenReason: parsed.data.reopenReason,
     });
     if (!transitionCheck.ok) {
       return NextResponse.json(
-        { error: transitionCheck.error },
+        {
+          error: transitionCheck.error,
+          ...(transitionCheck.blockers ? { blockers: transitionCheck.blockers } : {}),
+        },
         { status: transitionCheck.status }
       );
     }
@@ -255,7 +280,8 @@ export async function PATCH(
     }
 
     const isReactivatingFromCancelled =
-      existing.status === "CANCELLED" && nextStatus !== "CANCELLED";
+      existing.status === "CANCELLED" &&
+      (nextStatus === "ACTIVE" || nextStatus === "PLANNING");
 
     if (parsed.data.status === "CANCELLED" && existing.status !== "CANCELLED") {
       const bundle = await loadProjectFinanceBundle(auth.activeWorkspace.id, projectId);
@@ -426,6 +452,28 @@ export async function PATCH(
                 budgetCapOverrideReason: rebindCapOverrideReason,
               }
             : {}),
+          ...(isEnterpriseCompletion && closureSnapshot
+            ? {
+                closureSummary: parsed.data.closureSummary?.trim() ?? null,
+                closureExceptionReason:
+                  parsed.data.closureExceptionReason?.trim() || null,
+                closureSnapshot: {
+                  incompleteLeafTaskCount: closureSnapshot.incompleteLeafTaskCount,
+                  unapprovedMilestoneDeliverableCount:
+                    closureSnapshot.unapprovedMilestoneDeliverableCount,
+                  openCriticalRaidCount: closureSnapshot.openCriticalRaidCount,
+                  incompleteLeafTaskSamples: closureSnapshot.incompleteLeafTaskSamples,
+                  unapprovedMilestoneDeliverableSamples:
+                    closureSnapshot.unapprovedMilestoneDeliverableSamples,
+                  openCriticalRaidSamples: closureSnapshot.openCriticalRaidSamples,
+                },
+              }
+            : {}),
+          ...(parsed.data.status === "ACTIVE" &&
+          existing.status === "COMPLETED" &&
+          parsed.data.reopenReason
+            ? { reopenReason: parsed.data.reopenReason.trim() }
+            : {}),
         },
         ...getRequestAuditMeta(req),
       },
@@ -477,11 +525,33 @@ export async function DELETE(
   }
 
   const canDelete =
-    auth.permissions.canManageWorkspace ||
-    (auth.permissions.canCreateProject && existing.ownerId === auth.user.id);
+    auth.activeWorkspace.type === "ENTERPRISE"
+      ? auth.permissions.canManagePortfolio || auth.permissions.canManageWorkspace
+      : auth.permissions.canManageWorkspace ||
+        (auth.permissions.canCreateProject && existing.ownerId === auth.user.id);
 
   if (!canDelete) {
-    return NextResponse.json({ error: "仅空间管理员或项目负责人可删除项目" }, { status: 403 });
+    return NextResponse.json(
+      {
+        error:
+          auth.activeWorkspace.type === "ENTERPRISE"
+            ? "仅 PMO 及以上角色或空间管理员可删除项目"
+            : "仅空间管理员或项目负责人可删除项目",
+      },
+      { status: 403 }
+    );
+  }
+
+  const referenceCounts = await countProjectDeletionReferences(projectId);
+  if (hasProjectDeletionReferences(referenceCounts)) {
+    return NextResponse.json(
+      {
+        error:
+          "该项目仍关联业务数据（工时/费用/预算/基线/RAID/交付物/周报），禁止物理删除，请改用「终止并归档」保留历史与审计记录",
+        counts: referenceCounts,
+      },
+      { status: 409 }
+    );
   }
 
   await prisma.project.delete({ where: { id: projectId } });
@@ -494,8 +564,12 @@ export async function DELETE(
       entityType: "PROJECT",
       entityId: existing.id,
       entityLabel: existing.code,
-      summary: `删除项目「${existing.name}」（${existing.code}）`,
-      metadata: { code: existing.code, name: existing.name },
+      summary: `删除空壳项目「${existing.name}」（${existing.code}）`,
+      metadata: {
+        code: existing.code,
+        name: existing.name,
+        referenceCounts,
+      },
       ...getRequestAuditMeta(req),
     },
     webhook: {

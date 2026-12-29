@@ -1,5 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import {
+  buildApprovalsProjectFilter,
+  canApproveProjectTimesheet,
+} from "@/lib/project-access";
 import { getEffectiveHourlyRate } from "@/lib/resource-capacity";
 import { serializeTimesheet } from "@/lib/serializers";
 import { formatUtcDateKey, normalizeWeekStart } from "@/lib/timesheet";
@@ -11,6 +15,8 @@ export interface LoadApprovalsParams {
   userId: string;
   isPmoPlus: boolean;
   statusParam: string | null;
+  workspaceType?: "PERSONAL" | "ENTERPRISE";
+  canApproveTimesheet?: boolean;
 }
 
 export async function loadTimesheetApprovals({
@@ -18,15 +24,22 @@ export async function loadTimesheetApprovals({
   userId,
   isPmoPlus,
   statusParam,
+  workspaceType = "ENTERPRISE",
+  canApproveTimesheet = true,
 }: LoadApprovalsParams) {
+  const projectFilter = buildApprovalsProjectFilter({
+    workspaceType,
+    canApproveTimesheet,
+    isPmoPlus,
+    userId,
+  });
+
   const where: Prisma.TimesheetProjectApprovalWhereInput = {
-    timesheet: { workspaceId },
-    ...(!isPmoPlus
-      ? {
-          project: { ownerId: userId },
-          timesheet: { workspaceId, userId: { not: userId } },
-        }
-      : {}),
+    timesheet: {
+      workspaceId,
+      ...(isPmoPlus ? {} : { userId: { not: userId } }),
+    },
+    ...projectFilter,
   };
   if (
     statusParam &&
@@ -40,10 +53,16 @@ export async function loadTimesheetApprovals({
   const pendingWhere: Prisma.TimesheetProjectApprovalWhereInput = {
     status: "SUBMITTED",
     timesheet: { workspaceId, userId: { not: userId } },
-    ...(!isPmoPlus ? { project: { ownerId: userId } } : {}),
+    ...projectFilter,
   };
 
-  const [approvals, pendingCount, profiles] = await Promise.all([
+  const shouldResolvePmProjects =
+    workspaceType === "ENTERPRISE" &&
+    !isPmoPlus &&
+    canApproveTimesheet &&
+    !projectFilter.id;
+
+  const [approvals, pendingCount, profiles, pmProjectRows] = await Promise.all([
     prisma.timesheetProjectApproval.findMany({
       where,
       include: {
@@ -72,8 +91,15 @@ export async function loadTimesheetApprovals({
         jobRole: { select: { name: true, hourlyRate: true } },
       },
     }),
+    shouldResolvePmProjects
+      ? prisma.projectMember.findMany({
+          where: { userId, role: "PM" },
+          select: { projectId: true },
+        })
+      : Promise.resolve([]),
   ]);
 
+  const pmProjectIds = new Set(pmProjectRows.map((row) => row.projectId));
   const profileMap = new Map(profiles.map((p) => [p.userId, p]));
   const items = approvals.map((pa) => {
     const profile = profileMap.get(pa.timesheet.userId);
@@ -120,7 +146,15 @@ export async function loadTimesheetApprovals({
       weeklyTotalHours: pa.timesheet.totalHours,
       effectiveHourlyRate,
       estimatedCost,
-      canReview: !isSelf && (isPmoPlus || pa.project.ownerId === userId),
+      canReview: canApproveProjectTimesheet({
+        workspaceType,
+        canApproveTimesheet,
+        isPmoPlus,
+        userId,
+        projectOwnerId: pa.project.ownerId,
+        projectMemberRole: pmProjectIds.has(pa.projectId) ? "PM" : null,
+        isSelf,
+      }),
       canReopen: isPmoPlus && pa.status === "APPROVED",
       isSelf,
       entries: sliceEntries.map((e) => ({
@@ -149,6 +183,7 @@ export interface LoadMyWeekParams {
   isPmoPlus: boolean;
   canApproveTimesheet: boolean;
   weekStartParam: string | null;
+  workspaceType?: "PERSONAL" | "ENTERPRISE";
 }
 
 export async function loadMyTimesheetWeek({
@@ -157,6 +192,7 @@ export async function loadMyTimesheetWeek({
   isPmoPlus,
   canApproveTimesheet,
   weekStartParam,
+  workspaceType = "ENTERPRISE",
 }: LoadMyWeekParams) {
   const normalizedWeekStart = normalizeWeekStart(weekStartParam ?? new Date());
   const weekStartKey = formatUtcDateKey(normalizedWeekStart);
@@ -194,7 +230,12 @@ export async function loadMyTimesheetWeek({
           where: {
             status: "SUBMITTED",
             timesheet: { workspaceId, userId: { not: userId } },
-            ...(!isPmoPlus ? { project: { ownerId: userId } } : {}),
+            ...buildApprovalsProjectFilter({
+              workspaceType,
+              canApproveTimesheet,
+              isPmoPlus,
+              userId,
+            }),
           },
         })
       : Promise.resolve(0),
