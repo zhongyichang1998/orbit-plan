@@ -8,26 +8,24 @@ import {
   serializeWbsTask,
 } from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
-import { recalculateProjectRollups } from "@/lib/wbs-rollup";
 import {
   computeBudgetCapWarnings,
-  loadProjectFinanceBundle,
   validateProgramPortfolioHierarchy,
 } from "@/lib/project-finance";
-import { canManageProject, ensureProjectMember } from "@/lib/project-access";
+import { canManageProject } from "@/lib/project-access";
 import {
-  collectProjectClosureSnapshot,
-  countProjectDeletionReferences,
-  hasProjectDeletionReferences,
-  type ProjectClosureSnapshot,
+  applyProjectUpdateTransaction,
+  buildProjectDeletedGovernanceEvent,
+  buildProjectUpdatedGovernanceEvent,
+  evaluateProjectDeletionGate,
+  evaluateProjectStatusTransitionGate,
+  prepareProjectUpdateLifecycleFields,
 } from "@/lib/project-lifecycle";
 import {
   evaluateBudgetCapGate,
   resolveBudgetCapCheckTargets,
-  validateProjectStatusTransition,
 } from "@/lib/project-governance";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
-import { addUtcDays, diffUtcDays, toUtcDay } from "@/lib/work-calendar";
 import type { ProjectStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -139,44 +137,25 @@ export async function PATCH(
     }
 
     const nextStatus = (parsed.data.status ?? existing.status) as ProjectStatus;
-
-    let enforceDemandIntake = false;
-    if (auth.activeWorkspace.type === "ENTERPRISE" && nextStatus !== existing.status) {
-      const ws = await prisma.workspace.findUnique({
-        where: { id: auth.activeWorkspace.id },
-        select: { enforceDemandIntake: true },
-      });
-      enforceDemandIntake = Boolean(ws?.enforceDemandIntake);
-    }
-
-    const isEnterpriseCompletion =
-      auth.activeWorkspace.type === "ENTERPRISE" &&
-      nextStatus === "COMPLETED" &&
-      existing.status !== "COMPLETED";
-    let closureSnapshot: ProjectClosureSnapshot | null = null;
-    if (isEnterpriseCompletion) {
-      closureSnapshot = await collectProjectClosureSnapshot(projectId);
-    }
-
-    const transitionCheck = validateProjectStatusTransition({
+    const transitionGate = await evaluateProjectStatusTransitionGate({
+      projectId,
+      workspaceId: auth.activeWorkspace.id,
       workspaceType: auth.activeWorkspace.type,
-      enforceDemandIntake,
       canManagePortfolio: auth.permissions.canManagePortfolio,
       currentStatus: existing.status as ProjectStatus,
       nextStatus,
       hasSourceDemand: Boolean(existing.sourceDemand),
       closureSummary: parsed.data.closureSummary,
       closureExceptionReason: parsed.data.closureExceptionReason,
-      closureBlockers: closureSnapshot?.blockers ?? [],
       reopenReason: parsed.data.reopenReason,
     });
-    if (!transitionCheck.ok) {
+    if (!transitionGate.ok) {
       return NextResponse.json(
         {
-          error: transitionCheck.error,
-          ...(transitionCheck.blockers ? { blockers: transitionCheck.blockers } : {}),
+          error: transitionGate.error,
+          ...(transitionGate.blockers ? { blockers: transitionGate.blockers } : {}),
         },
-        { status: transitionCheck.status }
+        { status: transitionGate.status }
       );
     }
 
@@ -266,228 +245,67 @@ export async function PATCH(
     }
 
     const now = new Date();
-    let releasedBudgetUpdate: number | undefined;
-    let pausedAtUpdate: Date | null | undefined;
-    let cancelledAtUpdate: Date | null | undefined;
-    let cancelReasonUpdate: string | null | undefined =
-      parsed.data.cancelReason !== undefined ? parsed.data.cancelReason || null : undefined;
-    let ragStatusUpdate = parsed.data.ragStatus;
-
-    if (parsed.data.status === "ON_HOLD" && existing.status !== "ON_HOLD") {
-      pausedAtUpdate = now;
-    } else if (parsed.data.status === "ACTIVE" && existing.status === "ON_HOLD") {
-      pausedAtUpdate = null;
-    }
-
-    const isReactivatingFromCancelled =
-      existing.status === "CANCELLED" &&
-      (nextStatus === "ACTIVE" || nextStatus === "PLANNING");
-
-    if (parsed.data.status === "CANCELLED" && existing.status !== "CANCELLED") {
-      const bundle = await loadProjectFinanceBundle(auth.activeWorkspace.id, projectId);
-      const bac = bundle?.evm.bac ?? 0;
-      const ac = bundle?.evm.ac ?? 0;
-      releasedBudgetUpdate = Math.max(0, Math.round((bac - ac) * 100) / 100);
-      cancelledAtUpdate = now;
-      ragStatusUpdate = "RED";
-    } else if (isReactivatingFromCancelled) {
-      cancelledAtUpdate = null;
-      cancelReasonUpdate = null;
-      releasedBudgetUpdate = 0;
-    }
-
-    const updated = await prisma.$transaction(async (tx) => {
-      await tx.project.update({
-        where: { id: projectId },
-        data: {
-          ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
-          ...(parsed.data.description !== undefined
-            ? { description: parsed.data.description }
-            : {}),
-          ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
-          ...(ragStatusUpdate !== undefined ? { ragStatus: ragStatusUpdate } : {}),
-          ...(parsed.data.priority !== undefined ? { priority: parsed.data.priority } : {}),
-          ...(parsed.data.ownerId !== undefined ? { ownerId: parsed.data.ownerId } : {}),
-          ...(parsed.data.portfolioId !== undefined || parsed.data.programId !== undefined
-            ? { portfolioId: resolvedPortfolioId, programId: resolvedProgramId }
-            : {}),
-          ...(startDate !== undefined ? { startDate } : {}),
-          ...(endDate !== undefined ? { endDate } : {}),
-          ...(parsed.data.autoScheduleDates !== undefined
-            ? { autoScheduleDates: parsed.data.autoScheduleDates }
-            : {}),
-          ...(parsed.data.autoLaborCosting !== undefined
-            ? { autoLaborCosting: parsed.data.autoLaborCosting }
-            : {}),
-          ...(cancelReasonUpdate !== undefined ? { cancelReason: cancelReasonUpdate } : {}),
-          ...(pausedAtUpdate !== undefined ? { pausedAt: pausedAtUpdate } : {}),
-          ...(cancelledAtUpdate !== undefined ? { cancelledAt: cancelledAtUpdate } : {}),
-          ...(releasedBudgetUpdate !== undefined
-            ? { releasedBudget: releasedBudgetUpdate }
-            : {}),
-        },
-      });
-
-      if (parsed.data.ownerId) {
-        await ensureProjectMember(tx, projectId, parsed.data.ownerId, "PM");
-      }
-
-      // Stop-loss closure: preserve sunk costs/timesheets, release future resource allocations
-      if (parsed.data.status === "CANCELLED" && existing.status !== "CANCELLED") {
-        await tx.resourceAllocation.deleteMany({
-          where: { projectId, startDate: { gte: now } },
-        });
-        await tx.resourceAllocation.updateMany({
-          where: { projectId, startDate: { lt: now }, endDate: { gt: now } },
-          data: { endDate: now },
-        });
-      }
-
-      let shiftedTaskCount = 0;
-      let shiftDays = 0;
-      let shiftedTasksList: Array<Awaited<ReturnType<typeof tx.wbsTask.findMany<{ include: { assignee: { select: { id: true; name: true; email: true } } } }>>>[number]> | null = null;
-      const isResuming = existing.status === "ON_HOLD" && parsed.data.status === "ACTIVE";
-      if (isResuming && parsed.data.shiftIncompleteTasks) {
-        const pausedDay = existing.pausedAt ? toUtcDay(existing.pausedAt) : null;
-        const todayUtc = toUtcDay(now)!;
-        shiftDays =
-          parsed.data.resumeShiftDays !== undefined
-            ? parsed.data.resumeShiftDays
-            : pausedDay
-              ? Math.max(0, diffUtcDays(todayUtc, pausedDay))
-              : 0;
-        if (shiftDays > 0) {
-          const allTasks = await tx.wbsTask.findMany({
-            where: { projectId },
-            select: { id: true, parentId: true, type: true, status: true, startDate: true, endDate: true },
-          });
-          const parentIds = new Set(allTasks.map((t) => t.parentId).filter((id): id is string => Boolean(id)));
-          for (const t of allTasks) {
-            if (t.status === "DONE") continue;
-            if (t.type === "PHASE" && parentIds.has(t.id)) continue;
-            if (!t.startDate && !t.endDate) continue;
-            const ns = t.startDate ? addUtcDays(toUtcDay(t.startDate)!, shiftDays) : null;
-            const ne = t.endDate ? addUtcDays(toUtcDay(t.endDate)!, shiftDays) : ns;
-            await tx.wbsTask.update({
-              where: { id: t.id },
-              data: {
-                ...(ns ? { startDate: ns } : {}),
-                ...(ne ? { endDate: ne } : {}),
-              },
-            });
-            shiftedTaskCount += 1;
-          }
-          await recalculateProjectRollups(tx, projectId);
-        }
-        shiftedTasksList = await tx.wbsTask.findMany({
-          where: { projectId },
-          include: { assignee: { select: { id: true, name: true, email: true } } },
-        });
-      }
-
-      if (parsed.data.autoScheduleDates === true && !existing.autoScheduleDates) {
-        await recalculateProjectRollups(tx, projectId);
-      }
-
-      const projectRow = await tx.project.findUniqueOrThrow({
-        where: { id: projectId },
-        include: {
-          owner: { select: { id: true, name: true, email: true } },
-          portfolio: { select: { id: true, code: true, name: true } },
-          program: { select: { id: true, code: true, name: true } },
-          sourceDemand: { select: { id: true } },
-          tasks: { select: { type: true, status: true } },
-        },
-      });
-      return { projectRow, shiftedTaskCount, shiftDays, shiftedTasksList, isResuming };
+    const lifecycle = await prepareProjectUpdateLifecycleFields({
+      workspaceId: auth.activeWorkspace.id,
+      projectId,
+      existing: {
+        status: existing.status as ProjectStatus,
+        pausedAt: existing.pausedAt,
+        cancelledAt: existing.cancelledAt,
+        cancelReason: existing.cancelReason,
+        releasedBudget: existing.releasedBudget,
+      },
+      requestedStatus: parsed.data.status as ProjectStatus | undefined,
+      requestedCancelReason: parsed.data.cancelReason,
+      requestedRagStatus: parsed.data.ragStatus,
+      nextStatus,
+      now,
     });
-
-    const isCancelled = parsed.data.status === "CANCELLED" && existing.status !== "CANCELLED";
-    const { projectRow: hydrated, shiftedTaskCount, shiftDays, shiftedTasksList, isResuming } = updated;
-    await emitGovernanceEvent({
-      audit: {
+    const updated = await prisma.$transaction((tx) =>
+      applyProjectUpdateTransaction(tx, {
+        projectId,
+        parsedData: parsed.data,
+        existing: {
+          status: existing.status,
+          pausedAt: existing.pausedAt,
+          autoScheduleDates: existing.autoScheduleDates,
+          createdAt: existing.createdAt,
+        },
+        resolvedPortfolioId,
+        resolvedProgramId,
+        startDate,
+        endDate,
+        lifecycle,
+        now,
+      })
+    );
+    const { projectRow: hydrated, shiftedTaskCount, shiftDays, shiftedTasksList } = updated;
+    await emitGovernanceEvent(
+      buildProjectUpdatedGovernanceEvent({
         workspaceId: auth.activeWorkspace.id,
         actorId: auth.user.id,
-        action: isCancelled
-          ? "PROJECT_CANCELLED"
-          : isResuming && shiftedTaskCount > 0
-            ? "PROJECT_RESUMED"
-            : "PROJECT_UPDATED",
-        entityType: "PROJECT",
-        entityId: hydrated.id,
-        entityLabel: hydrated.code,
-        summary: `${
-          isCancelled
-            ? `止损终止项目「${hydrated.name}」，释放剩余预算 ¥${(releasedBudgetUpdate ?? 0).toLocaleString("zh-CN")} 并回收未来资源分配`
-            : isReactivatingFromCancelled
-              ? `重启已终止项目「${hydrated.name}」（状态：${hydrated.status}，已清空止损状态字段并保留原止损记录于审计日志）`
-              : isResuming && shiftedTaskCount > 0
-                ? `恢复项目「${hydrated.name}」，批量顺延 ${shiftedTaskCount} 项未完成任务排期 +${shiftDays} 天`
-                : `更新项目「${hydrated.name}」（状态：${hydrated.status}，健康度：${hydrated.ragStatus}）`
-        }${rebindCapOverrideReason ? `（超帽特批：${rebindCapOverrideReason}）` : ""}`,
-        metadata: {
-          code: hydrated.code,
-          status: hydrated.status,
-          ragStatus: hydrated.ragStatus,
-          priority: hydrated.priority,
-          ...(isCancelled
-            ? {
-                releasedBudget: releasedBudgetUpdate ?? 0,
-                cancelReason: hydrated.cancelReason,
-              }
-            : {}),
-          ...(isReactivatingFromCancelled
-            ? {
-                previousCancelledAt: existing.cancelledAt?.toISOString() ?? null,
-                previousCancelReason: existing.cancelReason ?? null,
-                previousReleasedBudget: existing.releasedBudget ?? 0,
-              }
-            : {}),
-          ...(isResuming && shiftedTaskCount > 0
-            ? { shiftDays, shiftedTaskCount }
-            : {}),
-          ...(rebindCapWarnings.length > 0
-            ? {
-                budgetCapWarnings: rebindCapWarnings,
-                budgetCapOverrideReason: rebindCapOverrideReason,
-              }
-            : {}),
-          ...(isEnterpriseCompletion && closureSnapshot
-            ? {
-                closureSummary: parsed.data.closureSummary?.trim() ?? null,
-                closureExceptionReason:
-                  parsed.data.closureExceptionReason?.trim() || null,
-                closureSnapshot: {
-                  incompleteLeafTaskCount: closureSnapshot.incompleteLeafTaskCount,
-                  unapprovedMilestoneDeliverableCount:
-                    closureSnapshot.unapprovedMilestoneDeliverableCount,
-                  openCriticalRaidCount: closureSnapshot.openCriticalRaidCount,
-                  incompleteLeafTaskSamples: closureSnapshot.incompleteLeafTaskSamples,
-                  unapprovedMilestoneDeliverableSamples:
-                    closureSnapshot.unapprovedMilestoneDeliverableSamples,
-                  openCriticalRaidSamples: closureSnapshot.openCriticalRaidSamples,
-                },
-              }
-            : {}),
-          ...(parsed.data.status === "ACTIVE" &&
-          existing.status === "COMPLETED" &&
-          parsed.data.reopenReason
-            ? { reopenReason: parsed.data.reopenReason.trim() }
-            : {}),
+        hydrated,
+        existing: {
+          cancelledAt: existing.cancelledAt,
+          cancelReason: existing.cancelReason,
+          releasedBudget: existing.releasedBudget,
         },
-        ...getRequestAuditMeta(req),
-      },
-      webhook: {
-        event: "project.updated",
-        data: {
-          projectId: hydrated.id,
-          code: hydrated.code,
-          name: hydrated.name,
-          status: hydrated.status,
-          ragStatus: hydrated.ragStatus,
-        },
-      },
-    });
+        lifecycle,
+        shiftedTaskCount,
+        shiftDays,
+        rebindCapWarnings,
+        rebindCapOverrideReason,
+        isEnterpriseCompletion: transitionGate.isEnterpriseCompletion,
+        closureSnapshot: transitionGate.closureSnapshot,
+        closureSummary: parsed.data.closureSummary,
+        closureExceptionReason: parsed.data.closureExceptionReason,
+        reopenReason:
+          parsed.data.status === "ACTIVE" && existing.status === "COMPLETED"
+            ? parsed.data.reopenReason
+            : null,
+        auditMeta: getRequestAuditMeta(req),
+      })
+    );
 
     return NextResponse.json({
       project: serializeProject(hydrated),
@@ -519,68 +337,39 @@ export async function DELETE(
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
     select: { id: true, code: true, name: true, ownerId: true },
   });
-
   if (!existing) {
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
   }
 
-  const canDelete =
-    auth.activeWorkspace.type === "ENTERPRISE"
-      ? auth.permissions.canManagePortfolio || auth.permissions.canManageWorkspace
-      : auth.permissions.canManageWorkspace ||
-        (auth.permissions.canCreateProject && existing.ownerId === auth.user.id);
-
-  if (!canDelete) {
+  const deleteGate = await evaluateProjectDeletionGate({
+    projectId,
+    workspaceType: auth.activeWorkspace.type,
+    canManagePortfolio: auth.permissions.canManagePortfolio,
+    canManageWorkspace: auth.permissions.canManageWorkspace,
+    canCreateProject: auth.permissions.canCreateProject,
+    userId: auth.user.id,
+    ownerId: existing.ownerId,
+  });
+  if (!deleteGate.ok) {
     return NextResponse.json(
       {
-        error:
-          auth.activeWorkspace.type === "ENTERPRISE"
-            ? "仅 PMO 及以上角色或空间管理员可删除项目"
-            : "仅空间管理员或项目负责人可删除项目",
+        error: deleteGate.error,
+        ...(deleteGate.counts ? { counts: deleteGate.counts } : {}),
       },
-      { status: 403 }
-    );
-  }
-
-  const referenceCounts = await countProjectDeletionReferences(projectId);
-  if (hasProjectDeletionReferences(referenceCounts)) {
-    return NextResponse.json(
-      {
-        error:
-          "该项目仍关联业务数据（工时/费用/预算/基线/RAID/交付物/周报），禁止物理删除，请改用「终止并归档」保留历史与审计记录",
-        counts: referenceCounts,
-      },
-      { status: 409 }
+      { status: deleteGate.status }
     );
   }
 
   await prisma.project.delete({ where: { id: projectId } });
-
-  await emitGovernanceEvent({
-    audit: {
+  await emitGovernanceEvent(
+    buildProjectDeletedGovernanceEvent({
       workspaceId: auth.activeWorkspace.id,
       actorId: auth.user.id,
-      action: "PROJECT_DELETED",
-      entityType: "PROJECT",
-      entityId: existing.id,
-      entityLabel: existing.code,
-      summary: `删除空壳项目「${existing.name}」（${existing.code}）`,
-      metadata: {
-        code: existing.code,
-        name: existing.name,
-        referenceCounts,
-      },
-      ...getRequestAuditMeta(req),
-    },
-    webhook: {
-      event: "project.deleted",
-      data: {
-        projectId: existing.id,
-        code: existing.code,
-        name: existing.name,
-      },
-    },
-  });
+      existing,
+      referenceCounts: deleteGate.referenceCounts,
+      auditMeta: getRequestAuditMeta(req),
+    })
+  );
 
   return NextResponse.json({ ok: true });
 }

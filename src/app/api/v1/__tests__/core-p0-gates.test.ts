@@ -397,6 +397,80 @@ describe("Core P0 API Governance Gates (AC-04, AC-24, AC-31~35, AC-41)", () => {
       );
     });
 
+  });
+
+  describe("Whole-week submit parallel PM lookup & per-slice PMO fallback", () => {
+    beforeEach(() => {
+      projectMemberFindManyMock.mockReset();
+      projectMemberFindManyMock.mockResolvedValue([]);
+      getWorkspaceManagerUserIdsMock.mockResolvedValue(["u-pmo"]);
+      timesheetProjectApprovalUpdateMock.mockResolvedValue({});
+    });
+
+    it("queries project PMs in parallel and applies PMO fallback per slice", async () => {
+      requireApiAuthMock.mockResolvedValue({ auth: makeAuth("MEMBER", "u-dev"), response: null });
+      const ts = makeTimesheet("u-dev", "DRAFT");
+      ts.projectApprovals[0].project.ownerId = "u-pm-a";
+      ts.projectApprovals[1].project.ownerId = "";
+      timesheetFindFirstMock.mockResolvedValue(ts);
+      timesheetUpdateMock.mockResolvedValueOnce({ ...ts, status: "SUBMITTED" });
+
+      let inFlight = 0;
+      let maxInFlight = 0;
+      projectMemberFindManyMock.mockImplementation(async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        inFlight -= 1;
+        return [];
+      });
+
+      const res = await timesheetAction(
+        new NextRequest("http://localhost/api/v1/timesheets/ts-1/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "SUBMIT" }),
+        }),
+        { params: Promise.resolve({ timesheetId: "ts-1" }) }
+      );
+      expect(res.status).toBe(200);
+      expect(maxInFlight).toBeGreaterThanOrEqual(2);
+      const event = emitGovernanceEventMock.mock.calls.at(-1)?.[0];
+      expect(event.notification.recipientIds).toEqual(
+        expect.arrayContaining(["u-pm-a", "u-pmo"])
+      );
+    });
+  });
+
+  describe("Project-scoped submit notifications", () => {
+    beforeEach(() => {
+      projectMemberFindManyMock.mockReset();
+    });
+
+    it("notifies ProjectMember role=PM as well as owner on project SUBMIT", async () => {
+      requireApiAuthMock.mockResolvedValue({ auth: makeAuth("MEMBER", "u-dev"), response: null });
+      timesheetFindFirstMock.mockResolvedValue(makeTimesheet("u-dev", "DRAFT"));
+      projectMemberFindManyMock.mockResolvedValueOnce([{ userId: "u-pm-member" }]);
+      timesheetProjectApprovalFindManyMock.mockResolvedValueOnce([{ status: "SUBMITTED" }]);
+      timesheetUpdateMock.mockResolvedValueOnce(makeTimesheet("u-dev", "SUBMITTED"));
+
+      const res = await timesheetAction(
+        new NextRequest("http://localhost/api/v1/timesheets/ts-1/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "SUBMIT", projectId: "proj-a" }),
+        }),
+        { params: Promise.resolve({ timesheetId: "ts-1" }) }
+      );
+      expect(res.status).toBe(200);
+      const event = emitGovernanceEventMock.mock.calls.at(-1)?.[0];
+      expect(event.notification.recipientIds).toEqual(
+        expect.arrayContaining(["u-pm-a", "u-pm-member"])
+      );
+    });
+  });
+
+  describe("Second project review", () => {
     it("allows Project A's PM to approve Project A's slice and freezes unitRateSnapshot (200)", async () => {
       requireApiAuthMock.mockResolvedValue({
         auth: makeAuth("PROJECT_MANAGER", "u-pm-a"),

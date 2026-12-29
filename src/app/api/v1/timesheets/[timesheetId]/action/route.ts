@@ -8,17 +8,18 @@ import {
   deriveOverallTimesheetStatus,
   validateTimesheetTransition,
 } from "@/lib/timesheet";
-import {
-  emitGovernanceEvent,
-  getRequestAuditMeta,
-  getWorkspaceManagerUserIds,
-} from "@/lib/governance";
-import {
-  canApproveProjectTimesheet,
-  getProjectPmUserIds,
-} from "@/lib/project-access";
+import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { canApproveProjectTimesheet } from "@/lib/project-access";
 import { isProjectTimesheetLocked } from "@/lib/timesheets/schemas";
+import {
+  applyProjectScopedTimesheetActionTx,
+  buildProjectActionGovernanceEvent,
+  buildWholeWeekSubmitGovernanceEvent,
+  resolveProjectActionRecipients,
+  resolveWholeWeekSubmitRecipients,
+} from "@/lib/timesheets/actions";
 import type { TimesheetStatus } from "@/types/domain";
+
 const timesheetInclude = {
   user: { select: { id: true, name: true, email: true } },
   reviewedBy: { select: { id: true, name: true, email: true } },
@@ -71,7 +72,6 @@ export async function POST(
       },
     },
   });
-
   if (!existing) {
     return NextResponse.json({ error: "工时单不存在或无权访问" }, { status: 404 });
   }
@@ -91,7 +91,6 @@ export async function POST(
       where: { id: workspaceId },
       select: { financialClosedThrough: true },
     });
-
     if (
       workspaceRow?.financialClosedThrough &&
       existing.weekStart.getTime() <= workspaceRow.financialClosedThrough.getTime()
@@ -108,15 +107,6 @@ export async function POST(
     const isPmoPlus = auth.permissions.canManagePortfolio;
     const now = new Date();
     const weekKey = existing.weekStart.toISOString().slice(0, 10);
-
-    // Ensure every project present in entries has a TimesheetProjectApproval slice
-    const hoursByProject = new Map<string, number>();
-    for (const e of existing.entries) {
-      hoursByProject.set(
-        e.projectId,
-        Math.round(((hoursByProject.get(e.projectId) ?? 0) + e.hours) * 10) / 10
-      );
-    }
 
     // Project-scoped action (APPROVE / REJECT / REOPEN / single-project SUBMIT or RECALL)
     if (projectId) {
@@ -176,182 +166,44 @@ export async function POST(
       const rateMap = action === "APPROVE" ? await loadWorkspaceRateMap(workspaceId) : null;
       const frozenRate = rateMap?.get(existing.userId) ?? 0;
 
-      const updated = await prisma.$transaction(async (tx) => {
-        if (action === "APPROVE") {
-          // Freeze effective hourly rate at approval time to prevent retroactive AC/CPI drift
-          await tx.timesheetEntry.updateMany({
-            where: { timesheetId: existing.id, projectId },
-            data: { unitRateSnapshot: frozenRate },
-          });
-          await tx.timesheetProjectApproval.update({
-            where: { id: slice.id },
-            data: {
-              status: "APPROVED",
-              reviewedById: auth.user.id,
-              reviewedAt: now,
-              reviewComment: comment?.trim() || null,
-            },
-          });
-        } else if (action === "REJECT") {
-          await tx.timesheetProjectApproval.update({
-            where: { id: slice.id },
-            data: {
-              status: "REJECTED",
-              reviewedById: auth.user.id,
-              reviewedAt: now,
-              reviewComment: comment?.trim() || null,
-            },
-          });
-        } else if (action === "REOPEN") {
-          await tx.timesheetEntry.updateMany({
-            where: { timesheetId: existing.id, projectId },
-            data: { unitRateSnapshot: null },
-          });
-          await tx.timesheetProjectApproval.update({
-            where: { id: slice.id },
-            data: {
-              status: "DRAFT",
-              submittedAt: null,
-              reviewedById: auth.user.id,
-              reviewedAt: now,
-              reviewComment: comment?.trim() || null,
-            },
-          });
-        } else if (action === "SUBMIT") {
-          await tx.timesheetProjectApproval.update({
-            where: { id: slice.id },
-            data: {
-              status: "SUBMITTED",
-              submittedAt: now,
-              reviewedById: null,
-              reviewedAt: null,
-              reviewComment: null,
-            },
-          });
-        } else {
-          await tx.timesheetProjectApproval.update({
-            where: { id: slice.id },
-            data: {
-              status: "DRAFT",
-              submittedAt: null,
-            },
-          });
-        }
+      const updated = await prisma.$transaction((tx) =>
+        applyProjectScopedTimesheetActionTx(tx, {
+          timesheetId: existing.id,
+          sliceId: slice.id,
+          projectId,
+          action,
+          actorId: auth.user.id,
+          now,
+          comment,
+          frozenRate,
+        })
+      );
 
-        const allSlices = await tx.timesheetProjectApproval.findMany({
-          where: { timesheetId: existing.id },
-          select: { status: true },
-        });
-        const overallStatus = deriveOverallTimesheetStatus(
-          allSlices.map((s) => s.status as TimesheetStatus)
-        );
-        return tx.timesheet.update({
-          where: { id: existing.id },
-          data: {
-            status: overallStatus,
-            ...(action === "APPROVE" || action === "REJECT" || action === "REOPEN"
-              ? { reviewedById: auth.user.id, reviewedAt: now, reviewComment: comment?.trim() || null }
-              : {}),
-            ...(action === "SUBMIT" ? { submittedAt: now } : {}),
-          },
-          include: timesheetInclude,
-        });
+      const recipientIds = await resolveProjectActionRecipients({
+        action,
+        workspaceId,
+        actorId: auth.user.id,
+        submitterId: existing.userId,
+        projectId,
+        projectOwnerId: slice.project.ownerId,
       });
 
-      const actionAudit =
-        action === "APPROVE"
-          ? "TIMESHEET_APPROVED"
-          : action === "REJECT"
-            ? "TIMESHEET_REJECTED"
-            : action === "REOPEN"
-              ? "TIMESHEET_REOPENED"
-              : action === "SUBMIT"
-                ? "TIMESHEET_SUBMITTED"
-                : "TIMESHEET_RECALLED";
-
-      let recipientIds: string[] = [];
-      if (action === "SUBMIT") {
-        const candidateIds = new Set<string>();
-        if (slice.project.ownerId && slice.project.ownerId !== auth.user.id) {
-          candidateIds.add(slice.project.ownerId);
-        }
-        for (const pmUserId of await getProjectPmUserIds(projectId)) {
-          if (pmUserId !== auth.user.id) candidateIds.add(pmUserId);
-        }
-        if (candidateIds.size > 0) {
-          recipientIds = Array.from(candidateIds);
-        } else {
-          const pmoFallbackIds = await getWorkspaceManagerUserIds(workspaceId, "PMO");
-          recipientIds = pmoFallbackIds.filter((id) => id !== auth.user.id);
-        }
-      } else if (action === "RECALL") {
-        recipientIds = [];
-      } else {
-        recipientIds = [existing.userId];
-      }
-
-      await emitGovernanceEvent({
-        audit: {
+      await emitGovernanceEvent(
+        buildProjectActionGovernanceEvent({
+          action,
           workspaceId,
           actorId: auth.user.id,
-          action: actionAudit,
-          entityType: "TIMESHEET",
-          entityId: updated.id,
-          entityLabel: `${updated.user.name} · ${slice.project.code} · ${weekKey}`,
-          summary:
-            action === "APPROVE"
-              ? `批准 ${updated.user.name} 在项目 ${slice.project.code} 的周工时（${slice.totalHours}h，固化费率 ¥${frozenRate}/h）`
-              : action === "REJECT"
-                ? `驳回 ${updated.user.name} 在项目 ${slice.project.code} 的周工时（${slice.totalHours}h）`
-                : action === "REOPEN"
-                  ? `冲红重开 ${updated.user.name} 在项目 ${slice.project.code} 的已批工时（${slice.totalHours}h）：${comment}`
-                  : action === "SUBMIT"
-                    ? `${updated.user.name} 提交项目 ${slice.project.code} 周工时（${slice.totalHours}h）`
-                    : `${updated.user.name} 撤回项目 ${slice.project.code} 待审工时`,
-          metadata: {
-            projectId,
-            projectCode: slice.project.code,
-            totalHours: slice.totalHours,
-            ...(action === "APPROVE" ? { unitRateSnapshot: frozenRate } : {}),
-            comment: comment?.trim() || null,
-          },
-          ...getRequestAuditMeta(req),
-        },
-        ...(recipientIds.length > 0
-          ? {
-              notification: {
-                recipientIds,
-                type:
-                  action === "SUBMIT" ? "TIMESHEET_SUBMITTED" : "TIMESHEET_REVIEWED",
-                title:
-                  action === "SUBMIT"
-                    ? `${updated.user.name} 提交了项目 ${slice.project.code} 工时（${slice.totalHours}h）待审批`
-                    : action === "REOPEN"
-                      ? `你在 ${slice.project.code}（${weekKey} 周）的工时单已冲红重开`
-                      : `你在 ${slice.project.code}（${weekKey} 周）的工时已${action === "APPROVE" ? "批准通过" : "被驳回"}`,
-                body: comment?.trim() || `工时 ${slice.totalHours}h`,
-                linkUrl: "/timesheets",
-                entityType: "TIMESHEET",
-                entityId: updated.id,
-              },
-            }
-          : {}),
-        ...(action === "SUBMIT" || action === "APPROVE" || action === "REJECT"
-          ? {
-              webhook: {
-                event: action === "SUBMIT" ? "timesheet.submitted" : "timesheet.reviewed",
-                data: {
-                  timesheetId: updated.id,
-                  projectId,
-                  projectCode: slice.project.code,
-                  action,
-                  userName: updated.user.name,
-                  totalHours: slice.totalHours,
-                },
-              },
-            }
-          : {}),
-      });
+          updated: { id: updated.id, userName: updated.user.name },
+          projectId,
+          projectCode: slice.project.code,
+          totalHours: slice.totalHours,
+          comment,
+          weekKey,
+          frozenRate,
+          recipientIds,
+          auditMeta: getRequestAuditMeta(req),
+        })
+      );
 
       return NextResponse.json({ timesheet: serializeTimesheet(updated) });
     }
@@ -400,60 +252,28 @@ export async function POST(
         });
       });
 
-      const recipientSet = new Set<string>();
-      for (const slice of targetProjects) {
-        if (slice.project.ownerId && slice.project.ownerId !== auth.user.id) {
-          recipientSet.add(slice.project.ownerId);
-        }
-        for (const pmUserId of await getProjectPmUserIds(slice.projectId)) {
-          if (pmUserId !== auth.user.id) recipientSet.add(pmUserId);
-        }
-      }
-      if (recipientSet.size === 0) {
-        const pmoIds = await getWorkspaceManagerUserIds(workspaceId, "PMO");
-        for (const id of pmoIds) {
-          if (id !== auth.user.id) recipientSet.add(id);
-        }
-      }
+      const recipientIds = await resolveWholeWeekSubmitRecipients({
+        workspaceId,
+        actorId: auth.user.id,
+        slices: targetProjects,
+      });
 
-      await emitGovernanceEvent({
-        audit: {
+      await emitGovernanceEvent(
+        buildWholeWeekSubmitGovernanceEvent({
           workspaceId,
           actorId: auth.user.id,
-          action: "TIMESHEET_SUBMITTED",
-          entityType: "TIMESHEET",
-          entityId: updated.id,
-          entityLabel: `${updated.user.name} · ${weekKey}`,
-          summary: `${updated.user.name} 提交 ${targetProjects.length} 个项目的周工时单（共 ${updated.totalHours}h）`,
-          metadata: {
-            totalHours: updated.totalHours,
-            projectCodes: targetProjects.map((t) => t.project.code),
-          },
-          ...getRequestAuditMeta(req),
-        },
-        ...(recipientSet.size > 0
-          ? {
-              notification: {
-                recipientIds: Array.from(recipientSet),
-                type: "TIMESHEET_SUBMITTED",
-                title: `${updated.user.name} 提交了本周项目工时待你审批`,
-                body: `周起始日 ${weekKey}，涉及 ${targetProjects.map((s) => s.project.code).join("、")}。`,
-                linkUrl: "/timesheets",
-                entityType: "TIMESHEET",
-                entityId: updated.id,
-              },
-            }
-          : {}),
-        webhook: {
-          event: "timesheet.submitted",
-          data: {
-            timesheetId: updated.id,
+          updated: {
+            id: updated.id,
             userName: updated.user.name,
-            weekStart: weekKey,
             totalHours: updated.totalHours,
           },
-        },
-      });
+          weekKey,
+          projectCodes: targetProjects.map((t) => t.project.code),
+          projectCount: targetProjects.length,
+          recipientIds,
+          auditMeta: getRequestAuditMeta(req),
+        })
+      );
 
       return NextResponse.json({ timesheet: serializeTimesheet(updated) });
     }

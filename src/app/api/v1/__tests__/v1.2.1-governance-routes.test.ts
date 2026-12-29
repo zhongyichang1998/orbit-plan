@@ -304,8 +304,11 @@ describe("v1.2-1 PATCH project status matrix & closure gate", () => {
     });
   });
 
-  it("forbids PLANNING -> ARCHIVED (403) and PLANNING -> COMPLETED (403)", async () => {
+  it("forbids PLANNING -> ARCHIVED (403) and PLANNING -> COMPLETED (403) without running closure queries", async () => {
     projectFindFirstMock.mockResolvedValue(makeProjectRow({ status: "PLANNING" }));
+    const wbsCallsBefore = wbsTaskFindManyMock.mock.calls.length;
+    const deliverableCallsBefore = deliverableFindManyMock.mock.calls.length;
+    const raidCallsBefore = raidItemFindManyMock.mock.calls.length;
     for (const nextStatus of ["ARCHIVED", "COMPLETED"]) {
       const res = await patchProject(
         new NextRequest("http://localhost/api/v1/projects/proj-1", {
@@ -318,6 +321,10 @@ describe("v1.2-1 PATCH project status matrix & closure gate", () => {
       expect(res.status).toBe(403);
     }
     expect(projectUpdateMock).not.toHaveBeenCalled();
+    // Matrix precheck must reject before collectProjectClosureSnapshot runs
+    expect(wbsTaskFindManyMock.mock.calls.length).toBe(wbsCallsBefore);
+    expect(deliverableFindManyMock.mock.calls.length).toBe(deliverableCallsBefore);
+    expect(raidItemFindManyMock.mock.calls.length).toBe(raidCallsBefore);
   });
 
   it("restricts COMPLETED -> ACTIVE reopen to PMO+ with reopenReason", async () => {
