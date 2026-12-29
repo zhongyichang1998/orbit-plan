@@ -241,4 +241,54 @@ describe("evm financial engine", () => {
     expect(overBudget.cpi).toBeCloseTo(0.417, 3);
     expect(overBudget.health).toBe("CRITICAL");
   });
+
+  it("computes pending-labor dual metrics, baseline BAC PV, and leaf estimate coverage", () => {
+    const evm = computeProjectEvm({
+      budgetLines: [{ type: "OPEX", category: "LABOR", plannedAmount: 100000 }],
+      manualCosts: [],
+      approvedLaborCost: 100000,
+      pendingLaborCost: 60000,
+      progressPct: 100,
+      baselineBac: 120000,
+      baselineTasks: [{ startDate: "2026-12-01", endDate: "2026-12-11", estimatedHours: 10 }],
+      wbsTasks: [
+        { startDate: "2026-12-01", endDate: "2026-12-11", estimatedHours: 10 },
+        { startDate: "2026-12-01", endDate: "2026-12-11", estimatedHours: null },
+        { startDate: "2026-12-01", endDate: "2026-12-11", estimatedHours: 0 },
+      ],
+      asOfDate: "2026-12-06",
+    });
+
+    expect(evm.baselineBac).toBe(120000);
+    expect(evm.pvBacSource).toBe("BASELINE_BAC");
+    expect(evm.pv).toBe(60000);
+    expect(evm.bac).toBe(100000);
+    expect(evm.ev).toBe(100000);
+    expect(evm.ac).toBe(100000);
+    expect(evm.cpi).toBe(1);
+    expect(evm.health).toBe("HEALTHY");
+    expect(evm.acWithPending).toBe(160000);
+    expect(evm.cpiWithPending).toBe(0.625);
+    expect(evm.cvWithPending).toBe(-60000);
+    expect(evm.pendingLaborSharePct).toBe(60);
+    expect(evm.healthWithPending).toBe("CRITICAL");
+    expect(evm.leafTaskCount).toBe(3);
+    expect(evm.unestimatedLeafCount).toBe(2);
+    expect(evm.estimateCoveragePct).toBe(33);
+
+    const live = computeProjectEvm({
+      budgetLines: [{ type: "OPEX", category: "VENDOR", plannedAmount: 100000 }],
+      manualCosts: [],
+      approvedLaborCost: 0,
+      pendingLaborCost: 0,
+      progressPct: 0,
+      asOfDate: "2026-12-11",
+      startDate: "2026-12-01",
+      endDate: "2026-12-21",
+    });
+    expect(live.baselineBac).toBeNull();
+    expect(live.pvBacSource).toBe("LIVE_BAC");
+    expect(live.pendingLaborSharePct).toBe(0);
+    expect(live.estimateCoveragePct).toBe(100);
+  });
 });

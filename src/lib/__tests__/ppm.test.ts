@@ -9,6 +9,7 @@ import {
   validateDemandTransition,
 } from "@/lib/ppm";
 import type {
+  EvmMetricsDTO,
   PortfolioDTO,
   ProgramDTO,
   ProjectDTO,
@@ -299,5 +300,31 @@ describe("ppm helpers", () => {
 
     // Direct deriveGroupRag check
     expect(deriveGroupRag([makeProjectSummary("g", null, null, 100, 50, 50)], 1.0, 0.9)).toBe("AMBER");
+  });
+});
+
+describe("v1.2-4 kill criteria pending labor signal", () => {
+  it("flags pending labor CPI when approved CPI is still above threshold", () => {
+    const evm = {
+      ac: 80000,
+      acWithPending: 130000,
+      cpi: 0.8,
+      cpiWithPending: 0.615,
+      pendingLaborCost: 50000,
+      pv: 100000,
+      spi: 1,
+      health: "WATCH",
+      healthWithPending: "CRITICAL",
+    } as EvmMetricsDTO;
+    const result = evaluateKillCriteria(evm, 0, "ACTIVE");
+    expect(result.needsKillReview).toBe(true);
+    expect(result.killReviewReasons.some((reason) => reason.includes("待批"))).toBe(true);
+
+    const alreadyCritical = evaluateKillCriteria(
+      { ...evm, ac: 80000, cpi: 0.7, acWithPending: 130000, cpiWithPending: 0.615 },
+      0,
+      "ACTIVE"
+    );
+    expect(alreadyCritical.killReviewReasons).toHaveLength(1);
   });
 });

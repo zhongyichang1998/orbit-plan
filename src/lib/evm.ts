@@ -178,6 +178,7 @@ export function computeProjectEvm(input: {
     endDate?: Date | string | null;
     estimatedHours?: number | null;
   }>;
+  baselineBac?: number | null;
   isOnHold?: boolean;
   pausedAt?: Date | string | null;
   fallbackPausedAt?: Date | string | null;
@@ -251,16 +252,31 @@ export function computeProjectEvm(input: {
   }
 
   const bac = round2(capexPlanned + opexPlanned);
+  const baselineBac =
+    typeof input.baselineBac === "number" && input.baselineBac > 0
+      ? round2(input.baselineBac)
+      : null;
+  const pvBacSource: "BASELINE_BAC" | "LIVE_BAC" =
+    baselineBac !== null ? "BASELINE_BAC" : "LIVE_BAC";
   const ac = round2(capexActual + opexActual);
   const clampedProgress = Math.max(0, Math.min(100, input.progressPct)) / 100;
 
-  const pv = round2(bac * schedulePlannedPct);
+  const pv = round2((baselineBac ?? bac) * schedulePlannedPct);
   const ev = round2(bac * clampedProgress);
   const cv = round2(ev - ac);
   const sv = round2(ev - pv);
 
   const cpi = ac === 0 ? 1 : roundRatio(ev / ac);
   const spi = pv === 0 ? 1 : roundRatio(ev / pv);
+  const acWithPending = round2(ac + pendingLaborCost);
+  const cpiWithPending = acWithPending === 0 ? 1 : roundRatio(ev / acWithPending);
+  const cvWithPending = round2(ev - acWithPending);
+  const pendingLaborSharePct =
+    bac > 0
+      ? Math.round((pendingLaborCost / bac) * 100)
+      : pendingLaborCost > 0
+        ? 100
+        : 0;
 
   const eac = ac === 0 || cpi <= 0 ? bac : round2(bac / cpi);
   const etc = round2(Math.max(0, eac - ac));
@@ -270,6 +286,20 @@ export function computeProjectEvm(input: {
   const budgetBurnPct = bac > 0 ? Math.round((ac / bac) * 100) : 0;
 
   const health = classifyEvmHealth(cpi, spi);
+  const healthWithPending = classifyEvmHealth(cpiWithPending, spi);
+  const leafTaskCount = input.wbsTasks ? input.wbsTasks.length : 0;
+  const unestimatedLeafCount = input.wbsTasks
+    ? input.wbsTasks.filter(
+        (task) =>
+          task.estimatedHours === null ||
+          task.estimatedHours === undefined ||
+          task.estimatedHours <= 0
+      ).length
+    : 0;
+  const estimateCoveragePct =
+    leafTaskCount > 0
+      ? Math.round(((leafTaskCount - unestimatedLeafCount) / leafTaskCount) * 100)
+      : 100;
 
   const byCategory: EvmCategoryBreakdownDTO[] = ALL_CATEGORIES.map((category) => {
     const planned = round2(plannedByCat.get(category) ?? 0);
@@ -294,13 +324,18 @@ export function computeProjectEvm(input: {
     billableLaborCost: round2(billableLaborCost),
     nonBillableLaborCost: round2(nonBillableLaborCost),
     pendingLaborCost: round2(pendingLaborCost),
+    pendingLaborSharePct,
     manualCostTotal: round2(manualCostTotal),
     schedulePlannedPct,
     pvBasis,
     pvFrozen: Boolean(input.isOnHold),
+    baselineBac,
+    pvBacSource,
     pv,
     ev,
     ac,
+    acWithPending,
+    cpiWithPending,
     cv,
     sv,
     cpi,
@@ -309,8 +344,13 @@ export function computeProjectEvm(input: {
     etc,
     vac,
     tcpi,
+    cvWithPending,
     budgetBurnPct,
     health,
+    healthWithPending,
+    leafTaskCount,
+    unestimatedLeafCount,
+    estimateCoveragePct,
     byCategory,
   };
 }

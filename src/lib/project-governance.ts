@@ -325,17 +325,25 @@ export function evaluateReportRagOverride(input: {
   evmHealth: string | null | undefined;
   cpi?: number | null;
   spi?: number | null;
+  healthWithPending?: string | null;
+  cpiWithPending?: number | null;
   overallRag: RagStatus;
   ragOverrideReason?: string | null;
 }): GovernanceCheckResult {
   const overrideReason = input.ragOverrideReason?.trim() || null;
-  if (input.evmHealth === "CRITICAL" && input.overallRag === "GREEN" && !overrideReason) {
+  const criticalByApproved = input.evmHealth === "CRITICAL";
+  const criticalByPending = input.healthWithPending === "CRITICAL";
+  if ((criticalByApproved || criticalByPending) && input.overallRag === "GREEN" && !overrideReason) {
     const cpiText = typeof input.cpi === "number" ? input.cpi.toFixed(2) : "--";
     const spiText = typeof input.spi === "number" ? input.spi.toFixed(2) : "--";
+    const pendingText =
+      !criticalByApproved && criticalByPending
+        ? `（含待批工时 CPI ${typeof input.cpiWithPending === "number" ? input.cpiWithPending.toFixed(2) : "--"}）`
+        : "";
     return {
       ok: false,
       status: 400,
-      error: `客观 EVM 绩效为严重偏差（CPI ${cpiText} / SPI ${spiText}），将整体健康灯设为 GREEN 必须填写偏差解释（Override Reason）`,
+      error: `客观 EVM 绩效为严重偏差${pendingText}（CPI ${cpiText} / SPI ${spiText}），将整体健康灯设为 GREEN 必须填写偏差解释（Override Reason）`,
     };
   }
   return { ok: true };

@@ -80,6 +80,14 @@ enum RaidStatus {
   CLOSED
 }
 
+enum ChangeApprovalStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  IMPLEMENTED
+}
+
 enum ImpactLevel {
   LOW
   MEDIUM
@@ -169,7 +177,9 @@ model User {
   assignedTasks         WbsTask[]            @relation("TaskAssignee")
   personalTodos         PersonalTodo[]
   createdBaselines      ProjectBaseline[]
+  approvedBaselines     ProjectBaseline[]   @relation("BaselineApprover")
   ownedRaidItems        RaidItem[]
+  reviewedRaidChanges   RaidItem[]          @relation("RaidChangeReviewer")
   ownedDeliverables     Deliverable[]
   authoredReports       StatusReport[]
   resourceProfiles      ResourceProfile[]
@@ -328,7 +338,7 @@ model WbsTask {
   assigneeId       String?
   startDate        DateTime?
   endDate          DateTime?
-  estimatedHours   Float?           @default(8)
+  estimatedHours   Float?
   progress         Int              @default(0)
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
@@ -368,19 +378,41 @@ model TaskDependency {
 }
 
 model ProjectBaseline {
-  id          String                 @id @default(cuid())
-  projectId   String
-  name        String
-  description String?
-  isActive    Boolean                @default(true)
-  createdById String?
-  createdAt   DateTime               @default(now())
+  id               String                 @id @default(cuid())
+  projectId        String
+  name             String
+  description      String?
+  isActive         Boolean                @default(true)
+  bacSnapshot      Float?
+  changeRaidItemId String?
+  rebaselineReason String?
+  approvedById     String?
+  createdById      String?
+  createdAt        DateTime               @default(now())
 
-  project   Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdBy User?                  @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  snapshots BaselineTaskSnapshot[]
+  project         Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy       User?                   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy      User?                   @relation("BaselineApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  changeRaidItem  RaidItem?               @relation("BaselineChangeRaid", fields: [changeRaidItemId], references: [id], onDelete: SetNull)
+  snapshots       BaselineTaskSnapshot[]
+  budgetSnapshots BaselineBudgetSnapshot[]
 
   @@index([projectId, createdAt])
+  @@index([changeRaidItemId])
+}
+
+model BaselineBudgetSnapshot {
+  id            String         @id @default(cuid())
+  baselineId    String
+  budgetLineId  String?
+  name          String
+  type          BudgetType
+  category      BudgetCategory
+  plannedAmount Float
+
+  baseline ProjectBaseline @relation(fields: [baselineId], references: [id], onDelete: Cascade)
+
+  @@index([baselineId])
 }
 
 model BaselineTaskSnapshot {
@@ -393,6 +425,7 @@ model BaselineTaskSnapshot {
   endDate        DateTime?
   progress       Int       @default(0)
   estimatedHours Float?
+  isLeaf         Boolean?
 
   baseline ProjectBaseline @relation(fields: [baselineId], references: [id], onDelete: Cascade)
 
@@ -401,24 +434,32 @@ model BaselineTaskSnapshot {
 }
 
 model RaidItem {
-  id             String       @id @default(cuid())
-  projectId      String
-  code           String
-  type           RaidType
-  title          String
-  description    String?
-  status         RaidStatus   @default(OPEN)
-  severity       ImpactLevel  @default(MEDIUM)
-  probability    ImpactLevel?
-  mitigationPlan String?
-  ownerId        String?
-  dueDate        DateTime?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  id                   String                @id @default(cuid())
+  projectId            String
+  code                 String
+  type                 RaidType
+  title                String
+  description          String?
+  status               RaidStatus            @default(OPEN)
+  severity             ImpactLevel           @default(MEDIUM)
+  probability          ImpactLevel?
+  mitigationPlan       String?
+  ownerId              String?
+  dueDate              DateTime?
+  changeApprovalStatus ChangeApprovalStatus?
+  impactScheduleDays   Int?
+  impactBudget         Float?
+  changeReviewedById   String?
+  changeReviewedAt     DateTime?
+  changeReviewNotes    String?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
 
-  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  owner       User?        @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  budgetLines BudgetLine[] @relation("BudgetChangeRaid")
+  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  owner            User?             @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  changeReviewedBy User?             @relation("RaidChangeReviewer", fields: [changeReviewedById], references: [id], onDelete: SetNull)
+  budgetLines      BudgetLine[]      @relation("BudgetChangeRaid")
+  baselines        ProjectBaseline[] @relation("BaselineChangeRaid")
 
   @@unique([projectId, code])
   @@index([projectId, type, status])
@@ -464,6 +505,10 @@ model StatusReport {
   evmHealthSnapshot String?
   cpiSnapshot       Float?
   spiSnapshot       Float?
+  approvedLaborCostSnapshot   Float?
+  pendingLaborCostSnapshot    Float?
+  cpiWithPendingSnapshot      Float?
+  unestimatedLeafCountSnapshot Int?
   ragOverrideReason String?
   authorId          String?
   createdAt        DateTime  @default(now())

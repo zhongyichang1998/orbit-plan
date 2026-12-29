@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { canManageProject } from "@/lib/project-access";
 import { serializeBaseline } from "@/lib/serializers";
+import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import {
+  assertChangeApprovedForGovernance,
+  validateRebaselinePermission,
+} from "@/lib/change-control";
+import { selectTrueLeafTasks } from "@/lib/project-governance";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +18,21 @@ const createBaselineSchema = z.object({
   name: z.string().trim().min(1, "请输入基线名称").max(100),
   description: z.string().trim().max(500).nullable().optional(),
   setActive: z.boolean().optional().default(true),
+  changeRaidItemId: z.string().nullable().optional(),
+  rebaselineReason: z.string().trim().max(1000).nullable().optional(),
 });
+
+const BASELINE_INCLUDE = {
+  createdBy: { select: { id: true, name: true, email: true } },
+  approvedBy: { select: { id: true, name: true, email: true } },
+  changeRaidItem: { select: { id: true, code: true, title: true } },
+  snapshots: true,
+  budgetSnapshots: true,
+} satisfies Prisma.ProjectBaselineInclude;
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 export async function GET(
   _req: NextRequest,
@@ -31,10 +52,7 @@ export async function GET(
 
   const baselines = await prisma.projectBaseline.findMany({
     where: { projectId },
-    include: {
-      createdBy: { select: { id: true, name: true, email: true } },
-      snapshots: true,
-    },
+    include: BASELINE_INCLUDE,
     orderBy: { createdAt: "desc" },
   });
 
@@ -65,6 +83,46 @@ export async function POST(
     }
 
     const { name, description, setActive } = parsed.data;
+    const changeRaidItemId = parsed.data.changeRaidItemId?.trim() || null;
+    const rebaselineReason = parsed.data.rebaselineReason?.trim() || null;
+
+    const activeBaseline = await prisma.projectBaseline.findFirst({
+      where: { projectId, isActive: true },
+      select: { id: true },
+    });
+    const permission = validateRebaselinePermission({
+      workspaceType: auth.activeWorkspace.type,
+      hasActiveBaseline: Boolean(activeBaseline),
+      setActive,
+      canManagePortfolio: auth.permissions.canManagePortfolio,
+      changeRaidItemId,
+      rebaselineReason,
+    });
+    if (!permission.ok) {
+      return NextResponse.json({ error: permission.error }, { status: permission.status });
+    }
+
+    if (changeRaidItemId) {
+      const raid = await prisma.raidItem.findFirst({
+        where: { id: changeRaidItemId, projectId, type: "CHANGE" },
+        select: { id: true, type: true, changeApprovalStatus: true },
+      });
+      if (!raid) {
+        return NextResponse.json(
+          { error: "关联的变更单（CHANGE 类型 RAID）不存在" },
+          { status: 400 }
+        );
+      }
+      const changeCheck = assertChangeApprovedForGovernance({
+        workspaceType: auth.activeWorkspace.type,
+        raid,
+      });
+      if (!changeCheck.ok) {
+        return NextResponse.json({ error: changeCheck.error }, { status: changeCheck.status });
+      }
+    }
+
+    const isRebaseline = setActive && Boolean(activeBaseline);
 
     const result = await prisma.$transaction(async (tx) => {
       if (setActive) {
@@ -78,6 +136,8 @@ export async function POST(
         where: { projectId },
         select: {
           id: true,
+          parentId: true,
+          type: true,
           wbsCode: true,
           title: true,
           startDate: true,
@@ -86,6 +146,16 @@ export async function POST(
           estimatedHours: true,
         },
       });
+      const leafIds = new Set(selectTrueLeafTasks(tasks).map((t) => t.id));
+      const budgetLines = tx.budgetLine
+        ? await tx.budgetLine.findMany({
+            where: { projectId },
+            select: { id: true, name: true, type: true, category: true, plannedAmount: true },
+          })
+        : [];
+      const bacSnapshot = round2(
+        budgetLines.reduce((sum, line) => sum + Math.max(0, line.plannedAmount), 0)
+      );
 
       const created = await tx.projectBaseline.create({
         data: {
@@ -93,6 +163,10 @@ export async function POST(
           name,
           description: description ?? null,
           isActive: setActive,
+          bacSnapshot,
+          changeRaidItemId,
+          rebaselineReason,
+          approvedById: isRebaseline ? auth.user.id : null,
           createdById: auth.user.id,
           snapshots: {
             create: tasks.map((t) => ({
@@ -103,25 +177,54 @@ export async function POST(
               endDate: t.endDate,
               progress: t.progress,
               estimatedHours: t.estimatedHours,
+              isLeaf: leafIds.has(t.id),
+            })),
+          },
+          budgetSnapshots: {
+            create: budgetLines.map((line) => ({
+              budgetLineId: line.id,
+              name: line.name,
+              type: line.type,
+              category: line.category,
+              plannedAmount: line.plannedAmount,
             })),
           },
         },
-        include: {
-          createdBy: { select: { id: true, name: true, email: true } },
-          snapshots: true,
-        },
+        include: BASELINE_INCLUDE,
       });
 
       const baselines = await tx.projectBaseline.findMany({
         where: { projectId },
-        include: {
-          createdBy: { select: { id: true, name: true, email: true } },
-          snapshots: true,
-        },
+        include: BASELINE_INCLUDE,
         orderBy: { createdAt: "desc" },
       });
 
-      return { created, baselines };
+      return { created, baselines, budgetSnapshotCount: budgetLines.length };
+    });
+
+    await emitGovernanceEvent({
+      audit: {
+        workspaceId: auth.activeWorkspace.id,
+        actorId: auth.user.id,
+        action: isRebaseline ? "BASELINE_REBASELINED" : "BASELINE_CREATED",
+        entityType: "BASELINE",
+        entityId: result.created.id,
+        entityLabel: result.created.name,
+        summary: isRebaseline
+          ? `重设项目生效基线「${result.created.name}」`
+          : `创建项目基线「${result.created.name}」`,
+        metadata: {
+          projectId,
+          baselineId: result.created.id,
+          name: result.created.name,
+          bacSnapshot: result.created.bacSnapshot,
+          budgetSnapshotCount: result.budgetSnapshotCount,
+          changeRaidItemId,
+          rebaselineReason,
+          approvedById: result.created.approvedById,
+        },
+        ...getRequestAuditMeta(req),
+      },
     });
 
     return NextResponse.json(

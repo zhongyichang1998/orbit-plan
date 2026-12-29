@@ -131,13 +131,19 @@ export default async function ProjectDetailPage({
       where: { projectId },
       include: {
         createdBy: { select: { id: true, name: true, email: true } },
+        approvedBy: { select: { id: true, name: true, email: true } },
+        changeRaidItem: { select: { id: true, code: true, title: true } },
         snapshots: true,
+        budgetSnapshots: true,
       },
       orderBy: { createdAt: "desc" },
     }),
     prisma.raidItem.findMany({
       where: { projectId },
-      include: { owner: { select: { id: true, name: true, email: true } } },
+      include: {
+        owner: { select: { id: true, name: true, email: true } },
+        changeReviewedBy: { select: { id: true, name: true, email: true } },
+      },
       orderBy: { createdAt: "desc" },
     }),
     prisma.deliverable.findMany({

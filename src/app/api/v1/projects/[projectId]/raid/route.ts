@@ -10,7 +10,7 @@ import {
   getRequestAuditMeta,
   getWorkspaceManagerUserIds,
 } from "@/lib/governance";
-import type { RaidType } from "@/types/domain";
+import type { ChangeApprovalStatus, RaidType } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +35,11 @@ const createRaidSchema = z.object({
   mitigationPlan: z.string().trim().max(2000).nullable().optional(),
   ownerId: z.string().nullable().optional(),
   dueDate: z.string().nullable().optional(),
+  changeApprovalStatus: z
+    .enum(["DRAFT", "SUBMITTED", "APPROVED", "REJECTED", "IMPLEMENTED"])
+    .optional(),
+  impactScheduleDays: z.number().int().nullable().optional(),
+  impactBudget: z.number().nullable().optional(),
 });
 
 export async function GET(
@@ -67,7 +72,10 @@ export async function GET(
 
   const items = await prisma.raidItem.findMany({
     where,
-    include: { owner: { select: { id: true, name: true, email: true } } },
+    include: {
+      owner: { select: { id: true, name: true, email: true } },
+      changeReviewedBy: { select: { id: true, name: true, email: true } },
+    },
     orderBy: [{ createdAt: "desc" }],
   });
 
@@ -105,6 +113,19 @@ export async function POST(
       );
     }
 
+    const isChange = parsed.data.type === "CHANGE";
+    let changeApprovalStatus: ChangeApprovalStatus | null = null;
+    if (isChange) {
+      const requested = parsed.data.changeApprovalStatus ?? "DRAFT";
+      if (requested !== "DRAFT" && requested !== "SUBMITTED") {
+        return NextResponse.json(
+          { error: "新建变更单仅支持草稿（DRAFT）或已提交（SUBMITTED）状态" },
+          { status: 400 }
+        );
+      }
+      changeApprovalStatus = requested;
+    }
+
     const prefix = RAID_PREFIX[parsed.data.type];
     const existingCodes = await prisma.raidItem.findMany({
       where: { projectId, type: parsed.data.type },
@@ -135,8 +156,14 @@ export async function POST(
         mitigationPlan: parsed.data.mitigationPlan ?? null,
         ownerId: parsed.data.ownerId ?? auth.user.id,
         dueDate: dueDate === undefined ? null : dueDate,
+        changeApprovalStatus,
+        impactScheduleDays: isChange ? (parsed.data.impactScheduleDays ?? null) : null,
+        impactBudget: isChange ? (parsed.data.impactBudget ?? null) : null,
       },
-      include: { owner: { select: { id: true, name: true, email: true } } },
+      include: {
+        owner: { select: { id: true, name: true, email: true } },
+        changeReviewedBy: { select: { id: true, name: true, email: true } },
+      },
     });
 
     const isCritical = created.severity === "HIGH" || created.severity === "CRITICAL";
@@ -161,6 +188,9 @@ export async function POST(
           projectCode: project.code,
           type: created.type,
           severity: created.severity,
+          changeApprovalStatus: created.changeApprovalStatus,
+          impactScheduleDays: created.impactScheduleDays,
+          impactBudget: created.impactBudget,
         },
         ...getRequestAuditMeta(req),
       },
