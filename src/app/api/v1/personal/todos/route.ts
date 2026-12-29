@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { parseOptionalDate, serializePersonalTodo } from "@/lib/serializers";
+import { PERSONAL_TODO_INCLUDE } from "@/lib/personal-todo";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,7 @@ const createTodoSchema = z.object({
   dueDate: z.string().nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(24)).max(8).optional().default([]),
   projectId: z.string().nullable().optional(),
+  linkedTaskId: z.string().nullable().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -72,9 +74,7 @@ export async function GET(req: NextRequest) {
 
   const todos = await prisma.personalTodo.findMany({
     where,
-    include: {
-      project: { select: { id: true, code: true, name: true } },
-    },
+    include: PERSONAL_TODO_INCLUDE,
     orderBy: [{ completed: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
   });
 
@@ -108,6 +108,24 @@ export async function POST(req: NextRequest) {
     }
 
     const dueDate = parseOptionalDate(parsed.data.dueDate);
+    let projectId = parsed.data.projectId ?? null;
+    if (parsed.data.linkedTaskId) {
+      const linkedTask = await prisma.wbsTask.findFirst({
+        where: {
+          id: parsed.data.linkedTaskId,
+          project: { workspaceId: auth.activeWorkspace.id },
+        },
+        select: { id: true, projectId: true },
+      });
+      if (!linkedTask) {
+        return NextResponse.json({ error: "关联任务不存在或无权访问" }, { status: 400 });
+      }
+      if (projectId && projectId !== linkedTask.projectId) {
+        return NextResponse.json({ error: "关联任务不属于所选项目" }, { status: 400 });
+      }
+      projectId = linkedTask.projectId;
+    }
+
     const created = await prisma.personalTodo.create({
       data: {
         workspaceId: auth.activeWorkspace.id,
@@ -118,11 +136,10 @@ export async function POST(req: NextRequest) {
         priority: parsed.data.priority,
         dueDate: dueDate === undefined ? null : dueDate,
         tags: parsed.data.tags,
-        projectId: parsed.data.projectId ?? null,
+        projectId,
+        linkedTaskId: parsed.data.linkedTaskId ?? null,
       },
-      include: {
-        project: { select: { id: true, code: true, name: true } },
-      },
+      include: PERSONAL_TODO_INCLUDE,
     });
 
     return NextResponse.json({ todo: serializePersonalTodo(created) }, { status: 201 });

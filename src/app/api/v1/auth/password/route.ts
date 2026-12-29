@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimitShared } from "@/lib/rate-limit";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 
 export const dynamic = "force-dynamic";
@@ -22,21 +22,21 @@ export async function POST(req: NextRequest) {
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
-  const rate = checkRateLimit(`password:${auth.user.id}`, {
-    limit: 10,
-    windowMs: 10 * 60 * 1000,
-  });
-  if (!rate.allowed) {
-    return NextResponse.json(
-      { error: `修改密码尝试过于频繁，请 ${rate.retryAfterSeconds} 秒后再试` },
-      {
-        status: 429,
-        headers: { "Retry-After": String(rate.retryAfterSeconds) },
-      }
-    );
-  }
-
   try {
+    const rate = await checkRateLimitShared(`password:${auth.user.id}`, {
+      limit: 10,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `修改密码尝试过于频繁，请 ${rate.retryAfterSeconds} 秒后再试` },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
+      );
+    }
+
     const body = await req.json();
     const parsed = changePasswordSchema.safeParse(body);
     if (!parsed.success) {
