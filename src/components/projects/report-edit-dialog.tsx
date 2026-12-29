@@ -56,11 +56,21 @@ export function ReportEditDialog({ projectId, report, evm, onClose, onSaved }: R
     setError(null);
   }, [report]);
 
-  // Anti-watermelon: match backend fallback (live EVM, then report snapshot)
+  // Anti-watermelon: match backend dual-caliber fallback (live EVM, then report snapshot)
   const effectiveEvmHealth = evm.health ?? report?.evmHealthSnapshot ?? null;
   const effectiveCpi = evm.cpi ?? report?.cpiSnapshot ?? 0;
   const effectiveSpi = evm.spi ?? report?.spiSnapshot ?? 0;
-  const needsReason = effectiveEvmHealth === "CRITICAL" && overallRag === "GREEN";
+  const effectiveHealthWithPending =
+    evm.healthWithPending ??
+    (report?.cpiWithPendingSnapshot != null && report.cpiWithPendingSnapshot < 0.85
+      ? "CRITICAL"
+      : null);
+  const effectiveCpiWithPending = evm.cpiWithPending ?? report?.cpiWithPendingSnapshot ?? null;
+  const criticalByPendingOnly =
+    effectiveEvmHealth !== "CRITICAL" && effectiveHealthWithPending === "CRITICAL";
+  const needsReason =
+    (effectiveEvmHealth === "CRITICAL" || effectiveHealthWithPending === "CRITICAL") &&
+    overallRag === "GREEN";
   const reasonMissing = needsReason && !reason.trim();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -146,8 +156,10 @@ export function ReportEditDialog({ projectId, report, evm, onClose, onSaved }: R
           <div className="space-y-2 rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-3">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--status-danger)]">
               <AlertTriangle className="h-4 w-4 shrink-0" />
-              防粉饰提醒：客观 EVM 为「{effectiveEvmHealth ? EVM_HEALTH_LABELS[effectiveEvmHealth] : "严重偏差"}」（CPI {effectiveCpi.toFixed(2)} / SPI{" "}
-              {effectiveSpi.toFixed(2)}）
+              防粉饰提醒：
+              {criticalByPendingOnly
+                ? `含待批工时 CPI ${effectiveCpiWithPending != null ? effectiveCpiWithPending.toFixed(2) : "--"} 触发严重偏差`
+                : `客观 EVM 为「${effectiveEvmHealth ? EVM_HEALTH_LABELS[effectiveEvmHealth] : "严重偏差"}」（CPI ${effectiveCpi.toFixed(2)} / SPI ${effectiveSpi.toFixed(2)}）`}
             </div>
             <p className="text-[11px] text-[var(--status-danger)]">
               整体健康度为绿色（GREEN）与客观绩效严重偏离，必须填写偏差说明后才能保存。

@@ -231,7 +231,9 @@ export function WbsRow({
             <span className="text-[var(--border-strong)]">—</span>
           ) : variance.varianceStatus === "DELAYED" ? (
             <span className="inline-flex whitespace-nowrap rounded-full border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--status-danger)]">
-              +{variance.endVarianceDays}天
+              {variance.endVarianceDays !== null && variance.endVarianceDays > 0
+                ? `+${variance.endVarianceDays}天`
+                : `进度 ${variance.progressVariance}%`}
             </span>
           ) : variance.varianceStatus === "AHEAD" ? (
             <span className="inline-flex whitespace-nowrap rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--status-success)]">

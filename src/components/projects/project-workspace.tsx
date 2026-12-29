@@ -88,6 +88,8 @@ export function ProjectWorkspace({
     setFeedback(null);
   }, [feedback]);
   const [resumeModalOpen, setResumeModalOpen] = React.useState(false);
+  const [closureDialogOpen, setClosureDialogOpen] = React.useState(false);
+  const [reopenDialogOpen, setReopenDialogOpen] = React.useState(false);
   const [resumeSuggestedDays, setResumeSuggestedDays] = React.useState(0);
   const [splitTarget, setSplitTarget] = React.useState<WbsTaskDTO | null>(null);
   const [lastSplitProject, setLastSplitProject] = React.useState<{ id: string; code: string; name: string } | null>(null);
@@ -150,6 +152,14 @@ export function ProjectWorkspace({
       const todayUtc = toUtcDay(new Date())!;
       setResumeSuggestedDays(pausedDay ? Math.max(0, diffUtcDays(todayUtc, pausedDay)) : 0);
       setResumeModalOpen(true);
+      return;
+    }
+    if (!isPersonal && payload.status === "COMPLETED" && project.status !== "COMPLETED") {
+      setClosureDialogOpen(true);
+      return;
+    }
+    if (!isPersonal && project.status === "COMPLETED" && payload.status === "ACTIVE") {
+      setReopenDialogOpen(true);
       return;
     }
     setFeedback(null);
@@ -258,6 +268,16 @@ export function ProjectWorkspace({
         createOpen={createOpen} createParentId={createParentId} onCloseCreateModal={() => setCreateOpen(false)}
         resumeModalOpen={resumeModalOpen} resumeSuggestedDays={resumeSuggestedDays}
         onCloseResumeModal={() => setResumeModalOpen(false)}
+        closureDialogOpen={closureDialogOpen}
+        reopenDialogOpen={reopenDialogOpen}
+        onCloseClosureDialog={() => setClosureDialogOpen(false)}
+        onCloseReopenDialog={() => setReopenDialogOpen(false)}
+        onProjectCompleted={(nextProject) => {
+          setProject(nextProject); analyticsDirtyRef.current = true; setClosureDialogOpen(false);
+        }}
+        onProjectReopened={(nextProject) => {
+          setProject(nextProject); analyticsDirtyRef.current = true; setReopenDialogOpen(false);
+        }}
         onProjectResumed={(nextProject, nextTasks, shiftEnabled, shiftedCount, shiftDays) => {
           setProject(nextProject);
           if (nextTasks) setTasks(nextTasks);
