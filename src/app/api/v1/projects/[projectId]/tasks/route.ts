@@ -89,10 +89,13 @@ export async function POST(
     if (parentId) {
       const parent = await prisma.wbsTask.findFirst({
         where: { id: parentId, projectId },
-        select: { id: true },
+        select: { id: true, type: true },
       });
       if (!parent) {
         return NextResponse.json({ error: "父级 WBS 节点不存在" }, { status: 400 });
+      }
+      if (parent.type === "MILESTONE") {
+        return NextResponse.json({ error: "里程碑节点不能包含子节点" }, { status: 400 });
       }
     }
 

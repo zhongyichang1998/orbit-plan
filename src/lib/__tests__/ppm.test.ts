@@ -97,6 +97,7 @@ function makeProjectSummary(
     endDate: "2026-12-21T00:00:00.000Z",
     progress,
     taskCount: 4,
+    totalTaskCount: 5,
     doneTaskCount: 2,
     milestoneCount: 1,
     createdAt: "2026-12-01T00:00:00.000Z",

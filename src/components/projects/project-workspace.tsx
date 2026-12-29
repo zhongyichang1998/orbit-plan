@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
 import { computeBaselineComparison } from "@/lib/baseline";
 import { computeCriticalPath, evaluateCrossProjectRisks } from "@/lib/cpm";
 import type { ProjectFinanceBundle } from "@/lib/project-finance";
@@ -21,7 +20,6 @@ import type {
   StatusReportDTO,
   TaskDependencyDTO,
   TaskEffortSummaryDTO,
-  TaskStatus,
   UserTimeOffDTO,
   WbsTaskDTO,
   WorkspaceHolidayDTO,
@@ -40,6 +38,8 @@ import {
   type WorkspaceTab,
 } from "@/components/projects/project-workspace-header";
 import { ProjectWorkspaceDialogs } from "@/components/projects/project-workspace-dialogs";
+import { WbsTemplateImportDialog } from "@/components/projects/wbs-template-import-dialog";
+import { useProjectWbsActions } from "@/components/projects/use-project-wbs-actions";
 import { toast } from "sonner";
 
 interface ProjectWorkspaceProps {
@@ -110,6 +110,7 @@ export function ProjectWorkspace({
   const analyticsDirtyRef = React.useRef(false);
   const [projectMembers, setProjectMembers] = React.useState<ProjectMemberDTO[]>(initialProjectMembers);
   const [editDrawerOpen, setEditDrawerOpen] = React.useState(false);
+  const [templateImportOpen, setTemplateImportOpen] = React.useState(false);
 
   const [activeTab, setActiveTab] = React.useState<WorkspaceTab>(initialTab ?? "wbs");
   const [collapsedIds, setCollapsedIds] = React.useState<Set<string>>(() => new Set());
@@ -232,16 +233,28 @@ export function ProjectWorkspace({
     }
   }, [activeTab, refreshProjectAnalytics]);
 
-  const applyServerTaskResult = (data: {
-    tasks?: WbsTaskDTO[];
-    projectProgress?: number;
-  }) => {
-    if (Array.isArray(data.tasks)) setTasks(data.tasks);
-    if (typeof data.projectProgress === "number") {
-      setProject((prev) => ({ ...prev, progress: data.projectProgress! }));
-    }
+  const markAnalyticsDirty = React.useCallback(() => {
     analyticsDirtyRef.current = true;
-  };
+  }, []);
+
+  const {
+    applyServerTaskResult,
+    handleUpdateTask,
+    handleUpdateStatus,
+    handleUpdateDates,
+    handleStructureMove,
+    handleDeleteTask,
+    handleInlineCreateTask,
+  } = useProjectWbsActions({
+    projectId: project.id,
+    project,
+    tasks,
+    setTasks,
+    setProject,
+    dependencies,
+    setDependencies,
+    markAnalyticsDirty,
+  });
 
   const handleUpdateProject = async (payload: Record<string, unknown>) => {
     if (
@@ -280,77 +293,10 @@ export function ProjectWorkspace({
     const res = await fetch(`/api/v1/projects/${project.id}`, { method: "DELETE" });
     if (res.ok) {
       router.push("/projects");
-      router.refresh();
     } else {
       const data = await res.json();
       setFeedback({ type: "err", text: data.error ?? "删除项目失败" });
     }
-  };
-
-  const handleUpdateTask = async (taskId: string, payload: Record<string, unknown>) => {
-    setFeedback(null);
-    const res = await fetch(`/api/v1/projects/${project.id}/tasks/${taskId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setFeedback({ type: "err", text: data.error ?? "更新任务失败" });
-      return;
-    }
-    applyServerTaskResult(data);
-    if (Array.isArray(data.cascadedTaskIds) && data.cascadedTaskIds.length > 0) {
-      setFeedback({
-        type: "ok",
-        text: `已按依赖关系自动顺延 ${data.cascadedTaskIds.length} 项后置任务排期`,
-      });
-    }
-  };
-
-  const handleUpdateStatus = async (taskId: string, status: TaskStatus) => {
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status,
-              progress: status === "DONE" ? 100 : status === "TODO" ? 0 : t.progress,
-            }
-          : t
-      )
-    );
-    await handleUpdateTask(taskId, { status });
-  };
-
-  const handleUpdateDates = async (
-    taskId: string,
-    startDate: Date,
-    endDate: Date,
-    opts?: { cascadeDependents?: boolean }
-  ) => {
-    await handleUpdateTask(taskId, {
-      startDate: startDate.toISOString(),
-      endDate: endDate.toISOString(),
-      cascadeDependents: Boolean(opts?.cascadeDependents),
-      respectCalendar: useWorkingCalendar,
-    });
-  };
-
-  const handleDeleteTask = async (taskId: string) => {
-    setFeedback(null);
-    const res = await fetch(`/api/v1/projects/${project.id}/tasks/${taskId}`, {
-      method: "DELETE",
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setFeedback({ type: "err", text: data.error ?? "删除任务失败" });
-      return;
-    }
-    applyServerTaskResult(data);
-    setDependencies((prev) =>
-      prev.filter((d) => d.predecessorId !== taskId && d.successorId !== taskId)
-    );
   };
 
   const handleAddDependency = async (
@@ -383,50 +329,6 @@ export function ProjectWorkspace({
   const openCreateModal = (parentId = "") => {
     setCreateParentId(parentId);
     setCreateOpen(true);
-  };
-
-  const handleInlineCreateTask = async (
-    parentId: string | null,
-    title: string,
-    estimatedHours: number
-  ): Promise<boolean> => {
-    const trimmed = title.trim();
-    if (!trimmed) return false;
-    setFeedback(null);
-    const parent = parentId ? tasks.find((t) => t.id === parentId) : null;
-    const defaultStart =
-      parent?.startDate ?? project.startDate ?? `${format(new Date(), "yyyy-MM-dd")}T00:00:00.000Z`;
-    const defaultEnd =
-      parent?.endDate ??
-      project.endDate ??
-      `${format(new Date(Date.now() + 86400000 * 4), "yyyy-MM-dd")}T00:00:00.000Z`;
-
-    try {
-      const res = await fetch(`/api/v1/projects/${project.id}/tasks`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          parentId,
-          title: trimmed,
-          type: "TASK",
-          priority: "MEDIUM",
-          assigneeId: null,
-          startDate: defaultStart,
-          endDate: defaultEnd,
-          estimatedHours: Number.isFinite(estimatedHours) && estimatedHours >= 0 ? estimatedHours : 8,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ type: "err", text: data.error ?? "快速创建任务失败" });
-        return false;
-      }
-      applyServerTaskResult(data);
-      return true;
-    } catch {
-      setFeedback({ type: "err", text: "网络异常，快速创建任务失败" });
-      return false;
-    }
   };
 
   return (
@@ -467,7 +369,7 @@ export function ProjectWorkspace({
             showCriticalPath={showCriticalPath}
             baselineByTaskId={baselineComparison?.byTaskId ?? null}
             effortByTaskId={effortSummary.byTaskId}
-            showEffortColumn={effortSummary.totalLoggedHours > 0}
+            showEffortColumn={true}
             crossProjectRisks={crossProjectRisks}
             collapsedIds={collapsedIds}
             canEdit={canEditTask}
@@ -476,6 +378,10 @@ export function ProjectWorkspace({
             onQuickAddChild={(parentId) => openCreateModal(parentId)}
             onInlineCreateTask={handleInlineCreateTask}
             onUpdateStatus={handleUpdateStatus}
+            onUpdateTask={handleUpdateTask}
+            onStructure={handleStructureMove}
+            onDeleteTask={handleDeleteTask}
+            onOpenTemplateImport={() => setTemplateImportOpen(true)}
           />
         ) : activeTab === "kanban" ? (
           <KanbanBoardView
@@ -511,7 +417,12 @@ export function ProjectWorkspace({
             canManageBaseline={canEditProject}
             onToggleCollapse={toggleCollapse}
             onSelectTask={(t) => setSelectedTaskId(t.id)}
-            onUpdateDates={handleUpdateDates}
+            onUpdateDates={(taskId, startDate, endDate, opts) =>
+              handleUpdateDates(taskId, startDate, endDate, {
+                cascadeDependents: Boolean(opts?.cascadeDependents),
+                respectCalendar: useWorkingCalendar,
+              })
+            }
           />
         ) : activeTab === "raid" ? (
           <RaidRegisterView
@@ -635,6 +546,15 @@ export function ProjectWorkspace({
         onFeedback={setFeedback}
       />
 
+      <WbsTemplateImportDialog
+        open={templateImportOpen}
+        onClose={() => setTemplateImportOpen(false)}
+        projectId={project.id}
+        projectStartDate={project.startDate}
+        tasks={tasks}
+        onImported={(data) => applyServerTaskResult(data)}
+      />
+
       <ProjectEditDrawer
         open={editDrawerOpen}
         onClose={() => setEditDrawerOpen(false)}
@@ -648,7 +568,6 @@ export function ProjectWorkspace({
         onUpdated={(updated) => {
           setProject(updated);
           analyticsDirtyRef.current = true;
-          router.refresh();
         }}
         onMembersChange={setProjectMembers}
       />
