@@ -111,6 +111,7 @@ export function serializeProject(project: {
     releasedBudget: project.releasedBudget ?? 0,
     sourceDemandId: project.sourceDemand?.id ?? null,
     taskCount: leafTasks.length,
+    totalTaskCount: tasks.length,
     doneTaskCount: leafTasks.filter((t) => t.status === "DONE").length,
     milestoneCount: tasks.filter((t) => t.type === "MILESTONE").length,
     createdAt: project.createdAt.toISOString(),

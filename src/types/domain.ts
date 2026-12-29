@@ -150,6 +150,7 @@ export interface ProjectDTO {
   releasedBudget?: number;
   sourceDemandId?: string | null;
   taskCount: number;
+  totalTaskCount: number;
   doneTaskCount: number;
   milestoneCount: number;
   createdAt: string;

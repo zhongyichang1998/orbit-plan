@@ -71,16 +71,25 @@ export async function POST(
     }
 
     const targetParentId = parsed.data.parentId?.trim() || null;
+    if (parsed.data.appendMode === "append" && targetParentId) {
+      return NextResponse.json(
+        { error: "追加到根目录模式（append）不能同时指定 parentId" },
+        { status: 400 }
+      );
+    }
     if (parsed.data.appendMode === "child" && !targetParentId) {
       return NextResponse.json({ error: "挂载到指定节点时必须提供 parentId" }, { status: 400 });
     }
     if (targetParentId) {
       const parentTask = await prisma.wbsTask.findFirst({
         where: { id: targetParentId, projectId },
-        select: { id: true },
+        select: { id: true, type: true },
       });
       if (!parentTask) {
         return NextResponse.json({ error: "挂载父级节点不存在" }, { status: 400 });
+      }
+      if (parentTask.type === "MILESTONE") {
+        return NextResponse.json({ error: "里程碑节点不能包含子节点" }, { status: 400 });
       }
     }
 

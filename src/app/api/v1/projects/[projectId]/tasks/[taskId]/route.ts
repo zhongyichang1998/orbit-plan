@@ -62,11 +62,13 @@ export async function PATCH(
     if (parsed.data.parentId !== undefined && parsed.data.parentId !== null) {
       const allTasks = await prisma.wbsTask.findMany({
         where: { projectId },
-        select: { id: true, parentId: true },
+        select: { id: true, parentId: true, type: true },
       });
-      if (!allTasks.some((t) => t.id === parsed.data.parentId)) {
+      const targetParent = allTasks.find((t) => t.id === parsed.data.parentId);
+      if (!targetParent) {
         return NextResponse.json({ error: "目标父级节点不存在" }, { status: 400 });
       }
+      if (targetParent.type === "MILESTONE") return NextResponse.json({ error: "里程碑节点不能包含子节点" }, { status: 400 });
       if (wouldCreateCycle(allTasks, taskId, parsed.data.parentId)) {
         return NextResponse.json({ error: "不能将任务移动至自身或子任务下" }, { status: 400 });
       }

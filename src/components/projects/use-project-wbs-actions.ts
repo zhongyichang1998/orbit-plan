@@ -97,6 +97,9 @@ export function useProjectWbsActions(params: {
   const project = params.project;
   const tasksRef = React.useRef(tasks);
   const depsRef = React.useRef(params.dependencies);
+  const requestSeqRef = React.useRef(0);
+  const taskSeqRef = React.useRef(new Map<string, number>());
+  const pendingOptimisticRef = React.useRef(new Map<string, WbsTaskDTO>());
   tasksRef.current = tasks;
   depsRef.current = params.dependencies;
 
@@ -112,8 +115,13 @@ export function useProjectWbsActions(params: {
   const applyServerTaskResult = React.useCallback(
     (data: ServerTaskResult) => {
       if (Array.isArray(data.tasks)) {
-        tasksRef.current = data.tasks;
-        setTasks(data.tasks);
+        const pending = pendingOptimisticRef.current;
+        const nextTasks =
+          pending.size > 0
+            ? data.tasks.map((task) => pending.get(task.id) ?? task)
+            : data.tasks;
+        tasksRef.current = nextTasks;
+        setTasks(nextTasks);
       }
       if (typeof data.projectProgress === "number") {
         setProject((prev) => ({ ...prev, progress: data.projectProgress! }));
@@ -129,7 +137,18 @@ export function useProjectWbsActions(params: {
       if (!prevTask) return;
       const hasChildren = tasksRef.current.some((t) => t.parentId === taskId);
       const optimistic = applyOptimisticTaskPatch(prevTask, payload, hasChildren);
+      const requestSeq = ++requestSeqRef.current;
+      taskSeqRef.current.set(taskId, requestSeq);
+      pendingOptimisticRef.current.set(taskId, optimistic);
       mutateTasks((list) => list.map((t) => (t.id === taskId ? optimistic : t)));
+      const settlePending = () => {
+        if (taskSeqRef.current.get(taskId) === requestSeq) {
+          taskSeqRef.current.delete(taskId);
+          pendingOptimisticRef.current.delete(taskId);
+          return true;
+        }
+        return false;
+      };
       try {
         const res = await fetch(`/api/v1/projects/${projectId}/tasks/${taskId}`, {
           method: "PATCH",
@@ -138,16 +157,28 @@ export function useProjectWbsActions(params: {
         });
         const data = await res.json();
         if (!res.ok) {
-          mutateTasks((list) => list.map((t) => (t.id === taskId ? prevTask : t)));
+          if (settlePending()) {
+            mutateTasks((list) => list.map((t) => (t.id === taskId ? prevTask : t)));
+          }
           toast.error(data.error ?? "更新任务失败");
           return;
         }
-        applyServerTaskResult(data);
+        const wasLatestForTask = settlePending();
+        if (requestSeq === requestSeqRef.current) {
+          applyServerTaskResult(data);
+        } else if (wasLatestForTask && Array.isArray(data.tasks)) {
+          const serverTask = data.tasks.find((t: WbsTaskDTO) => t.id === taskId);
+          if (serverTask) {
+            mutateTasks((list) => list.map((t) => (t.id === taskId ? serverTask : t)));
+          }
+        }
         if (Array.isArray(data.cascadedTaskIds) && data.cascadedTaskIds.length > 0) {
           toast.success(`已按依赖关系自动顺延 ${data.cascadedTaskIds.length} 项后置任务排期`);
         }
       } catch {
-        mutateTasks((list) => list.map((t) => (t.id === taskId ? prevTask : t)));
+        if (settlePending()) {
+          mutateTasks((list) => list.map((t) => (t.id === taskId ? prevTask : t)));
+        }
         toast.error("网络异常，更新任务失败");
       }
     },

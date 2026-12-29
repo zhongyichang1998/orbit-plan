@@ -205,6 +205,7 @@ export function WbsRow({
         <WbsInlineDateCell
           task={task}
           canEdit={canEdit}
+          disabled={hasChildren}
           onSave={(taskId, startDate, endDate) =>
             void onUpdateTask(taskId, {
               startDate: startDate.toISOString(),
@@ -248,15 +249,17 @@ export function WbsRow({
               disabled={structurePending}
               onOperation={(operation) => onStructure(task.id, operation)}
             />
-            <button
-              type="button"
-              onClick={() => onOpenInlineChild(task)}
-              title="行内快速新增子任务（回车连续创建）"
-              className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] font-medium text-[var(--primary)] opacity-80 transition-opacity hover:bg-[var(--secondary)] hover:opacity-100"
-            >
-              <Plus className="h-3 w-3 shrink-0" />
-              子项
-            </button>
+            {!isMilestone ? (
+              <button
+                type="button"
+                onClick={() => onOpenInlineChild(task)}
+                title="行内快速新增子任务（回车连续创建）"
+                className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] font-medium text-[var(--primary)] opacity-80 transition-opacity hover:bg-[var(--secondary)] hover:opacity-100"
+              >
+                <Plus className="h-3 w-3 shrink-0" />
+                子项
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => {

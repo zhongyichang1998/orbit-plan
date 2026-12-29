@@ -312,4 +312,38 @@ describe("POST /api/v1/projects/[projectId]/tasks/apply-template", () => {
     expect(res.status).toBe(403);
     expect(projectFindFirstMock).not.toHaveBeenCalled();
   });
+
+  it("rejects MILESTONE as parentId with 400", async () => {
+    projectFindFirstMock.mockResolvedValue(targetProject);
+    wbsTaskFindFirstMock.mockResolvedValue({ id: "m-1", type: "MILESTONE" });
+    const res = await applyTemplate(
+      postReq({
+        mode: "builtin",
+        templateKey: "AGILE",
+        appendMode: "child",
+        parentId: "m-1",
+      }),
+      { params: Promise.resolve({ projectId: "proj-1" }) }
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain("里程碑节点不能包含子节点");
+    expect(txCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects appendMode=append combined with non-empty parentId with 400", async () => {
+    projectFindFirstMock.mockResolvedValue(targetProject);
+    const res = await applyTemplate(
+      postReq({
+        mode: "builtin",
+        templateKey: "AGILE",
+        appendMode: "append",
+        parentId: "parent-1",
+      }),
+      { params: Promise.resolve({ projectId: "proj-1" }) }
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain("不能同时指定 parentId");
+    expect(wbsTaskFindFirstMock).not.toHaveBeenCalled();
+    expect(txCreateMock).not.toHaveBeenCalled();
+  });
 });

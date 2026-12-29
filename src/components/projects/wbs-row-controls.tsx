@@ -147,8 +147,8 @@ export function WbsStructureControls({
     title: string;
     icon: React.ReactNode;
   }> = [
-    { op: "move_up", label: "上移", title: "上移（Alt+↑）", icon: <ArrowUp className="h-3 w-3" /> },
-    { op: "move_down", label: "下移", title: "下移（Alt+↓）", icon: <ArrowDown className="h-3 w-3" /> },
+    { op: "move_up", label: "上移", title: "上移", icon: <ArrowUp className="h-3 w-3" /> },
+    { op: "move_down", label: "下移", title: "下移", icon: <ArrowDown className="h-3 w-3" /> },
     { op: "indent", label: "缩进", title: "缩进为上一同级节点的子级", icon: <ChevronRight className="h-3 w-3" /> },
     { op: "outdent", label: "升级", title: "升级为父级同级节点", icon: <ChevronLeft className="h-3 w-3" /> },
   ];
@@ -189,10 +189,12 @@ function parseDateInput(value: string): Date | null {
 export function WbsInlineDateCell({
   task,
   canEdit,
+  disabled,
   onSave,
 }: {
   task: WbsTaskDTO;
   canEdit: boolean;
+  disabled?: boolean;
   onSave: (taskId: string, startDate: Date, endDate: Date) => void;
 }) {
   const [editing, setEditing] = React.useState(false);
@@ -217,7 +219,7 @@ export function WbsInlineDateCell({
     onSave(task.id, startDate, endDate);
   };
 
-  if (editing && canEdit) {
+  if (editing && canEdit && !disabled) {
     return (
       <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
         <input
@@ -266,8 +268,8 @@ export function WbsInlineDateCell({
   const label = `${task.startDate ? format(new Date(task.startDate), "MM/dd") : "—"}${
     isMilestone ? " (节点)" : ` – ${task.endDate ? format(new Date(task.endDate), "MM/dd") : "—"}`
   }`;
-  if (!canEdit) {
-    return <span>{label}</span>;
+  if (!canEdit || disabled) {
+    return <span title={disabled ? "父节点日期由子任务汇总" : undefined}>{label}</span>;
   }
   return (
     <button
@@ -343,6 +345,7 @@ export function WbsInlineHoursCell({
   if (!canEdit || disabled) {
     return (
       <span
+        title={disabled ? "父节点工时由子任务汇总" : undefined}
         className={cn(overburn ? "font-medium text-[var(--status-danger)]" : "text-[var(--muted-foreground)]")}
       >
         {text}
@@ -358,7 +361,7 @@ export function WbsInlineHoursCell({
         cancelRef.current = false;
         setEditing(true);
       }}
-      title={disabled ? "父节点工时由子任务汇总" : "点击行内修改估算工时"}
+      title="点击行内修改估算工时"
       className={cn(
         "rounded px-1 py-0.5 tabular-nums hover:bg-[var(--secondary)] hover:text-[var(--primary)]",
         overburn ? "font-medium text-[var(--status-danger)]" : "text-[var(--muted-foreground)]"
