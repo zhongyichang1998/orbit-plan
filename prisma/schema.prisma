@@ -341,6 +341,7 @@ model WbsTask {
   predecessorLinks TaskDependency[] @relation("TaskSuccessors")
   deliverables     Deliverable[]
   timesheetEntries TimesheetEntry[]
+  linkedTodos      PersonalTodo[]
 
   @@index([projectId, parentId, sortOrder])
   @@index([assigneeId])
@@ -485,17 +486,28 @@ model PersonalTodo {
   isMyDay     Boolean   @default(false)
   priority    Priority  @default(MEDIUM)
   dueDate     DateTime?
-  tags        String[]  @default([])
-  projectId   String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  tags         String[]  @default([])
+  projectId    String?
+  linkedTaskId String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  project   Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  workspace  Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project    Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  linkedTask WbsTask?  @relation(fields: [linkedTaskId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, userId, completed])
   @@index([workspaceId, dueDate])
+  @@index([linkedTaskId])
+}
+
+model RateLimitBucket {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
 }
 
 model Department {

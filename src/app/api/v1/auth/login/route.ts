@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
 import { createSession, setSessionCookie } from "@/lib/auth";
-import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
+import { checkRateLimitShared, extractClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
 
     const email = parsed.data.email.toLowerCase();
     const clientIp = extractClientIp(req);
-    const rate = checkRateLimit(`login:${clientIp}:${email}`, {
+    const rate = await checkRateLimitShared(`login:${clientIp}:${email}`, {
       limit: 30,
       windowMs: 5 * 60 * 1000,
     });

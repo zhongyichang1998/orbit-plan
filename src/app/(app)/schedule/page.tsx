@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { serializePersonalTodo, serializeWbsTask } from "@/lib/serializers";
+import { PERSONAL_TODO_INCLUDE } from "@/lib/personal-todo";
 import { WeekSchedule } from "@/components/personal/week-schedule";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ export default async function SchedulePage() {
         userId: auth.user.id,
         dueDate: { not: null },
       },
-      include: { project: { select: { id: true, code: true, name: true } } },
+      include: PERSONAL_TODO_INCLUDE,
       orderBy: { dueDate: "asc" },
     }),
     prisma.wbsTask.findMany({

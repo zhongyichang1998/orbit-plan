@@ -4,11 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import { addDays, format, isSameDay, startOfWeek } from "date-fns";
 import { zhCN } from "date-fns/locale";
-import { Check, ChevronLeft, ChevronRight, FolderKanban, Plus } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, FolderKanban, Link2, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { PersonalTodoDTO, WbsTaskDTO } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { buildLinkedTaskHref } from "@/components/personal/todo-utils";
 
 interface WeekScheduleProps {
   initialTodos: PersonalTodoDTO[];
@@ -194,29 +195,42 @@ export function WeekSchedule({ initialTodos, assignedTasks }: WeekScheduleProps)
 
               <div className="flex-1 space-y-1.5">
                 {dayTodos.map((todo) => (
-                  <button
-                    key={todo.id}
-                    type="button"
-                    onClick={() => handleToggleTodo(todo)}
-                    className={cn(
-                      "flex w-full items-start gap-1.5 rounded-lg border px-2 py-1.5 text-left text-xs transition-colors",
-                      todo.completed
-                        ? "border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)] line-through"
-                        : "border-[var(--border)] bg-[var(--card-solid)] text-[var(--foreground)] hover:border-[var(--border)]"
-                    )}
-                  >
-                    <span
+                  <div key={todo.id} className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleTodo(todo)}
                       className={cn(
-                        "mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+                        "flex w-full items-start gap-1.5 rounded-lg border px-2 py-1.5 text-left text-xs transition-colors",
                         todo.completed
-                          ? "border-[var(--status-success)] bg-[var(--status-success)] text-[var(--card-solid)]"
-                          : "border-[var(--border)]"
+                          ? "border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)] line-through"
+                          : "border-[var(--border)] bg-[var(--card-solid)] text-[var(--foreground)] hover:border-[var(--border)]"
                       )}
                     >
-                      {todo.completed ? <Check className="h-2.5 w-2.5" /> : null}
-                    </span>
-                    <span className="line-clamp-2">{todo.title}</span>
-                  </button>
+                      <span
+                        className={cn(
+                          "mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+                          todo.completed
+                            ? "border-[var(--status-success)] bg-[var(--status-success)] text-[var(--card-solid)]"
+                            : "border-[var(--border)]"
+                        )}
+                      >
+                        {todo.completed ? <Check className="h-2.5 w-2.5" /> : null}
+                      </span>
+                      <span className="line-clamp-2">{todo.title}</span>
+                    </button>
+                    {todo.linkedTask ? (
+                      <Link
+                        href={buildLinkedTaskHref(todo.linkedTask)}
+                        title={`查看关联任务：${todo.linkedTask.title}`}
+                        className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-[var(--primary)]/20 bg-[var(--secondary)]/70 px-1.5 py-0.5 text-[10px] font-medium text-[var(--primary)] transition-colors hover:bg-[var(--secondary)]"
+                      >
+                        <Link2 className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate">
+                          {todo.linkedTask.project.code} · {todo.linkedTask.wbsCode}
+                        </span>
+                      </Link>
+                    ) : null}
+                  </div>
                 ))}
 
                 {dayTasks.map((task) => (

@@ -21,6 +21,7 @@ import type {
   NotificationDTO,
   NotificationType,
   PersonalTodoDTO,
+  PersonalTodoLinkedTaskDTO,
   PortfolioDTO,
   PortfolioStatus,
   Priority,
@@ -426,9 +427,27 @@ export function serializePersonalTodo(todo: {
   tags: string[];
   projectId: string | null;
   project?: { id: string; code: string; name: string } | null;
+  linkedTaskId?: string | null;
+  linkedTask?: {
+    id: string;
+    projectId: string;
+    wbsCode: string;
+    title: string;
+    type: string;
+    status: string;
+    progress: number;
+    project: { id: string; code: string; name: string };
+  } | null;
   createdAt: Date;
   updatedAt: Date;
 }): PersonalTodoDTO {
+  const linkedTask: PersonalTodoLinkedTaskDTO | null = todo.linkedTask
+    ? {
+        ...todo.linkedTask,
+        type: todo.linkedTask.type as TaskType,
+        status: todo.linkedTask.status as TaskStatus,
+      }
+    : null;
   return {
     id: todo.id,
     workspaceId: todo.workspaceId,
@@ -443,6 +462,8 @@ export function serializePersonalTodo(todo: {
     tags: todo.tags,
     projectId: todo.projectId,
     project: todo.project ?? null,
+    linkedTaskId: todo.linkedTaskId ?? linkedTask?.id ?? null,
+    linkedTask,
     createdAt: todo.createdAt.toISOString(),
     updatedAt: todo.updatedAt.toISOString(),
   };

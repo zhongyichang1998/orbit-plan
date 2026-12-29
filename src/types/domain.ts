@@ -387,6 +387,17 @@ export interface BaselineTaskVarianceDTO {
   varianceStatus: BaselineVarianceStatus;
 }
 
+export interface PersonalTodoLinkedTaskDTO {
+  id: string;
+  projectId: string;
+  wbsCode: string;
+  title: string;
+  type: TaskType;
+  status: TaskStatus;
+  progress: number;
+  project: { id: string; code: string; name: string };
+}
+
 export interface PersonalTodoDTO {
   id: string;
   workspaceId: string;
@@ -401,6 +412,8 @@ export interface PersonalTodoDTO {
   tags: string[];
   projectId: string | null;
   project: { id: string; code: string; name: string } | null;
+  linkedTaskId: string | null;
+  linkedTask: PersonalTodoLinkedTaskDTO | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hashPassword, verifyPassword } from "@/lib/password";
+import { resetRateLimiter } from "@/lib/rate-limit";
 import type { AuthContextDTO } from "@/types/domain";
 
 const requireApiAuthMock = vi.fn();
@@ -32,6 +33,17 @@ vi.mock("@/lib/governance", () => ({
   emitGovernanceEvent: (...args: unknown[]) => emitGovernanceEventMock(...args),
   getRequestAuditMeta: () => ({ ipAddress: "127.0.0.1", userAgent: "vitest" }),
 }));
+
+vi.mock("@/lib/rate-limit", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/rate-limit")>("@/lib/rate-limit");
+  return {
+    ...actual,
+    checkRateLimitShared: async (
+      key: string,
+      options: { limit: number; windowMs: number }
+    ) => actual.checkRateLimit(key, options),
+  };
+});
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -92,6 +104,7 @@ function makeAuth(userId = "u-1", sessionId = "sess-cur"): AuthContextDTO {
 describe("GAP-03 (AC-05, AC-06): profile, password change & session management APIs", () => {
   beforeEach(() => {
     requireApiAuthMock.mockResolvedValue({ auth: makeAuth(), response: null });
+    resetRateLimiter();
   });
 
   describe("PATCH /api/v1/auth/me", () => {
