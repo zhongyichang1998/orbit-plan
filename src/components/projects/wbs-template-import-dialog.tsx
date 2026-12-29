@@ -81,7 +81,9 @@ export function WbsTemplateImportDialog({
             })
           );
         setProjects(mapped);
-        setSourceProjectId((prev) => prev || mapped[0]?.id || "");
+        setSourceProjectId((prev) =>
+          prev && mapped.some((p) => p.id === prev) ? prev : (mapped[0]?.id ?? "")
+        );
       })
       .catch(() => setProjects([]))
       .finally(() => setProjectsLoading(false));
@@ -89,13 +91,20 @@ export function WbsTemplateImportDialog({
 
   const selectedProject = projects.find((p) => p.id === sourceProjectId) ?? null;
 
+  React.useEffect(() => {
+    if (!open || !sourceProjectId) return;
+    if (!projects.some((p) => p.id === sourceProjectId)) {
+      setSourceProjectId(projects[0]?.id ?? "");
+    }
+  }, [open, projects, sourceProjectId]);
+
   const handleSubmit = async () => {
     if (!baseDate) {
       toast.error("请选择基准开始日期");
       return;
     }
-    if (tab === "project" && !sourceProjectId) {
-      toast.error("请选择要复制计划的源项目");
+    if (tab === "project" && (!sourceProjectId || !selectedProject)) {
+      toast.error("请选择有效的源项目");
       return;
     }
     setSubmitting(true);
@@ -203,7 +212,8 @@ export function WbsTemplateImportDialog({
             disabled={
               submitting ||
               !baseDate ||
-              (tab === "project" && (!sourceProjectId || selectedProject?.totalTaskCount === 0))
+              (tab === "project" &&
+                (!sourceProjectId || !selectedProject || selectedProject.totalTaskCount === 0))
             }
           >
             {submitting ? "导入中…" : tab === "builtin" ? "导入内置模板" : "复制项目计划"}

@@ -98,8 +98,10 @@ export function useProjectWbsActions(params: {
   const tasksRef = React.useRef(tasks);
   const depsRef = React.useRef(params.dependencies);
   const requestSeqRef = React.useRef(0);
+  const inFlightCountRef = React.useRef(0);
   const taskSeqRef = React.useRef(new Map<string, number>());
   const pendingOptimisticRef = React.useRef(new Map<string, WbsTaskDTO>());
+  const taskQueueRef = React.useRef(new Map<string, Promise<void>>());
   tasksRef.current = tasks;
   depsRef.current = params.dependencies;
 
@@ -140,47 +142,66 @@ export function useProjectWbsActions(params: {
       const requestSeq = ++requestSeqRef.current;
       taskSeqRef.current.set(taskId, requestSeq);
       pendingOptimisticRef.current.set(taskId, optimistic);
+      // 0ms optimistic update before any queue scheduling or network I/O.
       mutateTasks((list) => list.map((t) => (t.id === taskId ? optimistic : t)));
-      const settlePending = () => {
-        if (taskSeqRef.current.get(taskId) === requestSeq) {
-          taskSeqRef.current.delete(taskId);
-          pendingOptimisticRef.current.delete(taskId);
-          return true;
-        }
-        return false;
-      };
-      try {
-        const res = await fetch(`/api/v1/projects/${projectId}/tasks/${taskId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          if (settlePending()) {
+      inFlightCountRef.current += 1;
+
+      const runRequest = async () => {
+        try {
+          const res = await fetch(`/api/v1/projects/${projectId}/tasks/${taskId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            if (taskSeqRef.current.get(taskId) === requestSeq) {
+              taskSeqRef.current.delete(taskId);
+              pendingOptimisticRef.current.delete(taskId);
+              mutateTasks((list) => list.map((t) => (t.id === taskId ? prevTask : t)));
+            }
+            toast.error(data.error ?? "更新任务失败");
+            return;
+          }
+          const isLatestForTask = taskSeqRef.current.get(taskId) === requestSeq;
+          if (isLatestForTask) {
+            taskSeqRef.current.delete(taskId);
+            pendingOptimisticRef.current.delete(taskId);
+          }
+          const isLastInFlight = inFlightCountRef.current <= 1;
+          const isLatestGlobal = requestSeq === requestSeqRef.current;
+          if (isLastInFlight || (isLatestGlobal && isLatestForTask)) {
+            applyServerTaskResult(data);
+          } else if (isLatestForTask && Array.isArray(data.tasks)) {
+            const serverTask = data.tasks.find((t: WbsTaskDTO) => t.id === taskId);
+            if (serverTask) {
+              mutateTasks((list) => list.map((t) => (t.id === taskId ? serverTask : t)));
+            }
+          }
+          if (Array.isArray(data.cascadedTaskIds) && data.cascadedTaskIds.length > 0) {
+            toast.success(`已按依赖关系自动顺延 ${data.cascadedTaskIds.length} 项后置任务排期`);
+          }
+        } catch {
+          if (taskSeqRef.current.get(taskId) === requestSeq) {
+            taskSeqRef.current.delete(taskId);
+            pendingOptimisticRef.current.delete(taskId);
             mutateTasks((list) => list.map((t) => (t.id === taskId ? prevTask : t)));
           }
-          toast.error(data.error ?? "更新任务失败");
-          return;
+          toast.error("网络异常，更新任务失败");
+        } finally {
+          inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
         }
-        const wasLatestForTask = settlePending();
-        if (requestSeq === requestSeqRef.current) {
-          applyServerTaskResult(data);
-        } else if (wasLatestForTask && Array.isArray(data.tasks)) {
-          const serverTask = data.tasks.find((t: WbsTaskDTO) => t.id === taskId);
-          if (serverTask) {
-            mutateTasks((list) => list.map((t) => (t.id === taskId ? serverTask : t)));
-          }
+      };
+
+      const previous = taskQueueRef.current.get(taskId) ?? Promise.resolve();
+      const tailPromise = previous.then(runRequest, runRequest).catch(() => {});
+      taskQueueRef.current.set(taskId, tailPromise);
+      void tailPromise.finally(() => {
+        if (taskQueueRef.current.get(taskId) === tailPromise) {
+          taskQueueRef.current.delete(taskId);
         }
-        if (Array.isArray(data.cascadedTaskIds) && data.cascadedTaskIds.length > 0) {
-          toast.success(`已按依赖关系自动顺延 ${data.cascadedTaskIds.length} 项后置任务排期`);
-        }
-      } catch {
-        if (settlePending()) {
-          mutateTasks((list) => list.map((t) => (t.id === taskId ? prevTask : t)));
-        }
-        toast.error("网络异常，更新任务失败");
-      }
+      });
+      await tailPromise;
     },
     [applyServerTaskResult, mutateTasks, projectId]
   );
