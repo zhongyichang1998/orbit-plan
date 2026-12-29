@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/components/projects/finance-evm-cards";
+import { buildBudgetSubmitPayload } from "@/lib/finance-ui-helpers";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -72,12 +73,10 @@ export function BudgetDialog({
       const res = await fetch(url, {
         method: editingBudget ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name, type, category, plannedAmount: Number(amount),
-          changeRaidItemId: changeRaidId || null,
-          notes: notes || null,
-          budgetCapOverrideReason: capOverrideReason.trim() || null,
-        }),
+        body: JSON.stringify(buildBudgetSubmitPayload({
+          name, type, category, plannedAmount: Number(amount), changeRaidId, notes,
+          budgetCapOverrideReason: capOverrideReason, editingBudget,
+        })),
       });
       const data = await res.json();
       if (!res.ok) {

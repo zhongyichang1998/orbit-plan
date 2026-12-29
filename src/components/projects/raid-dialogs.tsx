@@ -185,7 +185,7 @@ export function RaidEditDrawer({
     if (!draft) return;
     const notes = reviewNotesInput.trim();
     if (next === "REJECTED" && !notes) {
-      setActionError("驳回变更单必须填写审批意见（changeReviewNotes）");
+      setActionError("驳回变更单必须填写审批意见");
       return;
     }
     setActionSaving(true);

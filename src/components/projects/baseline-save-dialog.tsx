@@ -62,7 +62,7 @@ export function BaselineSaveDialog({
     return status === "APPROVED" || status === "IMPLEMENTED";
   });
   const isRebaseline = hasActiveBaseline && setActive;
-  const reasonMissing = isRebaseline && !changeRaidId && rebaselineReason.trim().length < 5;
+  const reasonMissing = !isPersonal && isRebaseline && !changeRaidId && rebaselineReason.trim().length < 5;
   const canSubmit = !saving && !reasonMissing;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -124,7 +124,7 @@ export function BaselineSaveDialog({
               <input type="radio" name="baseline-mode" className="mt-0.5" checked={!setActive} onChange={() => setSetActive(false)} />
               <span>
                 <span className="font-medium text-[var(--foreground)]">仅保存为对比基线</span>
-                <span className="block text-[11px] text-[var(--muted-foreground)]">不替换当前生效基线（setActive: false），用于历史偏差对比</span>
+                <span className="block text-[11px] text-[var(--muted-foreground)]">保存后不替换当前生效基线，用于历史偏差对比</span>
               </span>
             </label>
             <label className={cn("flex items-start gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-xs", setActive && "border-[var(--primary)] bg-[var(--secondary)]", !canRebaseline && "cursor-not-allowed opacity-60")}>
@@ -138,7 +138,7 @@ export function BaselineSaveDialog({
               />
               <span>
                 <span className="font-medium text-[var(--foreground)]">重设生效基线</span>
-                <span className="block text-[11px] text-[var(--muted-foreground)]">替换当前生效基线（setActive: true），需关联已批准变更单或填写重设原因</span>
+                <span className="block text-[11px] text-[var(--muted-foreground)]">替换当前生效基线，需关联已批准变更单或填写重设原因</span>
               </span>
             </label>
             {!canRebaseline ? (
@@ -147,7 +147,7 @@ export function BaselineSaveDialog({
           </div>
         ) : (
           <div className="rounded-lg border border-[var(--status-info-border)] bg-[var(--status-info-bg)] px-3 py-2 text-[11px] text-[var(--status-info)]">
-            当前项目尚无生效基线，保存后将自动设为首次生效基线（setActive: true）。
+            当前项目尚无生效基线，保存后将自动设为首次生效基线。
           </div>
         )}
 
@@ -156,7 +156,7 @@ export function BaselineSaveDialog({
             <div className="space-y-1.5">
               <label className="text-xs font-medium">关联已批准变更单（可选）</label>
               <Select value={changeRaidId} onChange={(e) => setChangeRaidId(e.target.value)}>
-                <option value="">不关联变更单（须填写重设原因）</option>
+                <option value="">{isPersonal ? "不关联变更单（重设原因可选）" : "不关联变更单（须填写重设原因）"}</option>
                 {approvedChanges.map((item) => {
                   const status = (item.changeApprovalStatus ?? "APPROVED") as ChangeApprovalStatus;
                   return (
@@ -167,16 +167,16 @@ export function BaselineSaveDialog({
                 })}
               </Select>
               {approvedChanges.length === 0 ? (
-                <p className="text-[11px] text-[var(--muted-foreground)]">当前无已批准或已实施的变更单，请在下方填写不少于 5 个字符的重设原因。</p>
+                <p className="text-[11px] text-[var(--muted-foreground)]">{isPersonal ? "当前无已批准或已实施的变更单，可按需填写重设原因。" : "当前无已批准或已实施的变更单，请在下方填写不少于 5 个字符的重设原因。"}</p>
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">重设原因（未选变更单须 ≥ 5 字）</label>
+              <label className="text-xs font-medium">{isPersonal ? "重设原因（可选）" : "重设原因（未选变更单须 ≥ 5 字）"}</label>
               <Textarea
                 value={rebaselineReason}
                 onChange={(e) => setRebaselineReason(e.target.value)}
                 placeholder="说明重设背景、评审结论或变更依据"
-                required={!changeRaidId}
+                required={!isPersonal && !changeRaidId}
               />
               {reasonMissing ? (
                 <p className="text-[11px] text-[var(--status-danger)]">请选择关联已批准变更单，或填写不少于 5 个字符的重设原因</p>

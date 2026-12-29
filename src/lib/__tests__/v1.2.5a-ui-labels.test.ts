@@ -5,6 +5,7 @@ import {
   CHANGE_APPROVAL_STATUS_STYLES,
   type ChangeApprovalStatus,
 } from "@/types/domain";
+import { buildBudgetSubmitPayload } from "@/lib/finance-ui-helpers";
 
 describe("v1.2-5a 领域中文标签与变更审批语义样式", () => {
   it("补齐 8 个审计动作中文标签", () => {
@@ -34,5 +35,68 @@ describe("v1.2-5a 领域中文标签与变更审批语义样式", () => {
       expect(style).toMatch(/var\(--(status-|muted|border)/);
       expect(style).not.toMatch(/bg-white|bg-slate-|text-gray-|bg-gray-/);
     }
+  });
+});
+
+describe("v1.2-5a 预算科目提交载荷构造", () => {
+  const baseInput = {
+    name: "云服务器采购",
+    type: "OPEX" as const,
+    category: "VENDOR" as const,
+    plannedAmount: 100000,
+    changeRaidId: "",
+    notes: "",
+    budgetCapOverrideReason: "   ",
+    editingBudget: null,
+  };
+
+  it("新增（POST）时始终携带 changeRaidItemId，空值转为 null", () => {
+    const payload = buildBudgetSubmitPayload({ ...baseInput, changeRaidId: "chg_new" });
+    expect(payload).toMatchObject({
+      name: "云服务器采购",
+      type: "OPEX",
+      category: "VENDOR",
+      plannedAmount: 100000,
+      changeRaidItemId: "chg_new",
+      notes: null,
+      budgetCapOverrideReason: null,
+    });
+    expect(buildBudgetSubmitPayload(baseInput).changeRaidItemId).toBeNull();
+  });
+
+  it("编辑（PATCH）未改动关联变更单时省略 changeRaidItemId 字段", () => {
+    const payload = buildBudgetSubmitPayload({
+      ...baseInput,
+      changeRaidId: "chg_existing",
+      editingBudget: { changeRaidItemId: "chg_existing" },
+    });
+    expect(payload).not.toHaveProperty("changeRaidItemId");
+    const legacyNullPayload = buildBudgetSubmitPayload({
+      ...baseInput,
+      changeRaidId: "",
+      editingBudget: { changeRaidItemId: null },
+    });
+    expect(legacyNullPayload).not.toHaveProperty("changeRaidItemId");
+  });
+
+  it("编辑（PATCH）切换或清空关联变更单时携带 changeRaidItemId", () => {
+    const switched = buildBudgetSubmitPayload({
+      ...baseInput,
+      changeRaidId: "chg_other",
+      editingBudget: { changeRaidItemId: "chg_existing" },
+    });
+    expect(switched.changeRaidItemId).toBe("chg_other");
+    const cleared = buildBudgetSubmitPayload({
+      ...baseInput,
+      changeRaidId: "",
+      editingBudget: { changeRaidItemId: "chg_existing" },
+    });
+    expect(cleared).toHaveProperty("changeRaidItemId", null);
+    const newlyLinked = buildBudgetSubmitPayload({
+      ...baseInput,
+      changeRaidId: "chg_other",
+      editingBudget: { changeRaidItemId: null },
+    });
+    expect(newlyLinked.changeRaidItemId).toBe("chg_other");
   });
 });

@@ -31,7 +31,7 @@ export function TaskCreateDialog({
   const [newPriority, setNewPriority] = React.useState<Priority>("MEDIUM");
   const [newAssigneeId, setNewAssigneeId] = React.useState(currentUserId);
   const [newStart, setNewStart] = React.useState(() => format(new Date(), "yyyy-MM-dd"));
-  const [newEnd, setNewEnd] = React.useState(() => format(new Date(Date.now() + 86400000 * 4), "yyyy-MM-dd"));
+  const [newEnd, setNewEnd] = React.useState(() => format(new Date(Date.now() + 86400000 * 5), "yyyy-MM-dd"));
   const [newHours, setNewHours] = React.useState("");
   const [creating, setCreating] = React.useState(false);
 
