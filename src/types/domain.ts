@@ -1382,6 +1382,14 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   TASK_DELETED: "删除任务",
   TASK_IMPORTED: "导入 WBS",
   BASELINE_CREATED: "固化基线",
+  BASELINE_REBASELINED: "重设生效基线",
+  BASELINE_ACTIVATED: "激活计划基线",
+  BASELINE_DEACTIVATED: "停用计划基线",
+  CHANGE_SUBMITTED: "提交变更单审批",
+  CHANGE_APPROVED: "批准变更单",
+  CHANGE_REJECTED: "驳回变更单",
+  CHANGE_IMPLEMENTED: "标记变更单已实施",
+  CHANGE_IMPACT_UPDATED: "更新已批变更影响评估",
   RAID_CREATED: "新增 RAID",
   REPORT_PUBLISHED: "发布周报",
   REPORT_UPDATED: "更新周报",
@@ -1419,6 +1427,26 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   WEBHOOK_DELETED: "删除 Webhook",
   WEBHOOK_TESTED: "测试 Webhook",
   DATA_EXPORTED: "导出数据",
+};
+
+export const CHANGE_APPROVAL_STATUS_LABELS: Record<ChangeApprovalStatus, string> = {
+  DRAFT: "草稿",
+  SUBMITTED: "待审批",
+  APPROVED: "已批准",
+  REJECTED: "已驳回",
+  IMPLEMENTED: "已实施",
+};
+
+export const CHANGE_APPROVAL_STATUS_STYLES: Record<ChangeApprovalStatus, string> = {
+  DRAFT: "border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)]",
+  SUBMITTED:
+    "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]",
+  APPROVED:
+    "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success)]",
+  REJECTED:
+    "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger)]",
+  IMPLEMENTED:
+    "border-[var(--status-violet-border)] bg-[var(--status-violet-bg)] text-[var(--status-violet)]",
 };
 
 export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
