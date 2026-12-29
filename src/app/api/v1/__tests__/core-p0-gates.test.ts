@@ -24,6 +24,7 @@ const workspaceMemberDeleteMock = vi.fn();
 
 const projectFindFirstMock = vi.fn();
 const projectMemberFindUniqueMock = vi.fn();
+const projectMemberFindManyMock = vi.fn();
 const wbsTaskFindFirstMock = vi.fn();
 const wbsTaskCountMock = vi.fn();
 const wbsTaskUpdateMock = vi.fn();
@@ -92,6 +93,7 @@ vi.mock("@/lib/db", () => ({
     },
     projectMember: {
       findUnique: (...args: unknown[]) => projectMemberFindUniqueMock(...args),
+      findMany: (...args: unknown[]) => projectMemberFindManyMock(...args),
     },
     wbsTask: {
       findFirst: (...args: unknown[]) => wbsTaskFindFirstMock(...args),
@@ -293,6 +295,182 @@ describe("Core P0 API Governance Gates (AC-04, AC-24, AC-31~35, AC-41)", () => {
       expect(timesheetProjectApprovalUpdateMock).not.toHaveBeenCalled();
     });
 
+    it("allows a ProjectMember with role PM to approve another owner's project slice (200)", async () => {
+      requireApiAuthMock.mockResolvedValue({
+        auth: makeAuth("PROJECT_MANAGER", "u-pm-b2"),
+        response: null,
+      });
+      timesheetFindFirstMock.mockResolvedValue(makeTimesheet("u-dev", "SUBMITTED"));
+      projectMemberFindUniqueMock.mockResolvedValue({ role: "PM" });
+      timesheetProjectApprovalFindManyMock.mockResolvedValueOnce([
+        { status: "APPROVED" },
+        { status: "SUBMITTED" },
+      ]);
+      timesheetUpdateMock.mockResolvedValueOnce(makeTimesheet("u-dev", "SUBMITTED"));
+
+      const res = await timesheetAction(
+        new NextRequest("http://localhost/api/v1/timesheets/ts-1/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "APPROVE", projectId: "proj-b" }),
+        }),
+        { params: Promise.resolve({ timesheetId: "ts-1" }) }
+      );
+      expect(res.status).toBe(200);
+      expect(emitGovernanceEventMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          audit: expect.objectContaining({ action: "TIMESHEET_APPROVED" }),
+        })
+      );
+    });
+
+    it("blocks an ordinary MEMBER who is project owner from approving timesheets (403)", async () => {
+      requireApiAuthMock.mockResolvedValue({
+        auth: makeAuth("MEMBER", "u-pm-a"),
+        response: null,
+      });
+      const ts = makeTimesheet("u-dev", "SUBMITTED");
+      ts.projectApprovals[0].project.ownerId = "u-pm-a";
+      timesheetFindFirstMock.mockResolvedValue(ts);
+
+      const res = await timesheetAction(
+        new NextRequest("http://localhost/api/v1/timesheets/ts-1/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "APPROVE", projectId: "proj-a" }),
+        }),
+        { params: Promise.resolve({ timesheetId: "ts-1" }) }
+      );
+      expect(res.status).toBe(403);
+      expect(timesheetProjectApprovalUpdateMock).not.toHaveBeenCalled();
+    });
+
+    it("blocks SUBMIT/APPROVE on PLANNING projects in ENTERPRISE (400)", async () => {
+      requireApiAuthMock.mockResolvedValue({ auth: makeAuth("PMO", "u-pmo"), response: null });
+      const tsApprove = makeTimesheet("u-dev", "SUBMITTED");
+      tsApprove.projectApprovals[0].project.status = "PLANNING";
+      timesheetFindFirstMock.mockResolvedValue(tsApprove);
+      const approveRes = await timesheetAction(
+        new NextRequest("http://localhost/api/v1/timesheets/ts-1/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "APPROVE", projectId: "proj-a" }),
+        }),
+        { params: Promise.resolve({ timesheetId: "ts-1" }) }
+      );
+      expect(approveRes.status).toBe(400);
+
+      requireApiAuthMock.mockResolvedValue({ auth: makeAuth("MEMBER", "u-dev"), response: null });
+      const tsSubmit = makeTimesheet("u-dev", "DRAFT");
+      tsSubmit.projectApprovals[0].project.status = "PLANNING";
+      timesheetFindFirstMock.mockResolvedValue(tsSubmit);
+      const submitRes = await timesheetAction(
+        new NextRequest("http://localhost/api/v1/timesheets/ts-1/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "SUBMIT", projectId: "proj-a" }),
+        }),
+        { params: Promise.resolve({ timesheetId: "ts-1" }) }
+      );
+      expect(submitRes.status).toBe(400);
+    });
+
+    it("includes ProjectMember role=PM in SUBMIT notification recipients", async () => {
+      requireApiAuthMock.mockResolvedValue({ auth: makeAuth("MEMBER", "u-dev"), response: null });
+      timesheetFindFirstMock.mockResolvedValue(makeTimesheet("u-dev", "DRAFT"));
+      projectMemberFindManyMock.mockResolvedValueOnce([{ userId: "u-pm-member" }]);
+      timesheetProjectApprovalFindManyMock.mockResolvedValueOnce([{ status: "SUBMITTED" }]);
+      timesheetUpdateMock.mockResolvedValueOnce(makeTimesheet("u-dev", "SUBMITTED"));
+
+      const res = await timesheetAction(
+        new NextRequest("http://localhost/api/v1/timesheets/ts-1/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "SUBMIT", projectId: "proj-a" }),
+        }),
+        { params: Promise.resolve({ timesheetId: "ts-1" }) }
+      );
+      expect(res.status).toBe(200);
+      const event = emitGovernanceEventMock.mock.calls.at(-1)?.[0];
+      expect(event.notification.recipientIds).toEqual(
+        expect.arrayContaining(["u-pm-a", "u-pm-member"])
+      );
+    });
+
+  });
+
+  describe("Whole-week submit parallel PM lookup & per-slice PMO fallback", () => {
+    beforeEach(() => {
+      projectMemberFindManyMock.mockReset();
+      projectMemberFindManyMock.mockResolvedValue([]);
+      getWorkspaceManagerUserIdsMock.mockResolvedValue(["u-pmo"]);
+      timesheetProjectApprovalUpdateMock.mockResolvedValue({});
+    });
+
+    it("queries project PMs in parallel and applies PMO fallback per slice", async () => {
+      requireApiAuthMock.mockResolvedValue({ auth: makeAuth("MEMBER", "u-dev"), response: null });
+      const ts = makeTimesheet("u-dev", "DRAFT");
+      ts.projectApprovals[0].project.ownerId = "u-pm-a";
+      ts.projectApprovals[1].project.ownerId = "";
+      timesheetFindFirstMock.mockResolvedValue(ts);
+      timesheetUpdateMock.mockResolvedValueOnce({ ...ts, status: "SUBMITTED" });
+
+      let inFlight = 0;
+      let maxInFlight = 0;
+      projectMemberFindManyMock.mockImplementation(async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        inFlight -= 1;
+        return [];
+      });
+
+      const res = await timesheetAction(
+        new NextRequest("http://localhost/api/v1/timesheets/ts-1/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "SUBMIT" }),
+        }),
+        { params: Promise.resolve({ timesheetId: "ts-1" }) }
+      );
+      expect(res.status).toBe(200);
+      expect(maxInFlight).toBeGreaterThanOrEqual(2);
+      const event = emitGovernanceEventMock.mock.calls.at(-1)?.[0];
+      expect(event.notification.recipientIds).toEqual(
+        expect.arrayContaining(["u-pm-a", "u-pmo"])
+      );
+    });
+  });
+
+  describe("Project-scoped submit notifications", () => {
+    beforeEach(() => {
+      projectMemberFindManyMock.mockReset();
+    });
+
+    it("notifies ProjectMember role=PM as well as owner on project SUBMIT", async () => {
+      requireApiAuthMock.mockResolvedValue({ auth: makeAuth("MEMBER", "u-dev"), response: null });
+      timesheetFindFirstMock.mockResolvedValue(makeTimesheet("u-dev", "DRAFT"));
+      projectMemberFindManyMock.mockResolvedValueOnce([{ userId: "u-pm-member" }]);
+      timesheetProjectApprovalFindManyMock.mockResolvedValueOnce([{ status: "SUBMITTED" }]);
+      timesheetUpdateMock.mockResolvedValueOnce(makeTimesheet("u-dev", "SUBMITTED"));
+
+      const res = await timesheetAction(
+        new NextRequest("http://localhost/api/v1/timesheets/ts-1/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "SUBMIT", projectId: "proj-a" }),
+        }),
+        { params: Promise.resolve({ timesheetId: "ts-1" }) }
+      );
+      expect(res.status).toBe(200);
+      const event = emitGovernanceEventMock.mock.calls.at(-1)?.[0];
+      expect(event.notification.recipientIds).toEqual(
+        expect.arrayContaining(["u-pm-a", "u-pm-member"])
+      );
+    });
+  });
+
+  describe("Second project review", () => {
     it("allows Project A's PM to approve Project A's slice and freezes unitRateSnapshot (200)", async () => {
       requireApiAuthMock.mockResolvedValue({
         auth: makeAuth("PROJECT_MANAGER", "u-pm-a"),
@@ -550,6 +728,58 @@ describe("Core P0 API Governance Gates (AC-04, AC-24, AC-31~35, AC-41)", () => {
           audit: expect.objectContaining({ action: "BUDGET_CREATED" }),
         })
       );
+    });
+
+    it("rejects POST/PATCH/DELETE BudgetLine in terminal states for PMO+ (403)", async () => {
+      requireApiAuthMock.mockResolvedValue({ auth: makeAuth("PMO", "u-pmo"), response: null });
+      for (const status of ["COMPLETED", "ARCHIVED", "CANCELLED"]) {
+        projectFindFirstMock.mockResolvedValue({
+          id: "proj-1",
+          code: "PRJ-001",
+          name: "终态项目",
+          ownerId: "u-pm",
+          status,
+          portfolioId: "pf-1",
+          programId: "pg-1",
+        });
+        budgetLineFindFirstMock.mockResolvedValue({
+          id: "b-1",
+          projectId: "proj-1",
+          name: "已有预算",
+          plannedAmount: 10000,
+        });
+
+        const postRes = await createBudget(
+          new NextRequest("http://localhost/api/v1/projects/proj-1/finance/budgets", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: "终态追加预算", plannedAmount: 1000 }),
+          }),
+          { params: Promise.resolve({ projectId: "proj-1" }) }
+        );
+        expect(postRes.status).toBe(403);
+
+        const patchRes = await patchBudget(
+          new NextRequest("http://localhost/api/v1/projects/proj-1/finance/budgets/b-1", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ plannedAmount: 20000 }),
+          }),
+          { params: Promise.resolve({ projectId: "proj-1", budgetId: "b-1" }) }
+        );
+        expect(patchRes.status).toBe(403);
+
+        const delRes = await deleteBudget(
+          new NextRequest("http://localhost/api/v1/projects/proj-1/finance/budgets/b-1", {
+            method: "DELETE",
+          }),
+          { params: Promise.resolve({ projectId: "proj-1", budgetId: "b-1" }) }
+        );
+        expect(delRes.status).toBe(403);
+      }
+      expect(budgetLineCreateMock).not.toHaveBeenCalled();
+      expect(budgetLineUpdateMock).not.toHaveBeenCalled();
+      expect(budgetLineDeleteMock).not.toHaveBeenCalled();
     });
   });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertProjectFinancialWritable,
   checkFinancialClosedPeriod,
   evaluateBudgetCapGate,
   evaluateProjectManageAccess,
@@ -111,7 +112,7 @@ describe("project-governance helpers", () => {
       })
     ).toMatchObject({ ok: false, status: 403 });
 
-    // PMO+ can perform all transitions
+    // PMO+ is also bound by the explicit matrix: ACTIVE -> PLANNING is forbidden
     expect(
       validateProjectStatusTransition({
         workspaceType: "ENTERPRISE",
@@ -121,7 +122,7 @@ describe("project-governance helpers", () => {
         nextStatus: "PLANNING",
         hasSourceDemand: false,
       })
-    ).toEqual({ ok: true });
+    ).toMatchObject({ ok: false, status: 403 });
 
     // Stop-loss CANCELLED requires PMO+
     expect(
@@ -322,5 +323,255 @@ describe("project-governance helpers", () => {
         resolvedProgramId: "pg-1",
       })
     ).toBeNull();
+  });
+});
+
+describe("v1.2-1 explicit transition matrix & closure gate", () => {
+  const base = {
+    workspaceType: "ENTERPRISE" as const,
+    enforceDemandIntake: false,
+    canManagePortfolio: true,
+    hasSourceDemand: true,
+  };
+
+  it("forbids PLANNING/ACTIVE/ON_HOLD -> ARCHIVED and PLANNING -> COMPLETED", () => {
+    expect(
+      validateProjectStatusTransition({ ...base, currentStatus: "PLANNING", nextStatus: "ARCHIVED" })
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      validateProjectStatusTransition({ ...base, currentStatus: "ACTIVE", nextStatus: "ARCHIVED" })
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      validateProjectStatusTransition({ ...base, currentStatus: "ON_HOLD", nextStatus: "ARCHIVED" })
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      validateProjectStatusTransition({ ...base, currentStatus: "PLANNING", nextStatus: "COMPLETED", closureSummary: "done" })
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      validateProjectStatusTransition({ ...base, currentStatus: "PLANNING", nextStatus: "ON_HOLD" })
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      validateProjectStatusTransition({ ...base, currentStatus: "ON_HOLD", nextStatus: "COMPLETED", closureSummary: "done" })
+    ).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it("allows ACTIVE -> COMPLETED with clean blockers + closureSummary", () => {
+    expect(
+      validateProjectStatusTransition({
+        ...base,
+        currentStatus: "ACTIVE",
+        nextStatus: "COMPLETED",
+        closureSummary: "全部交付物已验收",
+        closureExceptionReason: null,
+        closureBlockers: [],
+      })
+    ).toEqual({ ok: true });
+  });
+
+  it("returns 400 with blockers when closure has unclosed items", () => {
+    const result = validateProjectStatusTransition({
+      ...base,
+      currentStatus: "ACTIVE",
+      nextStatus: "COMPLETED",
+      closureSummary: "申请带病结项",
+      closureExceptionReason: "客户要求提前结项",
+      closureBlockers: ["未完成真叶子任务 1 项：1.1 开发", "未关闭的 CRITICAL 级 RAID 1 项：R-1 风险"],
+    });
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (!result.ok) {
+      expect(result.blockers).toHaveLength(2);
+    }
+  });
+
+  it("requires non-empty closureSummary for COMPLETED even with no blockers", () => {
+    expect(
+      validateProjectStatusTransition({
+        ...base,
+        currentStatus: "ACTIVE",
+        nextStatus: "COMPLETED",
+        closureSummary: "   ",
+        closureBlockers: [],
+      })
+    ).toMatchObject({ ok: false, status: 400 });
+    expect(
+      validateProjectStatusTransition({
+        ...base,
+        currentStatus: "ACTIVE",
+        nextStatus: "COMPLETED",
+        closureSummary: null,
+        closureBlockers: [],
+      })
+    ).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it("restricts COMPLETED -> ACTIVE to PMO+ with reopen reason, allows COMPLETED -> ARCHIVED", () => {
+    expect(
+      validateProjectStatusTransition({
+        ...base,
+        canManagePortfolio: false,
+        currentStatus: "COMPLETED",
+        nextStatus: "ARCHIVED",
+      })
+    ).toEqual({ ok: true });
+    expect(
+      validateProjectStatusTransition({
+        ...base,
+        canManagePortfolio: false,
+        currentStatus: "COMPLETED",
+        nextStatus: "ACTIVE",
+        reopenReason: "重新启动",
+      })
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      validateProjectStatusTransition({
+        ...base,
+        currentStatus: "COMPLETED",
+        nextStatus: "ACTIVE",
+        reopenReason: "",
+      })
+    ).toMatchObject({ ok: false, status: 400 });
+    expect(
+      validateProjectStatusTransition({
+        ...base,
+        currentStatus: "COMPLETED",
+        nextStatus: "ACTIVE",
+        reopenReason: "客户追加二期范围",
+      })
+    ).toEqual({ ok: true });
+  });
+
+  it("allows ARCHIVED/CANCELLED -> ACTIVE|PLANNING and CANCELLED -> ARCHIVED only for PMO+", () => {
+    for (const currentStatus of ["ARCHIVED", "CANCELLED"] as const) {
+      for (const nextStatus of ["ACTIVE", "PLANNING"] as const) {
+        expect(
+          validateProjectStatusTransition({
+            ...base,
+            canManagePortfolio: false,
+            currentStatus,
+            nextStatus,
+          })
+        ).toMatchObject({ ok: false, status: 403 });
+        expect(
+          validateProjectStatusTransition({
+            ...base,
+            canManagePortfolio: true,
+            currentStatus,
+            nextStatus,
+          })
+        ).toEqual({ ok: true });
+      }
+    }
+    expect(
+      validateProjectStatusTransition({
+        ...base,
+        canManagePortfolio: false,
+        currentStatus: "CANCELLED",
+        nextStatus: "ARCHIVED",
+      })
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      validateProjectStatusTransition({
+        ...base,
+        canManagePortfolio: true,
+        currentStatus: "CANCELLED",
+        nextStatus: "ARCHIVED",
+      })
+    ).toEqual({ ok: true });
+  });
+
+  it("keeps PERSONAL workspaces fully exempt from matrix and closure gates", () => {
+    expect(
+      validateProjectStatusTransition({
+        ...base,
+        workspaceType: "PERSONAL",
+        canManagePortfolio: false,
+        currentStatus: "PLANNING",
+        nextStatus: "ARCHIVED",
+      })
+    ).toEqual({ ok: true });
+    expect(
+      validateProjectStatusTransition({
+        ...base,
+        workspaceType: "PERSONAL",
+        canManagePortfolio: false,
+        currentStatus: "PLANNING",
+        nextStatus: "COMPLETED",
+        closureSummary: null,
+        closureBlockers: ["x"],
+      })
+    ).toEqual({ ok: true });
+  });
+});
+
+describe("v1.2-1 assertProjectFinancialWritable", () => {
+  it("ENTERPRISE cost writes only allowed in ACTIVE", () => {
+    expect(
+      assertProjectFinancialWritable(
+        { workspaceType: "ENTERPRISE", status: "ACTIVE" },
+        "COST_CREATE"
+      )
+    ).toEqual({ ok: true });
+    for (const status of ["PLANNING", "ON_HOLD", "COMPLETED", "ARCHIVED", "CANCELLED"] as const) {
+      for (const action of ["COST_CREATE", "COST_UPDATE", "COST_DELETE"] as const) {
+        expect(
+          assertProjectFinancialWritable({ workspaceType: "ENTERPRISE", status }, action)
+        ).toMatchObject({ ok: false, status: 403 });
+      }
+    }
+  });
+
+  it("PERSONAL cost writes are exempt from the ENTERPRISE ACTIVE-only lock", () => {
+    expect(
+      assertProjectFinancialWritable(
+        { workspaceType: "PERSONAL", status: "PLANNING" },
+        "COST_CREATE"
+      )
+    ).toEqual({ ok: true });
+  });
+
+  it("budget terminal statuses are always rejected (403), even for PMO+", () => {
+    for (const status of ["COMPLETED", "ARCHIVED", "CANCELLED"] as const) {
+      for (const action of ["BUDGET_CREATE", "BUDGET_UPDATE", "BUDGET_DELETE"] as const) {
+        expect(
+          assertProjectFinancialWritable(
+            { workspaceType: "ENTERPRISE", status, canManagePortfolio: true },
+            action
+          )
+        ).toMatchObject({ ok: false, status: 403 });
+      }
+    }
+  });
+
+  it("keeps existing budget lock for non-PMO in non-PLANNING statuses", () => {
+    expect(
+      assertProjectFinancialWritable(
+        { workspaceType: "ENTERPRISE", status: "PLANNING", canManagePortfolio: false },
+        "BUDGET_CREATE"
+      )
+    ).toEqual({ ok: true });
+    expect(
+      assertProjectFinancialWritable(
+        { workspaceType: "ENTERPRISE", status: "ACTIVE", canManagePortfolio: false },
+        "BUDGET_CREATE"
+      )
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      assertProjectFinancialWritable(
+        { workspaceType: "ENTERPRISE", status: "ON_HOLD", canManagePortfolio: false },
+        "BUDGET_UPDATE"
+      )
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      assertProjectFinancialWritable(
+        { workspaceType: "ENTERPRISE", status: "ON_HOLD", canManagePortfolio: true },
+        "BUDGET_UPDATE"
+      )
+    ).toEqual({ ok: true });
+    expect(
+      assertProjectFinancialWritable(
+        { workspaceType: "PERSONAL", status: "ACTIVE", canManagePortfolio: false },
+        "BUDGET_UPDATE"
+      )
+    ).toEqual({ ok: true });
   });
 });

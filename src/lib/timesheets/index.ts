@@ -2,6 +2,7 @@ export {
   LOCKED_PROJECT_STATUSES,
   MS_PER_DAY,
   entrySchema,
+  isProjectTimesheetLocked,
   putTimesheetSchema,
   round1,
   round2,

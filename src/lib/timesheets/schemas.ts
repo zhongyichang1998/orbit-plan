@@ -2,11 +2,27 @@ import { z } from "zod";
 
 export const MS_PER_DAY = 86400000;
 export const LOCKED_PROJECT_STATUSES = new Set([
+  "PLANNING",
   "ON_HOLD",
   "COMPLETED",
   "ARCHIVED",
   "CANCELLED",
 ]);
+
+/**
+ * Lifecycle lock for timesheet reporting/submission.
+ * ENTERPRISE blocks PLANNING + inactive statuses; PERSONAL is exempt from the PLANNING lock
+ * (legacy inactive locks remain unchanged).
+ */
+export function isProjectTimesheetLocked(
+  status: string,
+  workspaceType: "PERSONAL" | "ENTERPRISE" = "ENTERPRISE"
+): boolean {
+  if (workspaceType === "PERSONAL" && status === "PLANNING") {
+    return false;
+  }
+  return LOCKED_PROJECT_STATUSES.has(status);
+}
 
 export const timesheetInclude = {
   user: { select: { id: true, name: true, email: true } },

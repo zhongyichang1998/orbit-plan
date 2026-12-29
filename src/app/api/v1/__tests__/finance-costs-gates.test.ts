@@ -132,6 +132,7 @@ describe("GAP-02 & GAP-04 (AC-35, AC-42, AC-43): manual cost close-period lock, 
       name: "核心平台",
       ownerId: "u-pm",
       autoLaborCosting: true,
+      status: "ACTIVE",
     });
     workspaceFindUniqueMock.mockResolvedValue({
       financialClosedThrough: new Date("2026-11-30T00:00:00.000Z"),
@@ -243,6 +244,7 @@ describe("GAP-02 & GAP-04 (AC-35, AC-42, AC-43): manual cost close-period lock, 
         name: "核心平台",
         ownerId: "u-pm",
         autoLaborCosting: false,
+        status: "ACTIVE",
       });
       costEntryCreateMock.mockResolvedValueOnce(makeCostRow({ category: "LABOR" }));
 
@@ -270,6 +272,7 @@ describe("GAP-02 & GAP-04 (AC-35, AC-42, AC-43): manual cost close-period lock, 
         name: "核心平台",
         ownerId: "u-other",
         autoLaborCosting: true,
+        status: "ACTIVE",
       });
       projectMemberFindUniqueMock.mockResolvedValueOnce(null);
 
@@ -477,5 +480,66 @@ describe("GAP-02 & GAP-04 (AC-35, AC-42, AC-43): manual cost close-period lock, 
         })
       );
     });
+  });
+});
+
+describe("v1.2-1 lifecycle financial lock: CostEntry only writable on ACTIVE in ENTERPRISE", () => {
+  beforeEach(() => {
+    requireApiAuthMock.mockResolvedValue({ auth: makeAuth(), response: null });
+    workspaceFindUniqueMock.mockResolvedValue({
+      financialClosedThrough: new Date("2026-11-30T00:00:00.000Z"),
+    });
+    loadProjectFinanceBundleMock.mockResolvedValue({ evm: fakeEvm });
+  });
+
+  it("rejects POST/PATCH/DELETE costs with 403 for PLANNING/ON_HOLD/COMPLETED/ARCHIVED/CANCELLED", async () => {
+    for (const status of ["PLANNING", "ON_HOLD", "COMPLETED", "ARCHIVED", "CANCELLED"]) {
+      projectFindFirstMock.mockResolvedValue({
+        id: "proj-1",
+        code: "PRJ-001",
+        name: "核心平台",
+        ownerId: "u-pm",
+        autoLaborCosting: false,
+        status,
+      });
+      costEntryFindFirstMock.mockResolvedValue(makeCostRow());
+
+      const postRes = await POST(
+        new NextRequest("http://localhost/api/v1/projects/proj-1/finance/costs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: "测试费用",
+            type: "OPEX",
+            category: "VENDOR",
+            amount: 1000,
+            incurredDate: "2026-12-10T00:00:00.000Z",
+          }),
+        }),
+        { params: Promise.resolve({ projectId: "proj-1" }) }
+      );
+      expect(postRes.status).toBe(403);
+
+      const patchRes = await PATCH(
+        new NextRequest("http://localhost/api/v1/projects/proj-1/finance/costs/cost-1", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: 2000 }),
+        }),
+        { params: Promise.resolve({ projectId: "proj-1", costId: "cost-1" }) }
+      );
+      expect(patchRes.status).toBe(403);
+
+      const deleteRes = await DELETE(
+        new NextRequest("http://localhost/api/v1/projects/proj-1/finance/costs/cost-1", {
+          method: "DELETE",
+        }),
+        { params: Promise.resolve({ projectId: "proj-1", costId: "cost-1" }) }
+      );
+      expect(deleteRes.status).toBe(403);
+    }
+    expect(costEntryCreateMock).not.toHaveBeenCalled();
+    expect(costEntryUpdateMock).not.toHaveBeenCalled();
+    expect(costEntryDeleteMock).not.toHaveBeenCalled();
   });
 });

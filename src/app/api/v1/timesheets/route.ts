@@ -31,6 +31,8 @@ export async function GET(req: NextRequest) {
       userId: auth.user.id,
       isPmoPlus,
       statusParam: searchParams.get("status"),
+      workspaceType: auth.activeWorkspace.type,
+      canApproveTimesheet: auth.permissions.canApproveTimesheet,
     });
     return NextResponse.json(payload);
   }
@@ -41,6 +43,7 @@ export async function GET(req: NextRequest) {
     isPmoPlus,
     canApproveTimesheet: auth.permissions.canApproveTimesheet,
     weekStartParam: searchParams.get("weekStart"),
+    workspaceType: auth.activeWorkspace.type,
   });
   return NextResponse.json(payload);
 }

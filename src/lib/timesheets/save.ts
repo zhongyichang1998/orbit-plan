@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { hasMinimumRole, type WorkspaceRole } from "@/lib/permissions";
 import { serializeTimesheet } from "@/lib/serializers";
 import {
   deriveOverallTimesheetStatus,
@@ -7,7 +8,7 @@ import {
 } from "@/lib/timesheet";
 import type { BudgetType, TimesheetDTO, TimesheetStatus } from "@/types/domain";
 import {
-  LOCKED_PROJECT_STATUSES,
+  isProjectTimesheetLocked,
   MS_PER_DAY,
   round1,
   timesheetInclude,
@@ -44,6 +45,7 @@ export function validateAndPrepareTimesheetEntries(params: {
   weekStartMs: number;
   weekEndMs: number;
   financialClosedThrough: Date | null;
+  workspaceType?: "PERSONAL" | "ENTERPRISE";
 }): EntryValidationResult {
   const {
     entries,
@@ -54,6 +56,7 @@ export function validateAndPrepareTimesheetEntries(params: {
     weekStartMs,
     weekEndMs,
     financialClosedThrough,
+    workspaceType = "ENTERPRISE",
   } = params;
 
   const dailyTotals = new Map<string, number>();
@@ -72,7 +75,7 @@ export function validateAndPrepareTimesheetEntries(params: {
     if (!proj) {
       return { ok: false, status: 400, error: "包含无权访问或不存在的项目" };
     }
-    if (LOCKED_PROJECT_STATUSES.has(proj.status)) {
+    if (isProjectTimesheetLocked(proj.status, workspaceType)) {
       return {
         ok: false,
         status: 400,
@@ -158,7 +161,7 @@ export async function saveWeeklyTimesheet(params: {
   const [workspaceRow, existing] = await Promise.all([
     prisma.workspace.findUnique({
       where: { id: workspaceId },
-      select: { financialClosedThrough: true },
+      select: { financialClosedThrough: true, type: true },
     }),
     prisma.timesheet.findUnique({
       where: {
@@ -170,6 +173,9 @@ export async function saveWeeklyTimesheet(params: {
       },
     }),
   ]);
+
+  const workspaceType: "PERSONAL" | "ENTERPRISE" =
+    workspaceRow?.type === "PERSONAL" ? "PERSONAL" : "ENTERPRISE";
 
   if (
     workspaceRow?.financialClosedThrough &&
@@ -197,11 +203,11 @@ export async function saveWeeklyTimesheet(params: {
     )
   );
 
-  const [validProjects, validTasks] = await Promise.all([
+  const [validProjects, validTasks, workspaceMemberRow] = await Promise.all([
     projectIds.length > 0
       ? prisma.project.findMany({
           where: { workspaceId, id: { in: projectIds } },
-          select: { id: true, name: true, status: true },
+          select: { id: true, name: true, status: true, ownerId: true },
         })
       : Promise.resolve([]),
     taskIds.length > 0
@@ -210,7 +216,44 @@ export async function saveWeeklyTimesheet(params: {
           select: { id: true, projectId: true },
         })
       : Promise.resolve([]),
+    workspaceType === "ENTERPRISE"
+      ? prisma.workspaceMember.findUnique({
+          where: { workspaceId_userId: { workspaceId, userId } },
+          select: { role: true },
+        })
+      : Promise.resolve(null),
   ]);
+
+  const actorRole = workspaceMemberRow?.role as WorkspaceRole | undefined;
+  const isPmoPlus = actorRole ? hasMinimumRole(actorRole, "PMO") : false;
+  const projectMap = new Map(validProjects.map((p) => [p.id, p]));
+
+  // ENTERPRISE reporting member boundary: must be ProjectMember, owner, or PMO+.
+  if (workspaceType === "ENTERPRISE" && !isPmoPlus) {
+    const candidateEntries = input.entries.filter(
+      (entry) => !lockedProjectIds.has(entry.projectId) && projectMap.has(entry.projectId)
+    );
+    const nonOwnerProjectIds = candidateEntries
+      .map((entry) => entry.projectId)
+      .filter((projectId) => projectMap.get(projectId)?.ownerId !== userId);
+    if (nonOwnerProjectIds.length > 0) {
+      const memberRows = await prisma.projectMember.findMany({
+        where: { userId, projectId: { in: Array.from(new Set(nonOwnerProjectIds)) } },
+        select: { projectId: true },
+      });
+      const memberProjectIds = new Set(memberRows.map((row) => row.projectId));
+      for (const projectId of nonOwnerProjectIds) {
+        if (!memberProjectIds.has(projectId)) {
+          const proj = projectMap.get(projectId);
+          return {
+            ok: false,
+            status: 403,
+            error: `您不是项目「${proj?.name ?? projectId}」的成员，无权在该项目填报工时`,
+          };
+        }
+      }
+    }
+  }
 
   // Preserve locked project entries from the database so editing unlocked projects doesn't erase them
   const preservedEntries = (existing?.entries ?? []).filter((e) =>
@@ -226,6 +269,7 @@ export async function saveWeeklyTimesheet(params: {
     weekStartMs,
     weekEndMs,
     financialClosedThrough: workspaceRow?.financialClosedThrough ?? null,
+    workspaceType,
   });
 
   if (!validated.ok) {

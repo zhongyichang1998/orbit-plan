@@ -4,9 +4,10 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { computeBudgetCapWarnings, loadProjectFinanceBundle } from "@/lib/project-finance";
 import { canManageProject } from "@/lib/project-access";
-import { evaluateBudgetCapGate } from "@/lib/project-governance";
+import { assertProjectFinancialWritable, evaluateBudgetCapGate } from "@/lib/project-governance";
 import { serializeBudgetLine } from "@/lib/serializers";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import type { ProjectStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -41,14 +42,18 @@ export async function PATCH(
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
   }
 
-  if (
-    auth.activeWorkspace.type === "ENTERPRISE" &&
-    project.status !== "PLANNING" &&
-    !auth.permissions.canManagePortfolio
-  ) {
+  const financialWriteCheck = assertProjectFinancialWritable(
+    {
+      workspaceType: auth.activeWorkspace.type,
+      status: project.status as ProjectStatus,
+      canManagePortfolio: auth.permissions.canManagePortfolio,
+    },
+    "BUDGET_UPDATE"
+  );
+  if (!financialWriteCheck.ok) {
     return NextResponse.json(
-      { error: "项目已进入执行阶段，预算科目已锁定，仅 PMO 及以上角色可调整预算" },
-      { status: 403 }
+      { error: financialWriteCheck.error },
+      { status: financialWriteCheck.status }
     );
   }
 
@@ -183,14 +188,18 @@ export async function DELETE(
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
   }
 
-  if (
-    auth.activeWorkspace.type === "ENTERPRISE" &&
-    project.status !== "PLANNING" &&
-    !auth.permissions.canManagePortfolio
-  ) {
+  const financialWriteCheck = assertProjectFinancialWritable(
+    {
+      workspaceType: auth.activeWorkspace.type,
+      status: project.status as ProjectStatus,
+      canManagePortfolio: auth.permissions.canManagePortfolio,
+    },
+    "BUDGET_DELETE"
+  );
+  if (!financialWriteCheck.ok) {
     return NextResponse.json(
-      { error: "项目已进入执行阶段，预算科目已锁定，仅 PMO 及以上角色可删除预算" },
-      { status: 403 }
+      { error: financialWriteCheck.error },
+      { status: financialWriteCheck.status }
     );
   }
 
