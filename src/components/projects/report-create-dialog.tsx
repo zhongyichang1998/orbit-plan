@@ -79,11 +79,19 @@ export function ReportCreateDialog({
         const v = baselineComparison?.byTaskId[t.id];
         return t.type !== "PHASE" && v?.varianceStatus === "DELAYED";
       })
-      .map((t) => ({
-        task: t,
-        days: baselineComparison?.byTaskId[t.id]?.endVarianceDays ?? 0,
-      }))
-      .sort((a, b) => b.days - a.days);
+      .map((t) => {
+        const v = baselineComparison?.byTaskId[t.id];
+        return {
+          task: t,
+          endVarianceDays: v?.endVarianceDays ?? null,
+          progressVariance: v?.progressVariance ?? 0,
+        };
+      })
+      .sort(
+        (a, b) =>
+          (b.endVarianceDays ?? 0) - (a.endVarianceDays ?? 0) ||
+          a.progressVariance - b.progressVariance
+      );
 
     const openHighRaid = raidItems.filter(
       (i) =>
@@ -106,8 +114,10 @@ export function ReportCreateDialog({
     const blockerLines: string[] = [];
     if (delayedTasks.length > 0) {
       blockerLines.push(
-        ...delayedTasks.map(
-          (d) => `• [基线延期 +${d.days}天] [${d.task.wbsCode}] ${d.task.title}`
+        ...delayedTasks.map((d) =>
+          d.endVarianceDays !== null && d.endVarianceDays > 0
+            ? `• [基线延期 +${d.endVarianceDays}天] [${d.task.wbsCode}] ${d.task.title}`
+            : `• [基线进度落后 ${d.progressVariance}%] [${d.task.wbsCode}] ${d.task.title}`
         )
       );
     }
@@ -120,7 +130,7 @@ export function ReportCreateDialog({
 
     const hasCriticalRaid = openHighRaid.some((r) => r.severity === "CRITICAL");
     const derivedScheduleRag: RagStatus =
-      evm.spi < 0.85 || delayedTasks.some((d) => d.days >= 5)
+      evm.spi < 0.85 || delayedTasks.some((d) => (d.endVarianceDays ?? 0) >= 5)
         ? "RED"
         : evm.spi < 0.95 || delayedTasks.length > 0
           ? "AMBER"
@@ -201,6 +211,10 @@ export function ReportCreateDialog({
       setBlockers("");
       setRagOverrideReason("");
       toast.success("周报已发布");
+    } catch {
+      const msg = "网络异常，请稍后重试";
+      setFeedback(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }

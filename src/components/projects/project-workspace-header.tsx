@@ -170,8 +170,9 @@ export function ProjectWorkspaceHeader({
               ) : null}
               {baselineComparison && baselineComparison.summary.delayedCount > 0 ? (
                 <span className="whitespace-nowrap rounded bg-[var(--status-danger-bg)] px-1.5 py-0.5 font-medium text-[var(--status-danger)]">
-                  基线延期 {baselineComparison.summary.delayedCount} 项（最大 +
-                  {baselineComparison.summary.maxDelayDays}天）
+                  {baselineComparison.summary.maxDelayDays > 0
+                    ? `基线延期 ${baselineComparison.summary.delayedCount} 项（最大 +${baselineComparison.summary.maxDelayDays}天）`
+                    : `基线偏差 ${baselineComparison.summary.delayedCount} 项（进度落后）`}
                 </span>
               ) : null}
             </div>

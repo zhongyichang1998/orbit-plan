@@ -72,6 +72,8 @@ export function ProjectClosureDialog({
       }
       toast.success("项目已结项完成");
       onCompleted(data.project as ProjectDTO);
+    } catch {
+      setError("网络异常，请稍后重试");
     } finally {
       setSubmitting(false);
     }
@@ -198,6 +200,8 @@ export function ProjectReopenDialog({
       }
       toast.success("项目已重新开启");
       onReopened(data.project as ProjectDTO);
+    } catch {
+      setError("网络异常，请稍后重试");
     } finally {
       setSubmitting(false);
     }
