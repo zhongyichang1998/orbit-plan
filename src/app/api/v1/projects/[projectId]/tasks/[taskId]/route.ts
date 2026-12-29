@@ -153,12 +153,16 @@ export async function PATCH(
       parsed.data.status !== undefined || nextStatus !== existing.status;
 
     let warnings: string[] = [];
-    if (parsed.data.progress !== undefined || parsed.data.status !== undefined) {
-      const effortEntries = await prisma.timesheetEntry.findMany({
+    if (
+      parsed.data.progress !== undefined ||
+      parsed.data.status !== undefined ||
+      parsed.data.estimatedHours !== undefined
+    ) {
+      const effortAgg = await prisma.timesheetEntry.aggregate({
         where: { taskId, timesheet: { status: { not: "REJECTED" } } },
-        select: { hours: true },
+        _sum: { hours: true },
       });
-      const loggedHours = effortEntries.reduce((sum, entry) => sum + entry.hours, 0);
+      const loggedHours = effortAgg?._sum?.hours ?? 0;
       warnings = evaluateTaskProgressEffortWarnings({
         progress: nextProgress ?? existing.progress,
         estimatedHours:

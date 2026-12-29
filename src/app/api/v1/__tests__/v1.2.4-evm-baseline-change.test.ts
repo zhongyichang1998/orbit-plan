@@ -20,6 +20,7 @@ const projectBaselineUpdateMock = vi.fn();
 const projectBaselineUpdateManyMock = vi.fn();
 const projectBaselineDeleteMock = vi.fn();
 const raidItemFindFirstMock = vi.fn();
+const raidItemUpdateMock = vi.fn();
 const budgetLineFindManyMock = vi.fn();
 const budgetLineCreateMock = vi.fn();
 const statusReportCreateMock = vi.fn();
@@ -29,7 +30,7 @@ const wbsTaskFindManyMock = vi.fn();
 const wbsTaskCountMock = vi.fn();
 const wbsTaskUpdateMock = vi.fn();
 const wbsTaskCreateMock = vi.fn();
-const timesheetEntryFindManyMock = vi.fn();
+const timesheetEntryAggregateMock = vi.fn();
 
 vi.mock("@/lib/auth", () => ({
   requireApiAuth: (...args: unknown[]) => requireApiAuthMock(...args),
@@ -89,7 +90,10 @@ vi.mock("@/lib/db", () => ({
       delete: (...args: unknown[]) => projectBaselineDeleteMock(...args),
       update: (...args: unknown[]) => projectBaselineUpdateMock(...args),
     },
-    raidItem: { findFirst: (...args: unknown[]) => raidItemFindFirstMock(...args) },
+    raidItem: {
+      findFirst: (...args: unknown[]) => raidItemFindFirstMock(...args),
+      update: (...args: unknown[]) => raidItemUpdateMock(...args),
+    },
     budgetLine: { create: (...args: unknown[]) => budgetLineCreateMock(...args) },
     wbsTask: {
       findFirst: (...args: unknown[]) => wbsTaskFindFirstMock(...args),
@@ -97,7 +101,7 @@ vi.mock("@/lib/db", () => ({
       count: (...args: unknown[]) => wbsTaskCountMock(...args),
     },
     timesheetEntry: {
-      findMany: (...args: unknown[]) => timesheetEntryFindManyMock(...args),
+      aggregate: (...args: unknown[]) => timesheetEntryAggregateMock(...args),
     },
     $transaction: async (fn: (tx: typeof txMock) => Promise<unknown>) => fn(txMock),
   },
@@ -105,10 +109,14 @@ vi.mock("@/lib/db", () => ({
 
 import { POST as createTask } from "@/app/api/v1/projects/[projectId]/tasks/route";
 import { PATCH as updateTask } from "@/app/api/v1/projects/[projectId]/tasks/[taskId]/route";
-import { DELETE as deleteBaseline } from "@/app/api/v1/projects/[projectId]/baselines/[baselineId]/route";
+import {
+  DELETE as deleteBaseline,
+  PATCH as patchBaseline,
+} from "@/app/api/v1/projects/[projectId]/baselines/[baselineId]/route";
 import { POST as createBaseline } from "@/app/api/v1/projects/[projectId]/baselines/route";
 import { POST as createBudget } from "@/app/api/v1/projects/[projectId]/finance/budgets/route";
 import { POST as createReport } from "@/app/api/v1/projects/[projectId]/reports/route";
+import { PATCH as updateRaidItem } from "@/app/api/v1/projects/[projectId]/raid/[itemId]/route";
 
 function makeAuth(canManagePortfolio = false): AuthContextDTO {
   return {
@@ -259,6 +267,58 @@ function reportRow(data: Record<string, unknown>) {
   };
 }
 
+
+function baselineRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "b-1",
+    projectId: "proj-1",
+    name: "基线 A",
+    description: null,
+    isActive: false,
+    bacSnapshot: 15000,
+    changeRaidItemId: null,
+    changeRaidItem: null,
+    rebaselineReason: null,
+    approvedById: null,
+    approvedBy: null,
+    createdById: "u-pm",
+    createdBy: null,
+    createdAt: new Date("2026-12-29T00:00:00.000Z"),
+    snapshots: [],
+    budgetSnapshots: [],
+    ...overrides,
+  };
+}
+
+function raidChangeRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "chg-1",
+    projectId: "proj-1",
+    code: "CHG-001",
+    type: "CHANGE",
+    title: "范围变更",
+    description: null,
+    status: "OPEN",
+    severity: "MEDIUM",
+    probability: null,
+    mitigationPlan: null,
+    ownerId: "u-pm",
+    dueDate: null,
+    changeApprovalStatus: "APPROVED",
+    impactScheduleDays: 5,
+    impactBudget: 1000,
+    changeReviewedById: "u-old",
+    changeReviewedAt: new Date("2026-12-28T00:00:00.000Z"),
+    changeReviewNotes: "原审批意见",
+    createdAt: new Date("2026-12-27T00:00:00.000Z"),
+    updatedAt: new Date("2026-12-28T00:00:00.000Z"),
+    owner: { id: "u-pm", name: "项目经理", email: "pm@orbitplan.local" },
+    changeReviewedBy: { id: "u-old", name: "旧审批人", email: "old@orbitplan.local" },
+    project: { id: "proj-1", code: "PRJ-001", name: "核心平台" },
+    ...overrides,
+  };
+}
+
 describe("OrbitPlan v1.2-4 API controls", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -329,7 +389,7 @@ describe("OrbitPlan v1.2-4 API controls", () => {
     };
     wbsTaskFindFirstMock.mockResolvedValue(existingTask);
     wbsTaskCountMock.mockResolvedValue(0);
-    timesheetEntryFindManyMock.mockResolvedValue([{ hours: 12 }]);
+    timesheetEntryAggregateMock.mockResolvedValue({ _sum: { hours: 12 } });
     const updatedRow = {
       ...existingTask,
       progress: 50,
@@ -512,5 +572,184 @@ describe("OrbitPlan v1.2-4 API controls", () => {
     const createData = statusReportCreateMock.mock.calls[0]?.[0]?.data as Record<string, unknown>;
     expect(createData.pendingLaborCostSnapshot).toBe(60000);
     expect(createData.unestimatedLeafCountSnapshot).toBe(1);
+  });
+
+  it("lets a PM activate an existing baseline when no other active baseline exists", async () => {
+    const existing = baselineRow({ isActive: false });
+    projectBaselineFindFirstMock
+      .mockResolvedValueOnce(existing)
+      .mockResolvedValueOnce(null);
+    projectBaselineUpdateMock.mockResolvedValue(baselineRow({ isActive: true }));
+
+    const res = await patchBaseline(reqJson("PATCH", { isActive: true }), {
+      params: Promise.resolve({ projectId: "proj-1", baselineId: "b-1" }),
+    });
+    expect(res.status).toBe(200);
+    const updateData = projectBaselineUpdateMock.mock.calls[0]?.[0]?.data as Record<string, unknown>;
+    expect(updateData.isActive).toBe(true);
+    expect(updateData.approvedById).toBeUndefined();
+    expect(emitGovernanceEventMock.mock.calls.at(-1)?.[0]?.audit?.action).toBe(
+      "BASELINE_ACTIVATED"
+    );
+  });
+
+  it("blocks a PM from deactivating the active baseline in enterprise spaces", async () => {
+    projectBaselineFindFirstMock.mockResolvedValueOnce(
+      baselineRow({ isActive: true })
+    );
+    const res = await patchBaseline(reqJson("PATCH", { isActive: false }), {
+      params: Promise.resolve({ projectId: "proj-1", baselineId: "b-1" }),
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("仅 PMO 及以上角色可停用生效基线");
+    expect(projectBaselineUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("lets a PMO re-baseline by inheriting the target baseline's saved changeRaidItemId", async () => {
+    requireApiAuthMock.mockResolvedValue({ auth: makeAuth(true), response: null });
+    projectBaselineFindFirstMock
+      .mockResolvedValueOnce(
+        baselineRow({
+          isActive: false,
+          changeRaidItemId: "chg-saved",
+          rebaselineReason: null,
+        })
+      )
+      .mockResolvedValueOnce({ id: "b-active" });
+    raidItemFindFirstMock.mockResolvedValue({
+      id: "chg-saved",
+      type: "CHANGE",
+      changeApprovalStatus: "APPROVED",
+    });
+    projectBaselineUpdateMock.mockResolvedValue(
+      baselineRow({
+        isActive: true,
+        changeRaidItemId: "chg-saved",
+        approvedById: "u-pmo",
+      })
+    );
+
+    const res = await patchBaseline(reqJson("PATCH", { isActive: true }), {
+      params: Promise.resolve({ projectId: "proj-1", baselineId: "b-1" }),
+    });
+    expect(res.status).toBe(200);
+    const raidQuery = raidItemFindFirstMock.mock.calls[0]?.[0] as {
+      where: { id: string; projectId: string; type: string };
+    };
+    expect(raidQuery.where).toMatchObject({ id: "chg-saved", projectId: "proj-1", type: "CHANGE" });
+    const updateData = projectBaselineUpdateMock.mock.calls[0]?.[0]?.data as Record<string, unknown>;
+    expect(updateData.approvedById).toBe("u-pmo");
+    expect(emitGovernanceEventMock.mock.calls.at(-1)?.[0]?.audit?.action).toBe(
+      "BASELINE_REBASELINED"
+    );
+  });
+
+  it("blocks a non-PMO from editing approved change notes or impact assessment", async () => {
+    raidItemFindFirstMock.mockResolvedValue(raidChangeRow());
+    const notesRes = await updateRaidItem(
+      reqJson("PATCH", { changeReviewNotes: "偷偷改意见" }),
+      { params: Promise.resolve({ projectId: "proj-1", itemId: "chg-1" }) }
+    );
+    expect(notesRes.status).toBe(403);
+    expect((await notesRes.json()).error).toBe("仅 PMO 及以上角色可填写或修改变更审批意见");
+
+    raidItemFindFirstMock.mockResolvedValue(raidChangeRow());
+    const impactRes = await updateRaidItem(
+      reqJson("PATCH", { impactBudget: 9999 }),
+      { params: Promise.resolve({ projectId: "proj-1", itemId: "chg-1" }) }
+    );
+    expect(impactRes.status).toBe(403);
+    expect((await impactRes.json()).error).toBe(
+      "已批准或已实施的变更单影响评估仅 PMO 及以上角色可修改"
+    );
+    expect(raidItemUpdateMock).not.toHaveBeenCalled();
+    expect(emitGovernanceEventMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects idempotent APPROVED replay with review notes for non-PMO without overwriting reviewer", async () => {
+    raidItemFindFirstMock.mockResolvedValue(raidChangeRow());
+    const res = await updateRaidItem(
+      reqJson("PATCH", {
+        changeApprovalStatus: "APPROVED",
+        changeReviewNotes: "篡改",
+      }),
+      { params: Promise.resolve({ projectId: "proj-1", itemId: "chg-1" }) }
+    );
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("仅 PMO 及以上角色可填写或修改变更审批意见");
+    expect(raidItemUpdateMock).not.toHaveBeenCalled();
+    expect(emitGovernanceEventMock).not.toHaveBeenCalled();
+  });
+
+  it("surfaces effort warning warnings when only estimatedHours changes", async () => {
+    const existingTask = {
+      id: "t-1",
+      projectId: "proj-1",
+      parentId: null,
+      wbsCode: "1.1",
+      sortOrder: 1,
+      title: "开发任务",
+      description: null,
+      type: "TASK",
+      status: "IN_PROGRESS",
+      priority: "MEDIUM",
+      assigneeId: null,
+      startDate: null,
+      endDate: null,
+      estimatedHours: 16,
+      progress: 50,
+      createdAt: new Date("2026-12-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+    };
+    wbsTaskFindFirstMock.mockResolvedValue(existingTask);
+    wbsTaskCountMock.mockResolvedValue(0);
+    timesheetEntryAggregateMock.mockResolvedValue({ _sum: { hours: 16 } });
+    const updatedRow = {
+      ...existingTask,
+      estimatedHours: 8,
+      assignee: null,
+    };
+    wbsTaskUpdateMock.mockResolvedValue(updatedRow);
+    wbsTaskFindManyMock.mockResolvedValue([updatedRow]);
+
+    const res = await updateTask(reqJson("PATCH", { estimatedHours: 8 }), {
+      params: Promise.resolve({ projectId: "proj-1", taskId: "t-1" }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.warnings).toHaveLength(1);
+    expect(body.warnings[0]).toContain("150%");
+  });
+
+  it("allows PMO to update approved change impact and records CHANGE_IMPACT_UPDATED", async () => {
+    requireApiAuthMock.mockResolvedValue({ auth: makeAuth(true), response: null });
+    raidItemFindFirstMock.mockResolvedValue(raidChangeRow());
+    raidItemUpdateMock.mockImplementation((args: { data: Record<string, unknown> }) =>
+      raidChangeRow(args.data)
+    );
+    const res = await updateRaidItem(
+      reqJson("PATCH", { impactBudget: 2000 }),
+      { params: Promise.resolve({ projectId: "proj-1", itemId: "chg-1" }) }
+    );
+    expect(res.status).toBe(200);
+    expect(raidItemUpdateMock.mock.calls[0]?.[0]?.data?.impactBudget).toBe(2000);
+    expect(emitGovernanceEventMock.mock.calls.at(-1)?.[0]?.audit?.action).toBe(
+      "CHANGE_IMPACT_UPDATED"
+    );
+  });
+
+  it("treats same-status APPROVED replay without notes as a no-op for reviewer and audit", async () => {
+    raidItemFindFirstMock.mockResolvedValue(raidChangeRow());
+    raidItemUpdateMock.mockResolvedValue(raidChangeRow());
+    const res = await updateRaidItem(
+      reqJson("PATCH", { changeApprovalStatus: "APPROVED" }),
+      { params: Promise.resolve({ projectId: "proj-1", itemId: "chg-1" }) }
+    );
+    expect(res.status).toBe(200);
+    const updateData = raidItemUpdateMock.mock.calls[0]?.[0]?.data as Record<string, unknown>;
+    expect(updateData.changeReviewedById).toBeUndefined();
+    expect(updateData.changeReviewedAt).toBeUndefined();
+    expect(updateData.changeReviewNotes).toBeUndefined();
+    expect(emitGovernanceEventMock).not.toHaveBeenCalled();
   });
 });

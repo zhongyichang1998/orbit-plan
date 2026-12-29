@@ -44,7 +44,13 @@ export async function PATCH(
 
   const existing = await prisma.projectBaseline.findFirst({
     where: { id: baselineId, projectId },
-    select: { id: true, isActive: true },
+    select: {
+      id: true,
+      name: true,
+      isActive: true,
+      changeRaidItemId: true,
+      rebaselineReason: true,
+    },
   });
   if (!existing) {
     return NextResponse.json({ error: "基线不存在" }, { status: 404 });
@@ -61,26 +67,55 @@ export async function PATCH(
     }
 
     const activating = parsed.data.isActive === true && existing.isActive !== true;
+    const deactivating = existing.isActive === true && parsed.data.isActive === false;
     const changeRaidItemId = parsed.data.changeRaidItemId?.trim() || null;
     const rebaselineReason = parsed.data.rebaselineReason?.trim() || null;
+
+    if (
+      deactivating &&
+      auth.activeWorkspace.type === "ENTERPRISE" &&
+      !auth.permissions.canManagePortfolio
+    ) {
+      return NextResponse.json(
+        { error: "仅 PMO 及以上角色可停用生效基线" },
+        { status: 403 }
+      );
+    }
+
+    const otherActive = activating
+      ? await prisma.projectBaseline.findFirst({
+          where: { projectId, isActive: true, id: { not: baselineId } },
+          select: { id: true },
+        })
+      : null;
+    const hasOtherActive = Boolean(otherActive);
+
+    const effectiveChangeRaidItemId =
+      parsed.data.changeRaidItemId !== undefined
+        ? parsed.data.changeRaidItemId?.trim() || null
+        : existing.changeRaidItemId;
+    const effectiveRebaselineReason =
+      parsed.data.rebaselineReason !== undefined
+        ? parsed.data.rebaselineReason?.trim() || null
+        : existing.rebaselineReason;
 
     if (activating) {
       const permission = validateRebaselinePermission({
         workspaceType: auth.activeWorkspace.type,
-        hasActiveBaseline: true,
+        hasActiveBaseline: hasOtherActive,
         setActive: true,
         canManagePortfolio: auth.permissions.canManagePortfolio,
-        changeRaidItemId,
-        rebaselineReason,
+        changeRaidItemId: effectiveChangeRaidItemId,
+        rebaselineReason: effectiveRebaselineReason,
       });
       if (!permission.ok) {
         return NextResponse.json({ error: permission.error }, { status: permission.status });
       }
     }
 
-    if (changeRaidItemId) {
+    if (effectiveChangeRaidItemId) {
       const raid = await prisma.raidItem.findFirst({
-        where: { id: changeRaidItemId, projectId, type: "CHANGE" },
+        where: { id: effectiveChangeRaidItemId, projectId, type: "CHANGE" },
         select: { id: true, type: true, changeApprovalStatus: true },
       });
       if (!raid) {
@@ -113,22 +148,30 @@ export async function PATCH(
           ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}),
           ...(parsed.data.changeRaidItemId !== undefined ? { changeRaidItemId } : {}),
           ...(parsed.data.rebaselineReason !== undefined ? { rebaselineReason } : {}),
-          ...(activating ? { approvedById: auth.user.id } : {}),
+          ...(activating && hasOtherActive ? { approvedById: auth.user.id } : {}),
         },
         include: BASELINE_INCLUDE,
       });
     });
 
-    if (activating) {
+    if (activating || deactivating) {
       await emitGovernanceEvent({
         audit: {
           workspaceId: auth.activeWorkspace.id,
           actorId: auth.user.id,
-          action: "BASELINE_REBASELINED",
+          action: activating
+            ? hasOtherActive
+              ? "BASELINE_REBASELINED"
+              : "BASELINE_ACTIVATED"
+            : "BASELINE_DEACTIVATED",
           entityType: "BASELINE",
           entityId: updated.id,
           entityLabel: updated.name,
-          summary: `重设项目生效基线「${updated.name}」`,
+          summary: activating
+            ? hasOtherActive
+              ? `重设项目生效基线「${updated.name}」`
+              : `激活项目基线「${updated.name}」`
+            : `停用项目基线「${updated.name}」`,
           metadata: {
             projectId,
             baselineId: updated.id,
@@ -176,7 +219,7 @@ export async function DELETE(
     !auth.permissions.canManagePortfolio
   ) {
     return NextResponse.json(
-      { error: "仅 PMO 及以上角色可删除生效基线，请先重设或停用基线" },
+      { error: "仅 PMO 及以上角色可删除生效基线" },
       { status: 403 }
     );
   }

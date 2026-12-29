@@ -60,8 +60,44 @@ export async function PATCH(
 
     const dueDate = parseOptionalDate(parsed.data.dueDate);
     const isChange = existing.type === "CHANGE";
+    const isEnterprise = auth.activeWorkspace.type === "ENTERPRISE";
+    const canManagePortfolio = auth.permissions.canManagePortfolio;
     const reviewNotes = parsed.data.changeReviewNotes ?? parsed.data.reviewNotes ?? null;
+    const notesProvided =
+      parsed.data.changeReviewNotes !== undefined || parsed.data.reviewNotes !== undefined;
     const previousStatus = (existing.changeApprovalStatus ?? "DRAFT") as ChangeApprovalStatus;
+    const requestedStatus = parsed.data.changeApprovalStatus;
+    const statusChanged =
+      requestedStatus !== undefined && requestedStatus !== previousStatus;
+    const enteringReviewOutcome =
+      statusChanged && (requestedStatus === "APPROVED" || requestedStatus === "REJECTED");
+
+    if (isEnterprise && notesProvided && !enteringReviewOutcome && !canManagePortfolio) {
+      return NextResponse.json(
+        { error: "仅 PMO 及以上角色可填写或修改变更审批意见" },
+        { status: 403 }
+      );
+    }
+
+    const impactScheduleChanged =
+      parsed.data.impactScheduleDays !== undefined &&
+      parsed.data.impactScheduleDays !== (existing.impactScheduleDays ?? null);
+    const impactBudgetChanged =
+      parsed.data.impactBudget !== undefined &&
+      parsed.data.impactBudget !== (existing.impactBudget ?? null);
+    if (
+      isChange &&
+      isEnterprise &&
+      (previousStatus === "APPROVED" || previousStatus === "IMPLEMENTED") &&
+      (impactScheduleChanged || impactBudgetChanged) &&
+      !canManagePortfolio
+    ) {
+      return NextResponse.json(
+        { error: "已批准或已实施的变更单影响评估仅 PMO 及以上角色可修改" },
+        { status: 403 }
+      );
+    }
+
     let nextChangeStatus: ChangeApprovalStatus | undefined;
     const data: Record<string, unknown> = {
       ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
@@ -83,13 +119,13 @@ export async function PATCH(
       if (parsed.data.impactBudget !== undefined) {
         data.impactBudget = parsed.data.impactBudget;
       }
-      if (parsed.data.changeApprovalStatus !== undefined) {
-        const next = parsed.data.changeApprovalStatus;
+      if (statusChanged) {
+        const next = requestedStatus;
         const check = validateChangeApprovalTransition({
           workspaceType: auth.activeWorkspace.type,
           currentStatus: previousStatus,
           nextStatus: next,
-          canManagePortfolio: auth.permissions.canManagePortfolio,
+          canManagePortfolio,
           reviewNotes,
         });
         if (!check.ok) {
@@ -101,10 +137,8 @@ export async function PATCH(
           data.changeReviewedById = auth.user.id;
           data.changeReviewedAt = new Date();
           data.changeReviewNotes = reviewNotes?.trim() || null;
-        } else if (parsed.data.changeReviewNotes !== undefined) {
-          data.changeReviewNotes = reviewNotes?.trim() || null;
         }
-      } else if (parsed.data.changeReviewNotes !== undefined) {
+      } else if (requestedStatus === undefined && notesProvided) {
         data.changeReviewNotes = reviewNotes?.trim() || null;
       }
     }
@@ -142,6 +176,34 @@ export async function PATCH(
             impactScheduleDays: updated.impactScheduleDays ?? null,
             impactBudget: updated.impactBudget ?? null,
             changeReviewNotes: updated.changeReviewNotes ?? null,
+          },
+          ...getRequestAuditMeta(req),
+        },
+      });
+    }
+
+    if (
+      isChange &&
+      isEnterprise &&
+      (previousStatus === "APPROVED" || previousStatus === "IMPLEMENTED") &&
+      (impactScheduleChanged || impactBudgetChanged)
+    ) {
+      await emitGovernanceEvent({
+        audit: {
+          workspaceId: auth.activeWorkspace.id,
+          actorId: auth.user.id,
+          action: "CHANGE_IMPACT_UPDATED",
+          entityType: "RAID",
+          entityId: updated.id,
+          entityLabel: updated.code,
+          summary: `变更单「${updated.code} ${updated.title}」影响评估已更新`,
+          metadata: {
+            projectId,
+            fromStatus: previousStatus,
+            impactScheduleDaysBefore: existing.impactScheduleDays ?? null,
+            impactScheduleDaysAfter: updated.impactScheduleDays ?? null,
+            impactBudgetBefore: existing.impactBudget ?? null,
+            impactBudgetAfter: updated.impactBudget ?? null,
           },
           ...getRequestAuditMeta(req),
         },

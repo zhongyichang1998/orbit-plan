@@ -117,16 +117,6 @@ export async function POST(
     let changeApprovalStatus: ChangeApprovalStatus | null = null;
     if (isChange) {
       const requested = parsed.data.changeApprovalStatus ?? "DRAFT";
-      if (
-        auth.activeWorkspace.type === "ENTERPRISE" &&
-        !auth.permissions.canManagePortfolio &&
-        (requested === "APPROVED" || requested === "IMPLEMENTED")
-      ) {
-        return NextResponse.json(
-          { error: "仅 PMO 及以上角色可审批或直接标记变更单为已批准/已实施" },
-          { status: 403 }
-        );
-      }
       if (requested !== "DRAFT" && requested !== "SUBMITTED") {
         return NextResponse.json(
           { error: "新建变更单仅支持草稿（DRAFT）或已提交（SUBMITTED）状态" },
