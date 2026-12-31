@@ -251,33 +251,39 @@ export async function DELETE(
     return NextResponse.json({ error: "仅项目负责人/PM/PMO 或记录负责人可删除" }, { status: 403 });
   }
 
-  // AUDIT-P1-04：已提交/已批准/已实施的 CHANGE 变更单，或被预算行/基线引用的 RAID 禁止物理删除
+  // AUDIT-P1-04：已提交/已批准/已实施的 CHANGE 变更单，或被预算行/基线引用的 RAID 禁止物理删除；
+  // 引用计数复检与删除收进同一事务，防止并发写入引用后被外键 SetNull 静默断链（TOCTOU）
   const changeApprovalStatus = (existing.changeApprovalStatus ?? "DRAFT") as ChangeApprovalStatus;
   const changeLocked =
     existing.type === "CHANGE" &&
     (changeApprovalStatus === "SUBMITTED" ||
       changeApprovalStatus === "APPROVED" ||
       changeApprovalStatus === "IMPLEMENTED");
-  const [budgetLineRefCount, baselineRefCount] = await Promise.all([
-    prisma.budgetLine.count({ where: { changeRaidItemId: itemId } }),
-    prisma.projectBaseline.count({ where: { changeRaidItemId: itemId } }),
-  ]);
-  if (changeLocked || budgetLineRefCount > 0 || baselineRefCount > 0) {
-    const reasons: string[] = [];
-    if (changeLocked) {
-      reasons.push(`变更单审批状态为 ${changeApprovalStatus}，已进入审批/实施环节`);
+  const gate = await prisma.$transaction(async (tx) => {
+    const [budgetLineRefCount, baselineRefCount] = await Promise.all([
+      tx.budgetLine.count({ where: { changeRaidItemId: itemId } }),
+      tx.projectBaseline.count({ where: { changeRaidItemId: itemId } }),
+    ]);
+    if (changeLocked || budgetLineRefCount > 0 || baselineRefCount > 0) {
+      const reasons: string[] = [];
+      if (changeLocked) {
+        reasons.push(`变更单审批状态为 ${changeApprovalStatus}，已进入审批/实施环节`);
+      }
+      if (budgetLineRefCount > 0) reasons.push(`已被 ${budgetLineRefCount} 条预算行引用`);
+      if (baselineRefCount > 0) reasons.push(`已被 ${baselineRefCount} 个计划基线引用`);
+      return { ok: false as const, reasons };
     }
-    if (budgetLineRefCount > 0) reasons.push(`已被 ${budgetLineRefCount} 条预算行引用`);
-    if (baselineRefCount > 0) reasons.push(`已被 ${baselineRefCount} 个计划基线引用`);
+    await tx.raidItem.delete({ where: { id: itemId } });
+    return { ok: true as const };
+  });
+  if (!gate.ok) {
     return NextResponse.json(
       {
-        error: `禁止物理删除 RAID 记录「${existing.code} ${existing.title}」：${reasons.join("；")}。请通过状态流转或冲销处理，保留变更依据与审计链`,
+        error: `禁止物理删除 RAID 记录「${existing.code} ${existing.title}」：${gate.reasons.join("；")}。请通过状态流转或冲销处理，保留变更依据与审计链`,
       },
       { status: 409 }
     );
   }
-
-  await prisma.raidItem.delete({ where: { id: itemId } });
   await recordAuditLog({
     workspaceId: auth.activeWorkspace.id,
     actorId: auth.user.id,

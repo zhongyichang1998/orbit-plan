@@ -275,9 +275,15 @@ export async function evaluateProjectRagOverrideGate(params: {
   projectId: string;
   workspaceType: "PERSONAL" | "ENTERPRISE";
   requestedRagStatus?: "GREEN" | "AMBER" | "RED";
+  previousRagStatus?: string | null;
   ragOverrideReason?: string | null;
 }): Promise<ProjectRagOverrideGateResult> {
-  if (params.workspaceType === "PERSONAL" || params.requestedRagStatus !== "GREEN") {
+  // 同值 GREEN 重放（全量表单/API 重试）不重复触发门禁
+  if (
+    params.workspaceType === "PERSONAL" ||
+    params.requestedRagStatus !== "GREEN" ||
+    params.previousRagStatus === "GREEN"
+  ) {
     return { ok: true, ragOverride: null };
   }
 
@@ -302,18 +308,21 @@ export async function evaluateProjectRagOverrideGate(params: {
     };
   }
 
+  // 仅当客观指标确为严重偏差（靠理由放行）时才记「洗绿偏差」审计，指标健康时不误记
+  const deviated = evm?.health === "CRITICAL" || evm?.healthWithPending === "CRITICAL";
   return {
     ok: true,
-    ragOverride: ragOverrideReason
-      ? {
-          ragOverrideReason,
-          evmHealth: evm?.health ?? null,
-          healthWithPending: evm?.healthWithPending ?? null,
-          cpi: evm?.cpi ?? null,
-          spi: evm?.spi ?? null,
-          cpiWithPending: evm?.cpiWithPending ?? null,
-        }
-      : null,
+    ragOverride:
+      deviated && ragOverrideReason
+        ? {
+            ragOverrideReason,
+            evmHealth: evm?.health ?? null,
+            healthWithPending: evm?.healthWithPending ?? null,
+            cpi: evm?.cpi ?? null,
+            spi: evm?.spi ?? null,
+            cpiWithPending: evm?.cpiWithPending ?? null,
+          }
+        : null,
   };
 }
 

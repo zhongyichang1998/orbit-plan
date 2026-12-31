@@ -210,15 +210,49 @@ describe("AUDIT-P1-02 PATCH /projects/[projectId] 直改 ragStatus=GREEN 反西�
     expect(loadProjectFinanceBundleMock).not.toHaveBeenCalled();
   });
 
-  it("客观指标健康时无需理由即可改 GREEN，且不写洗绿审计字段", async () => {
+  it("同值 GREEN → GREEN 重放不误拦（即使客观指标已转 CRITICAL）", async () => {
+    requireApiAuthMock.mockResolvedValue({ auth: makeAuth(), response: null });
+    projectFindFirstMock.mockResolvedValue({ ...projectRow, ragStatus: "GREEN" });
+
+    const res = await PATCH(patchRequest({ ragStatus: "GREEN" }), {
+      params: Promise.resolve({ projectId: "proj-1" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(loadProjectFinanceBundleMock).not.toHaveBeenCalled();
+  });
+
+  it("仅 healthWithPending = CRITICAL（含待批口径）也触发 400", async () => {
     requireApiAuthMock.mockResolvedValue({ auth: makeAuth(), response: null });
     loadProjectFinanceBundleMock.mockResolvedValue({
-      evm: { health: "HEALTHY", healthWithPending: "HEALTHY", cpi: 1.02, spi: 0.98, cpiWithPending: 1.0 },
+      evm: {
+        health: "HEALTHY",
+        healthWithPending: "CRITICAL",
+        cpi: 1.02,
+        spi: 0.98,
+        cpiWithPending: 0.4,
+      },
     });
 
     const res = await PATCH(patchRequest({ ragStatus: "GREEN" }), {
       params: Promise.resolve({ projectId: "proj-1" }),
     });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("ANTI_WATERMELON_OVERRIDE_REQUIRED");
+    expect(projectUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("客观指标健康时即便附带理由也不误记「洗绿偏差」审计", async () => {
+    requireApiAuthMock.mockResolvedValue({ auth: makeAuth(), response: null });
+    loadProjectFinanceBundleMock.mockResolvedValue({
+      evm: { health: "HEALTHY", healthWithPending: "HEALTHY", cpi: 1.02, spi: 0.98, cpiWithPending: 1.0 },
+    });
+
+    const res = await PATCH(
+      patchRequest({ ragStatus: "GREEN", ragOverrideReason: "指标正常但留了说明" }),
+      { params: Promise.resolve({ projectId: "proj-1" }) }
+    );
 
     expect(res.status).toBe(200);
     const event = emitGovernanceEventMock.mock.calls[0][0] as {

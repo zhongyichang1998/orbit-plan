@@ -105,7 +105,7 @@ const pmoAuth = makeAuth({
   },
   role: "PMO",
   permissions: {
-    canManageWorkspace: true,
+    canManageWorkspace: false,
     canManagePortfolio: true,
     canCreateProject: true,
     canEditTask: true,
@@ -223,6 +223,19 @@ describe("AUDIT-P1-08 /api/v1/exports 企业空间 RBAC 矩阵", () => {
         userId: "u-pm",
         projectId: "proj-1",
       })
+    );
+  });
+
+  it("ProjectMember(role=\"PM\") 导出本项目 finance 放行", async () => {
+    requireApiAuthMock.mockResolvedValue({ auth: pmAuth, response: null });
+    projectMemberFindUniqueMock.mockResolvedValue({ role: "PM" });
+
+    const res = await exportGet(exportRequest("finance", "proj-1"));
+
+    expect(res.status).toBe(200);
+    expect(buildExportDatasetMock).toHaveBeenCalledWith(
+      "finance",
+      expect.objectContaining({ projectId: "proj-1" })
     );
   });
 

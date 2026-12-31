@@ -45,6 +45,18 @@ vi.mock("@/lib/db", () => ({
     projectBaseline: {
       count: (...args: unknown[]) => projectBaselineCountMock(...args),
     },
+    $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        budgetLine: {
+          count: (...args: unknown[]) => budgetLineCountMock(...args),
+        },
+        projectBaseline: {
+          count: (...args: unknown[]) => projectBaselineCountMock(...args),
+        },
+        raidItem: {
+          delete: (...args: unknown[]) => raidItemDeleteMock(...args),
+        },
+      }),
   },
 }));
 

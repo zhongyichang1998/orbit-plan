@@ -53,6 +53,18 @@ vi.mock("@/lib/db", () => ({
     projectBaseline: {
       count: (...args: unknown[]) => projectBaselineCountMock(...args),
     },
+    $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        budgetLine: {
+          count: (...args: unknown[]) => budgetLineCountMock(...args),
+        },
+        projectBaseline: {
+          count: (...args: unknown[]) => projectBaselineCountMock(...args),
+        },
+        raidItem: {
+          delete: (...args: unknown[]) => raidItemDeleteMock(...args),
+        },
+      }),
   },
 }));
 
@@ -261,6 +273,58 @@ describe("AUDIT-P1-03 交付物解绑/换绑/删除门禁", () => {
     );
   });
 
+  it("PM 将 taskId 空串/纯空白归一为 null 解绑成功，不触发外键 500", async () => {
+    requireApiAuthMock.mockResolvedValue({ auth: makeAuth(), response: null });
+    projectMemberFindUniqueMock.mockResolvedValue({ role: "PM" });
+
+    for (const rawTaskId of ["", "   "]) {
+      vi.clearAllMocks();
+      projectFindFirstMock.mockResolvedValue({
+        id: "proj-1",
+        code: "PRJ-001",
+        name: "门禁测试项目",
+        ownerId: "u-owner",
+        status: "ACTIVE",
+      });
+      projectMemberFindUniqueMock.mockResolvedValue({ role: "PM" });
+      requireApiAuthMock.mockResolvedValue({ auth: makeAuth(), response: null });
+      deliverableFindFirstMock.mockResolvedValue(makeDeliverableRow());
+      deliverableUpdateMock.mockResolvedValue(makeDeliverableRow({ taskId: null, task: null }));
+
+      const res = await patchDeliverable(jsonRequest("PATCH", { taskId: rawTaskId }), {
+        params: Promise.resolve({ projectId: "proj-1", deliverableId: "del-1" }),
+      });
+
+      expect(res.status).toBe(200);
+      expect(deliverableUpdateMock).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ taskId: null }) })
+      );
+    }
+  });
+
+  it("PMO 审批 SUBMITTED → APPROVED 落 DELIVERABLE_UPDATED 审计（含 from/to status）", async () => {
+    requireApiAuthMock.mockResolvedValue({ auth: pmoAuth, response: null });
+    deliverableFindFirstMock.mockResolvedValue(
+      makeDeliverableRow({ status: "SUBMITTED" })
+    );
+    deliverableUpdateMock.mockResolvedValue(
+      makeDeliverableRow({ status: "APPROVED" })
+    );
+
+    const res = await patchDeliverable(jsonRequest("PATCH", { status: "APPROVED" }), {
+      params: Promise.resolve({ projectId: "proj-1", deliverableId: "del-1" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(recordAuditLogMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "DELIVERABLE_UPDATED",
+        entityType: "DELIVERABLE",
+        metadata: expect.objectContaining({ fromStatus: "SUBMITTED", toStatus: "APPROVED" }),
+      })
+    );
+  });
+
   it("PMO 删除已关联任务的交付物成功并写 DELIVERABLE_DELETED 审计", async () => {
     requireApiAuthMock.mockResolvedValue({ auth: pmoAuth, response: null });
     deliverableFindFirstMock.mockResolvedValue(makeDeliverableRow());
@@ -354,6 +418,28 @@ describe("AUDIT-P1-04 变更单/被引用 RAID 禁止物理删除 + 删除审计
     expect(res.status).toBe(409);
     expect((await res.json()).error).toContain("基线");
     expect(raidItemDeleteMock).not.toHaveBeenCalled();
+  });
+
+  it("REJECTED 变更单可删除并写 RAID_DELETED 审计", async () => {
+    requireApiAuthMock.mockResolvedValue({ auth: pmoAuth, response: null });
+    raidItemFindFirstMock.mockResolvedValue({
+      id: "raid-1",
+      code: "CHG-003",
+      type: "CHANGE",
+      title: "被驳回变更",
+      changeApprovalStatus: "REJECTED",
+      ownerId: "u-alice",
+    });
+
+    const res = await deleteRaid(raidDeleteRequest(), {
+      params: Promise.resolve({ projectId: "proj-1", itemId: "raid-1" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(raidItemDeleteMock).toHaveBeenCalled();
+    expect(recordAuditLogMock).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "RAID_DELETED" })
+    );
   });
 
   it("无引用的 DRAFT 变更单删除成功并写 RAID_DELETED 审计", async () => {

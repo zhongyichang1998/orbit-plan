@@ -7,6 +7,7 @@ const wbsTaskFindManyMock = vi.fn();
 const raidItemFindManyMock = vi.fn();
 const deliverableFindManyMock = vi.fn();
 const statusReportFindManyMock = vi.fn();
+const demandRequestFindManyMock = vi.fn();
 const loadProjectFinanceBundleMock = vi.fn();
 const loadWorkspacePpmOverviewMock = vi.fn();
 
@@ -31,6 +32,9 @@ vi.mock("@/lib/db", () => ({
     statusReport: {
       findMany: (...args: unknown[]) => statusReportFindManyMock(...args),
     },
+    demandRequest: {
+      findMany: (...args: unknown[]) => demandRequestFindManyMock(...args),
+    },
   },
 }));
 
@@ -43,7 +47,10 @@ import {
   buildFinanceExport,
   buildProjectPackExport,
 } from "@/lib/exports/project-datasets";
-import { buildTimesheetsExport } from "@/lib/exports/workspace-datasets";
+import {
+  buildPpmPackExport,
+  buildTimesheetsExport,
+} from "@/lib/exports/workspace-datasets";
 import type { ExportContext } from "@/lib/exports/types";
 
 const baseCtx: ExportContext = {
@@ -61,13 +68,14 @@ function makeTimesheetRow(overrides: {
   id: string;
   userId: string;
   entries: Array<Record<string, unknown>>;
+  totalHours?: number;
 }) {
   return {
     id: overrides.id,
     userId: overrides.userId,
     weekStart: new Date("2026-12-28T00:00:00.000Z"),
     status: "APPROVED",
-    totalHours: 8,
+    totalHours: overrides.totalHours ?? 8,
     user: { name: `用户-${overrides.userId}`, email: `${overrides.userId}@orbitplan.local` },
     reviewedBy: { name: "审批人" },
     submittedAt: new Date("2026-12-25T00:00:00.000Z"),
@@ -93,6 +101,7 @@ beforeEach(() => {
   raidItemFindManyMock.mockResolvedValue([]);
   deliverableFindManyMock.mockResolvedValue([]);
   statusReportFindManyMock.mockResolvedValue([]);
+  demandRequestFindManyMock.mockResolvedValue([]);
 });
 
 describe("AUDIT-P1-08 timesheets 导出按负责项目过滤明细行", () => {
@@ -113,6 +122,7 @@ describe("AUDIT-P1-08 timesheets 导出按负责项目过滤明细行", () => {
       makeTimesheetRow({
         id: "ts-2",
         userId: "u-alice",
+        totalHours: 10.5,
         entries: [
           {
             projectId: "p-mine",
@@ -124,7 +134,7 @@ describe("AUDIT-P1-08 timesheets 导出按负责项目过滤明细行", () => {
             projectId: "p-other",
             project: { code: "P-OTHER", name: "他人项目" },
             task: { wbsCode: "2.2", title: "SECRET-OTHER-TASK" },
-            hours: 6,
+            hours: 6.5,
           },
         ],
       }),
@@ -150,6 +160,11 @@ describe("AUDIT-P1-08 timesheets 导出按负责项目过滤明细行", () => {
     expect(result.body).toContain("ALICE-MINE-TASK");
     expect(result.body).not.toContain("SECRET-OTHER-TASK");
     expect(result.body).not.toContain("SECRET-BOB-TASK");
+    // P1：隐藏项目工时既不在明细行，也不得经「周总工时」列侧信道泄露
+    // （ts-2 真实周总 10.5，仅可见行 4h → 该列只能输出 4）
+    expect(result.body).not.toContain("10.5");
+    expect(result.body).not.toContain("6.5");
+    expect(result.body).toContain(",4,P-MINE");
     // 表头 + 本人 1 行 + 爱丽丝负责项目 1 行
     expect(result.body.trim().split("\r\n")).toHaveLength(3);
   });
@@ -159,6 +174,17 @@ describe("AUDIT-P1-08 timesheets 导出按负责项目过滤明细行", () => {
 
     await buildTimesheetsExport(baseCtx);
 
+    expect(projectFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          workspaceId: "ws-ent",
+          OR: [
+            { ownerId: "u-pm" },
+            { projectMembers: { some: { userId: "u-pm", role: "PM" } } },
+          ],
+        },
+      })
+    );
     expect(timesheetFindManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -304,5 +330,30 @@ describe("AUDIT-P1-08 财务导出 CAPEX/OPEX 拆行与自动核算备注", () =
     expect(result.body).toContain("CAPEX");
     expect(result.body).toContain("OPEX");
     expect(result.body).toContain("未计入自动核算");
+  });
+});
+
+describe("AUDIT-P1-08 ppm-pack 纵深防御", () => {
+  it("企业空间非 PMO+ 直接返回 403，不触发任何聚合查询", async () => {
+    const result = await buildPpmPackExport(baseCtx);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.status).toBe(403);
+    expect(loadWorkspacePpmOverviewMock).not.toHaveBeenCalled();
+    expect(timesheetFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("PMO+ 正常导出不受影响", async () => {
+    loadWorkspacePpmOverviewMock.mockResolvedValue({
+      summary: { portfolios: [] },
+      projectFinancials: [],
+    });
+    timesheetFindManyMock.mockResolvedValue([]);
+
+    const result = await buildPpmPackExport({ ...baseCtx, canManagePortfolio: true });
+
+    expect(result.ok).toBe(true);
+    expect(loadWorkspacePpmOverviewMock).toHaveBeenCalled();
   });
 });

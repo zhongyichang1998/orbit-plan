@@ -52,9 +52,16 @@ export async function PATCH(
       );
     }
 
+    // taskId 空串/纯空白归一为 null（解绑语义），避免跳过存在性校验触发外键 500
+    const nextTaskId =
+      parsed.data.taskId === undefined
+        ? undefined
+        : parsed.data.taskId !== null && parsed.data.taskId.trim() === ""
+          ? null
+          : parsed.data.taskId;
+
     // AUDIT-P1-03：解绑/换绑任务关联，或修改已批准（APPROVED）交付物，须项目管理权限
-    const taskIdChanged =
-      parsed.data.taskId !== undefined && parsed.data.taskId !== existing.taskId;
+    const taskIdChanged = nextTaskId !== undefined && nextTaskId !== existing.taskId;
     if (taskIdChanged || existing.status === "APPROVED") {
       const mgr = await canManageProject(auth, projectId);
       if (!mgr.ok) {
@@ -79,9 +86,9 @@ export async function PATCH(
       }
     }
 
-    if (parsed.data.taskId) {
+    if (nextTaskId) {
       const task = await prisma.wbsTask.findFirst({
-        where: { id: parsed.data.taskId, projectId },
+        where: { id: nextTaskId, projectId },
         select: { id: true },
       });
       if (!task) {
@@ -93,7 +100,7 @@ export async function PATCH(
     const updated = await prisma.deliverable.update({
       where: { id: deliverableId },
       data: {
-        ...(parsed.data.taskId !== undefined ? { taskId: parsed.data.taskId } : {}),
+        ...(nextTaskId !== undefined ? { taskId: nextTaskId } : {}),
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
         ...(parsed.data.category !== undefined ? { category: parsed.data.category } : {}),
         ...(parsed.data.version !== undefined ? { version: parsed.data.version } : {}),
@@ -116,7 +123,24 @@ export async function PATCH(
       },
     });
 
-    if (taskIdChanged) {
+    // 审计闭环：任务关联变更、APPROVED/REJECTED 审批流转、已批交付物内容修改均落审计
+    const statusChanged =
+      parsed.data.status !== undefined && parsed.data.status !== existing.status;
+    const approvalChanged =
+      statusChanged &&
+      (parsed.data.status === "APPROVED" || parsed.data.status === "REJECTED");
+    const editedApproved = existing.status === "APPROVED" && !approvalChanged;
+    if (taskIdChanged || approvalChanged || editedApproved) {
+      const changes: string[] = [];
+      if (taskIdChanged) {
+        changes.push(`任务关联变更：${existing.taskId ?? "（无）"} → ${updated.taskId ?? "（无）"}`);
+      }
+      if (approvalChanged) {
+        changes.push(`审批状态流转：${existing.status} → ${updated.status}`);
+      }
+      if (editedApproved) {
+        changes.push("已批准交付物内容修改");
+      }
       await recordAuditLog({
         workspaceId: auth.activeWorkspace.id,
         actorId: auth.user.id,
@@ -124,12 +148,13 @@ export async function PATCH(
         entityType: "DELIVERABLE",
         entityId: deliverableId,
         entityLabel: updated.name,
-        summary: `交付物「${updated.name}」任务关联变更：${existing.taskId ?? "（无）"} → ${updated.taskId ?? "（无）"}`,
+        summary: `交付物「${updated.name}」${changes.join("；")}`,
         metadata: {
           projectId,
+          fromStatus: existing.status,
+          toStatus: updated.status,
           fromTaskId: existing.taskId ?? null,
           toTaskId: updated.taskId ?? null,
-          fromStatus: existing.status,
         },
         ...getRequestAuditMeta(req),
       });

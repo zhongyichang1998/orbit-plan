@@ -144,6 +144,7 @@ export async function PATCH(
       projectId,
       workspaceType: auth.activeWorkspace.type,
       requestedRagStatus: parsed.data.ragStatus,
+      previousRagStatus: existing.ragStatus,
       ragOverrideReason: parsed.data.ragOverrideReason,
     });
     if (!ragGate.ok)
