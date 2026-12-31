@@ -254,6 +254,9 @@ describe("guide-data 结构化手册内容完整性", () => {
     for (const keyword of ["禁删", "终态", "导出", "关账"]) {
       expect(governanceCopy).toContain(keyword);
     }
+    const faqCopy = GUIDE_FAQ.map((faq) => faq.answer).join(" ");
+    expect(faqCopy).toContain("6 级");
+    expect(faqCopy).not.toContain("5 级角色权限");
   });
 
   it("所有站内链接均以 / 开头并指向真实存在的前端路由", () => {
@@ -328,7 +331,7 @@ describe("guide 字号规范回归（严格 4 档字号）", () => {
       heroTitleCount += (source.match(/text-2xl/g) ?? []).length;
       for (const match of source.matchAll(SIZE_TOKEN_PATTERN)) {
         const token = match[0];
-        if (token.includes("text-[") && !token.includes("px]")) continue; // 语义颜色变量，非字号
+        if (token.includes("text-[var(")) continue; // 语义颜色变量，非字号
         const allowed = ALLOWED_SIZE_TOKENS.some((candidate) => token.endsWith(candidate));
         expect(allowed, `${file} 出现未授权字号：${token}`).toBe(true);
       }

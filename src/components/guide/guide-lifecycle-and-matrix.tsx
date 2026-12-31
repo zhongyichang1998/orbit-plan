@@ -176,7 +176,7 @@ export function GuideMatrixSection() {
         </div>
 
         <p className="text-xs leading-relaxed text-[var(--subtle-foreground)]">
-          说明：矩阵基于空间级角色与项目级成员角色联合判定；个人空间免除企业级立项门禁、成员隔离、变更审批与基线重设限制。任何角色均受财务关账期、终态写锁与严禁自审约束。
+          说明：矩阵基于空间级角色与项目级成员角色联合判定（权限相近的 ADMIN 与 OWNER 同列展示）；个人空间免除企业级立项门禁、成员隔离、变更审批与基线重设限制。任何角色均受财务关账期、终态写锁与严禁自审约束。
         </p>
       </div>
     </section>

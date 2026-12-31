@@ -21,7 +21,7 @@ export const DEMO_PASSWORD = "Orbit1234!";
 const DEMO_ACCOUNT_SEEDS: ReadonlyArray<Omit<DemoAccount, "password" | "loginHref">> = [
   { key: "owner", name: "张明", roleLabel: "投资人 / 经营决策层", roleCode: "OWNER", email: "demo@orbitplan.local", hasPersonalSpace: true,
     summary: "聚焦投资结果与回报：拍板投不投、看清投多少、及时止损是否接着投（含个人 + 企业双空间）。" },
-  { key: "pmo", name: "林悦", roleLabel: "PMO总监", roleCode: "PMO", email: "pmo@orbitplan.local", hasPersonalSpace: false,
+  { key: "pmo", name: "林悦", roleLabel: "PMO 总监", roleCode: "PMO", email: "pmo@orbitplan.local", hasPersonalSpace: false,
     summary: "向经营决策层汇报经营真相，对下把关立项、基线、变更、资源与审计红线。" },
   { key: "pm", name: "陈浩", roleLabel: "项目经理", roleCode: "PROJECT_MANAGER", email: "pm@orbitplan.local", hasPersonalSpace: false,
     summary: "聚焦单项目交付：全屏 WBS 编排、模板导入、工时审批与客观周报。" },

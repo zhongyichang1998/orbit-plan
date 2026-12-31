@@ -50,7 +50,7 @@ export const GUIDE_ROLES: readonly GuideRole[] = [
     title: "只管三件事：投不投、投多少、是否接着投",
     subtitle: "先看投资结果与回报，30 秒掌握组合真相与止损信号。",
     demoKey: "owner",
-    demoLead: "张明 · 投资人 / 经营决策层（含个人 + 企业双空间）",
+    demoLead: "张明（含个人 + 企业双空间）",
     painPoints: [
       "汇报一片绿灯，临近交付突然爆雷",
       "待批工时没入账，真实成本看不清",
@@ -73,7 +73,7 @@ export const GUIDE_ROLES: readonly GuideRole[] = [
     title: "向经营层汇报真相，对项目群守住红线",
     subtitle: "一个治理收件箱管完审批，五条系统红线全程留痕。",
     demoKey: "pmo",
-    demoLead: "林悦 · PMO 总监",
+    demoLead: "林悦",
     painPoints: [
       "制度挂墙上，立项基线随意绕过",
       "变更没留痕，范围一扩再扩",
@@ -96,7 +96,7 @@ export const GUIDE_ROLES: readonly GuideRole[] = [
     title: "全屏编排计划，高效管住排期、工时与风险",
     subtitle: "全屏 WBS 专注排期，工时审批与客观周报一步到位。",
     demoKey: "pm",
-    demoLead: "陈浩 · 项目经理",
+    demoLead: "陈浩",
     painPoints: [
       "排计划慢，反复调层级版本满天飞",
       "改一个日期，下游全靠手工顺延",
@@ -153,7 +153,7 @@ export const GUIDE_MATRIX_ROLES: readonly GuideMatrixRole[] = [
 ];
 
 export const GUIDE_MATRIX_ROWS: readonly GuideMatrixRow[] = [
-  { action: "需求评审立项", hint: "提交草稿登录即可；发起评审、批准 / 驳回与一键转立项仅 PMO 及以上。",
+  { action: "需求评审立项", hint: "成员及以上可提交草稿；发起评审、批准 / 驳回与转立项仅 PMO 及以上。",
     cells: { owner: "allow", pmo: "allow", pm: "deny", member: "deny", viewer: "deny" } },
   { action: "WBS 编排与模板导入", hint: "PMO 及以上可操作任意项目；PM 与成员限所辖项目；终态项目禁止改任务。",
     cells: { owner: "allow", pmo: "allow", pm: "conditional", member: "conditional", viewer: "deny" } },
@@ -181,9 +181,9 @@ export const GUIDE_MATRIX_CELL_LABELS: Record<GuideMatrixCellValue, string> = {
 
 export const GUIDE_FAQ: readonly GuideFaqItem[] = [
   { question: "个人空间和企业空间有什么区别？数据会串吗？",
-    answer: "不会串。个人空间与企业空间是两套独立数据，切换空间只看到当前空间。个人空间免除企业级立项门禁、成员隔离与变更审批；企业空间启用多租户隔离与 5 级角色权限。" },
+    answer: "不会串。个人空间与企业空间是两套独立数据，切换空间只看到当前空间。个人空间免除企业级立项门禁、成员隔离与变更审批；企业空间启用多租户隔离与 6 级角色权限。" },
   { question: "为什么规划中项目不能报工？终态项目为什么改不了？",
-    answer: "只有进行中项目才允许填报工时，规划中尚未启动，避免筹备讨论混入成本。项目进入已完成、已归档或已终止后，任务与预算永久锁定；确需继续须由 PMO 及以上重启并填写说明。" },
+    answer: "企业空间仅进行中项目允许填报工时，规划中尚未启动，避免筹备讨论混入成本。终态后财务与任务写锁，确需继续须由 PMO 及以上重启（已结项重开须填说明）。" },
   { question: "未审批工时会不会让成本失真？跨期周怎么关账？",
     answer: "不会。双口径 EVM 同时呈现已批与含待批成本，含待批 CPI 低于 0.75 立即触发高危熔断；财务关账按日冻结，跨期周只锁已关账单元格，未关账日期照常填报。" },
   { question: "现有项目计划怎么迁入？数据导出受什么限制？",
