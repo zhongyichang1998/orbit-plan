@@ -25,6 +25,10 @@ import {
   type TimesheetStatus,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
+import {
+  isDateClosed,
+  isWeekPartiallyClosed,
+} from "@/lib/timesheets/client-close-lock";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -190,6 +194,13 @@ export function TimesheetMatrixTab({
           <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--status-danger)]" />
           <span>
             当前周已处于财务关账期间（关账截止日：{closedDateKey}），禁止新增、修改、提交、审批或冲红重开。
+          </span>
+        </div>
+      ) : isWeekPartiallyClosed(weekDates, closedDateKey) ? (
+        <div className="flex items-center gap-2 rounded-xl border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-3 text-xs text-[var(--status-warning)]">
+          <Lock className="h-4 w-4 shrink-0 text-[var(--status-warning)]" />
+          <span>
+            本周含已关账日期（截止 {closedDateKey}），仅开放日期可编辑
           </span>
         </div>
       ) : null}
@@ -361,6 +372,12 @@ export function TimesheetMatrixTab({
                 rows.map((row) => {
                   const projectTasks = tasksByProject.get(row.projectId) ?? [];
                   const rowLocked = isRowLocked(row.projectId);
+                  // 冻结行保护：含已关账非零工时的行禁止改元数据（项目/任务/计费/成本类型）与删除，仅开放期单元格可编辑
+                  const rowHasClosedHours = weekDates.some((d) => {
+                    const v = Number.parseFloat(row.days[d] ?? "");
+                    return isDateClosed(d, closedDateKey) && Number.isFinite(v) && v > 0;
+                  });
+                  const rowMetaLocked = rowLocked || rowHasClosedHours;
                   const rowSliceStatus = sliceByProject.get(row.projectId)?.status;
                   const rowTotal = round1(
                     weekDates.reduce((sum, d) => {
@@ -378,7 +395,7 @@ export function TimesheetMatrixTab({
                         <div className="flex items-center gap-1.5">
                           <Select
                             value={row.projectId}
-                            disabled={rowLocked}
+                            disabled={rowMetaLocked}
                             onChange={(e) =>
                               onUpdateRowField(row.rowKey, {
                                 projectId: e.target.value,
@@ -405,7 +422,7 @@ export function TimesheetMatrixTab({
                       <td className="px-2 py-2">
                         <Select
                           value={row.taskId}
-                          disabled={rowLocked}
+                          disabled={rowMetaLocked}
                           onChange={(e) => onUpdateRowField(row.rowKey, { taskId: e.target.value })}
                           className="h-8 text-xs"
                         >
@@ -420,7 +437,7 @@ export function TimesheetMatrixTab({
                       <td className="px-1.5 py-2">
                         <Select
                           value={row.costType}
-                          disabled={rowLocked}
+                          disabled={rowMetaLocked}
                           onChange={(e) =>
                             onUpdateRowField(row.rowKey, {
                               costType: e.target.value as BudgetType,
@@ -436,7 +453,7 @@ export function TimesheetMatrixTab({
                       <td className="px-2 py-2 text-center">
                         <input
                           type="checkbox"
-                          disabled={rowLocked}
+                          disabled={rowMetaLocked}
                           checked={row.billable}
                           onChange={(e) =>
                             onUpdateRowField(row.rowKey, { billable: e.target.checked })
@@ -452,7 +469,7 @@ export function TimesheetMatrixTab({
                             min={0}
                             max={24}
                             step={0.5}
-                            disabled={rowLocked}
+                            disabled={rowLocked || isDateClosed(dateKey, closedDateKey)}
                             value={row.days[dateKey] ?? ""}
                             placeholder="0"
                             onChange={(e) =>
@@ -466,7 +483,7 @@ export function TimesheetMatrixTab({
                         {rowTotal}h
                       </td>
                       <td className="px-2 py-2 text-center">
-                        {!rowLocked ? (
+                        {!rowMetaLocked ? (
                           <button
                             type="button"
                             onClick={() => onRemoveRow(row.rowKey)}

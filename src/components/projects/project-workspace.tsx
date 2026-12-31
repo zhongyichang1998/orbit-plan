@@ -18,6 +18,10 @@ import { ProjectWorkspaceTabs } from "@/components/projects/project-workspace-ta
 import { ProjectWorkspaceDialogs } from "@/components/projects/project-workspace-dialogs";
 import { WbsTemplateImportDialog } from "@/components/projects/wbs-template-import-dialog";
 import { useProjectWbsActions } from "@/components/projects/use-project-wbs-actions";
+import { ProjectFocusBar } from "@/components/projects/project-focus-bar";
+import { ProjectOverrideDialog } from "@/components/projects/project-override-dialog";
+import { useProjectFocusKeys } from "@/components/projects/use-project-focus-keys";
+import { useProjectOverride } from "@/components/projects/use-project-override";
 import { toast } from "sonner";
 
 interface ProjectWorkspaceProps {
@@ -83,6 +87,7 @@ export function ProjectWorkspace({
   const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
   React.useEffect(() => {
     if (!feedback) return;
+    // 全屏专注模式下 Header 反馈横幅不可见，统一走 sonner toast（层级高于全屏层）确保提示可达
     if (feedback.type === "ok") toast.success(feedback.text);
     else toast.error(feedback.text);
     setFeedback(null);
@@ -96,6 +101,7 @@ export function ProjectWorkspace({
   const [createOpen, setCreateOpen] = React.useState(false);
   const [createParentId, setCreateParentId] = React.useState("");
   const [baselineModalOpen, setBaselineModalOpen] = React.useState(false);
+  const [isFullscreen, setIsFullscreen] = React.useState(false);
 
   const selectedTask = React.useMemo(() => (selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null), [selectedTaskId, tasks]);
   const intraDependencies = React.useMemo(
@@ -141,6 +147,21 @@ export function ProjectWorkspace({
   }, [activeTab, refreshProjectAnalytics]);
 
   const markAnalyticsDirty = React.useCallback(() => { analyticsDirtyRef.current = true; }, []);
+  const applyProjectUpdate = React.useCallback((data: Record<string, unknown>) => {
+    setProject(data.project as ProjectDTO);
+    if (Array.isArray(data.tasks)) setTasks(data.tasks as WbsTaskDTO[]);
+    analyticsDirtyRef.current = true;
+    // AUDIT-P2-01：编辑属性（如自动工时计价）后，财务/周报面板立即刷新 EVM
+    if (activeTab === "finance" || activeTab === "reports") void refreshProjectAnalytics();
+  }, [activeTab, refreshProjectAnalytics]);
+  const { overrideDialog, overrideSubmitting, interceptOverride, submitOverride, closeOverride } =
+    useProjectOverride({ projectId: project.id, onSuccess: applyProjectUpdate, onFeedback: setFeedback });
+  const overlayOpen = Boolean(selectedTaskId || createOpen || templateImportOpen || baselineModalOpen ||
+    editDrawerOpen || resumeModalOpen || closureDialogOpen || reopenDialogOpen || splitTarget || overrideDialog);
+  useProjectFocusKeys({
+    enabled: isFullscreen, onToggle: () => setIsFullscreen((prev) => !prev),
+    onExit: () => setIsFullscreen(false), exitBlocked: () => overlayOpen,
+  });
   const {
     applyServerTaskResult, handleUpdateTask, handleUpdateStatus, handleUpdateDates,
     handleStructureMove, handleDeleteTask, handleInlineCreateTask,
@@ -167,10 +188,13 @@ export function ProjectWorkspace({
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
     });
     const data = await res.json();
-    if (!res.ok) { setFeedback({ type: "err", text: data.error ?? "更新项目失败" }); return; }
-    setProject(data.project as ProjectDTO);
-    if (Array.isArray(data.tasks)) setTasks(data.tasks as WbsTaskDTO[]);
-    analyticsDirtyRef.current = true;
+    if (!res.ok) {
+      // AUDIT-P1-06 / AUDIT-P1-02：超预算帽特批与反西瓜偏差解释走统一二次确认弹窗
+      if (interceptOverride(res, data, payload)) return;
+      setFeedback({ type: "err", text: data.error ?? "更新项目失败" });
+      return;
+    }
+    applyProjectUpdate(data);
   };
 
   const handleDeleteProject = async () => {
@@ -200,22 +224,7 @@ export function ProjectWorkspace({
 
   const openCreateModal = (parentId = "") => { setCreateParentId(parentId); setCreateOpen(true); };
 
-  return (
-    <div className="space-y-5">
-      <ProjectWorkspaceHeader
-        project={project} taskCount={tasks.length} dependencyCount={dependencies.length}
-        effortSummary={effortSummary} baselineComparison={baselineComparison}
-        actionableCrossRisks={actionableCrossRisks} openRaidCount={openRaidCount}
-        deliverablesCount={deliverables.length} reportsCount={reports.length} activeTab={activeTab}
-        onTabChange={setActiveTab} canEditTask={canEditTask} canEditProject={canEditProject}
-        canManagePortfolio={canManagePortfolio} canDeleteProject={canDeleteProject}
-        enforceDemandIntake={enforceDemandIntake} isPersonal={isPersonal} feedback={feedback}
-        lastSplitProject={lastSplitProject} onClearFeedback={() => setFeedback(null)}
-        onUpdateProject={(payload) => void handleUpdateProject(payload)}
-        onOpenEditDrawer={() => setEditDrawerOpen(true)}
-        onOpenCreateTask={() => openCreateModal("")}
-        onDeleteProject={() => void handleDeleteProject()}
-      />
+  const tabs = (
       <ProjectWorkspaceTabs
         activeTab={activeTab} project={project} tasks={tasks} dependencies={dependencies}
         criticalTaskSet={criticalTaskSet} showCriticalPath={showCriticalPath} autoCascade={autoCascade}
@@ -248,6 +257,35 @@ export function ProjectWorkspace({
           if (syncedRag) setProject((prev) => ({ ...prev, ragStatus: syncedRag }));
         }}
       />
+  );
+
+  return (
+    <>
+      {isFullscreen ? (
+        <div className="fixed inset-0 z-40 flex flex-col bg-[var(--background)]">
+          <ProjectFocusBar
+            project={project} activeTab={activeTab} onTabChange={setActiveTab} canEditTask={canEditTask}
+            showCriticalPath={showCriticalPath} onToggleCriticalPath={() => setShowCriticalPath((prev) => !prev)}
+            onOpenTemplateImport={() => setTemplateImportOpen(true)} onOpenCreateTask={() => openCreateModal("")}
+            onExitFullscreen={() => setIsFullscreen(false)}
+          />
+          <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-4">{tabs}</div>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <ProjectWorkspaceHeader
+            project={project} taskCount={tasks.length} dependencyCount={dependencies.length} effortSummary={effortSummary}
+            baselineComparison={baselineComparison} actionableCrossRisks={actionableCrossRisks} openRaidCount={openRaidCount}
+            deliverablesCount={deliverables.length} reportsCount={reports.length} activeTab={activeTab} onTabChange={setActiveTab}
+            canEditTask={canEditTask} canEditProject={canEditProject} canManagePortfolio={canManagePortfolio} canDeleteProject={canDeleteProject}
+            enforceDemandIntake={enforceDemandIntake} isPersonal={isPersonal} feedback={feedback} lastSplitProject={lastSplitProject}
+            onClearFeedback={() => setFeedback(null)} onUpdateProject={(payload) => void handleUpdateProject(payload)}
+            onOpenEditDrawer={() => setEditDrawerOpen(true)} onOpenCreateTask={() => openCreateModal("")}
+            onEnterFullscreen={() => setIsFullscreen(true)} onDeleteProject={() => void handleDeleteProject()}
+          />
+          {tabs}
+        </div>
+      )}
       <TaskDrawer
         task={selectedTask} allTasks={tasks} dependencies={dependencies}
         programMilestones={programMilestones} members={members} canEdit={canEditTask}
@@ -314,6 +352,10 @@ export function ProjectWorkspace({
         onUpdated={(updated) => { setProject(updated); analyticsDirtyRef.current = true; }}
         onMembersChange={setProjectMembers}
       />
-    </div>
+      <ProjectOverrideDialog
+        open={Boolean(overrideDialog)} mode={overrideDialog?.mode ?? "budget"} warnings={overrideDialog?.warnings ?? []}
+        submitting={overrideSubmitting} onClose={closeOverride} onConfirm={(reason) => void submitOverride(reason)}
+      />
+    </>
   );
 }

@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
+import { formatUtcDateKey } from "@/lib/date-key";
 import {
   Calendar,
   LayoutGrid,
@@ -320,7 +321,7 @@ export function ProjectsClient({
                   <div className="flex items-center justify-between border-t border-[var(--border)] pt-3 text-xs text-[var(--muted-foreground)]">
                     <span className="flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5" />
-                      {project.endDate ? format(new Date(project.endDate), "yyyy-MM-dd") : "未设截止"}
+                      {project.endDate ? formatUtcDateKey(project.endDate) : "未设截止"}
                     </span>
                     <span>
                       任务 {project.doneTaskCount}/{project.taskCount} · 里程碑 {project.milestoneCount}
@@ -397,8 +398,8 @@ export function ProjectsClient({
                   <td className="px-5 py-3.5 text-right text-xs tabular-nums text-[var(--muted-foreground)]">
                     <div className="inline-flex items-center gap-2">
                       <span>
-                        {project.startDate ? format(new Date(project.startDate), "yyyy-MM-dd") : "—"} ~{" "}
-                        {project.endDate ? format(new Date(project.endDate), "yyyy-MM-dd") : "—"}
+                        {project.startDate ? formatUtcDateKey(project.startDate) : "—"} ~{" "}
+                        {project.endDate ? formatUtcDateKey(project.endDate) : "—"}
                       </span>
                       {isPersonal || canManagePortfolio || project.ownerId === currentUserId ? (
                         <button

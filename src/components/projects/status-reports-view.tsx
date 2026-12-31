@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { format } from "date-fns";
+import { formatUtcDateKey } from "@/lib/date-key";
 import { AlertTriangle, FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { BaselineComparisonResult } from "@/lib/baseline";
@@ -124,7 +124,7 @@ export function StatusReportsView({
                     <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", RAG_DOT_STYLES[report.overallRag])} />
                   </div>
                   <div className="mt-1.5 flex items-center justify-between text-xs text-[var(--muted-foreground)]">
-                    <span>{format(new Date(report.reportDate), "yyyy-MM-dd")}</span>
+                    <span>{formatUtcDateKey(report.reportDate)}</span>
                     <span className="font-medium tabular-nums">进度快照 {report.progressSnapshot}%</span>
                   </div>
                 </button>
@@ -150,7 +150,7 @@ export function StatusReportsView({
                       ) : null}
                     </div>
                     <CardDescription className="mt-1">
-                      汇报人：{activeReport.author?.name ?? "—"} · 发布于 {format(new Date(activeReport.reportDate), "yyyy-MM-dd")}
+                      汇报人：{activeReport.author?.name ?? "—"} · 发布于 {formatUtcDateKey(activeReport.reportDate)}
                     </CardDescription>
                   </div>
                   {canCreate ? (

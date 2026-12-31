@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { format } from "date-fns";
+import { formatUtcDateKey } from "@/lib/date-key";
 import { AlertTriangle, CheckCircle2, GitBranch, Plus, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -147,7 +147,7 @@ export function RaidRegisterView({
                     </td>
                     <td className="px-3 py-3 text-xs text-[var(--muted-foreground)]">{item.owner?.name.split("·")[0]?.trim() ?? "—"}</td>
                     <td className="px-4 py-3 text-right text-xs tabular-nums text-[var(--muted-foreground)]">
-                      {item.dueDate ? format(new Date(item.dueDate), "yyyy-MM-dd") : "—"}
+                      {item.dueDate ? formatUtcDateKey(item.dueDate) : "—"}
                     </td>
                   </tr>
                 );

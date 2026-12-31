@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { format } from "date-fns";
+import { formatUtcDateKey } from "@/lib/date-key";
 import { Clock, Diamond } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -164,7 +164,7 @@ export function MyTasksClient({
                   <tr key={task.id} className="hover:bg-[var(--muted)]">
                     <td className="px-5 py-3">
                       <Link
-                        href={`/projects/${task.projectId}`}
+                        href={`/projects/${task.projectId}?taskId=${task.id}`}
                         className="flex items-center gap-2 font-medium text-[var(--foreground)] hover:text-[var(--primary)]"
                       >
                         {task.type === "MILESTONE" ? (
@@ -282,7 +282,7 @@ export function MyTasksClient({
                       </td>
                     ) : null}
                     <td className="px-5 py-3 text-right text-xs tabular-nums text-[var(--muted-foreground)]">
-                      {task.endDate ? format(new Date(task.endDate), "yyyy-MM-dd") : "—"}
+                      {task.endDate ? formatUtcDateKey(task.endDate) : "—"}
                     </td>
                   </tr>
                 );

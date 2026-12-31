@@ -3,6 +3,11 @@
 import * as React from "react";
 import { CheckCircle2, Clock } from "lucide-react";
 import { getWeekDates } from "@/lib/timesheet";
+import {
+  buildTimesheetSaveEntries,
+  isDateClosed,
+  isWeekFullyClosed,
+} from "@/lib/timesheets/client-close-lock";
 import type {
   BudgetType,
   TimesheetDTO,
@@ -92,7 +97,8 @@ export function TimesheetsClient({
   const weekEnd = weekDates[6] ?? weekStart;
 
   const closedDateKey = financialClosedThrough ? financialClosedThrough.slice(0, 10) : null;
-  const isPeriodClosed = Boolean(closedDateKey && weekStart <= closedDateKey);
+  // 跨期周细化（v1.3-1a）：仅整周 7 天均 <= 关账截止日才整周锁死，跨期周按日期单元格冻结
+  const isPeriodClosed = isWeekFullyClosed(weekDates, closedDateKey);
 
   const status: TimesheetStatus = timesheet?.status ?? "DRAFT";
   const projectApprovals: TimesheetProjectApprovalDTO[] = React.useMemo(
@@ -131,11 +137,12 @@ export function TimesheetsClient({
       rows.some((r) => {
         if (isRowLocked(r.projectId)) return false;
         return weekDates.some((d) => {
+          if (isDateClosed(d, closedDateKey)) return false;
           const val = Number.parseFloat(r.days[d] ?? "");
           return Number.isFinite(val) && val > 0;
         });
       }),
-    [isPeriodClosed, canEdit, rows, isRowLocked, weekDates]
+    [isPeriodClosed, canEdit, rows, isRowLocked, weekDates, closedDateKey]
   );
 
   const tasksByProject = React.useMemo(() => {
@@ -314,34 +321,9 @@ export function TimesheetsClient({
     }
   };
 
-  const buildEntriesPayload = () => {
-    const entries: Array<{
-      projectId: string;
-      taskId: string | null;
-      workDate: string;
-      hours: number;
-      billable: boolean;
-      costType: BudgetType;
-    }> = [];
-    for (const row of rows) {
-      if (!row.projectId || isRowLocked(row.projectId)) continue;
-      for (const dateKey of weekDates) {
-        const raw = row.days[dateKey];
-        if (!raw || raw.trim() === "") continue;
-        const hours = Number.parseFloat(raw);
-        if (!Number.isFinite(hours) || hours <= 0) continue;
-        entries.push({
-          projectId: row.projectId,
-          taskId: row.taskId || null,
-          workDate: dateKey,
-          hours: round1(hours),
-          billable: row.billable,
-          costType: row.costType,
-        });
-      }
-    }
-    return entries;
-  };
+  // 已关账日期的冻结行由 buildTimesheetSaveEntries 原样回传（服务端只比对不写库），
+  // 仅通过单元格 disabled 阻止用户改写，禁止在载荷层剔除，否则跨期周保存恒 403
+  const buildEntriesPayload = () => buildTimesheetSaveEntries(rows, weekDates, isRowLocked);
 
   const saveDraftInternal = async (): Promise<TimesheetDTO | null> => {
     const res = await fetch("/api/v1/timesheets", {

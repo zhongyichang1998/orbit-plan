@@ -11,7 +11,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { format } from "date-fns";
+import { formatUtcMonthDay } from "@/lib/date-key";
 import { Calendar, Diamond } from "lucide-react";
 import {
   PRIORITY_LABELS,
@@ -108,7 +108,7 @@ function KanbanCard({ task, isCritical, canEdit, onSelect, onUpdateStatus }: Kan
       <div className="mt-3 flex items-center justify-between border-t border-[var(--border)] pt-2 text-[11px] text-[var(--muted-foreground)]">
         <span className="flex items-center gap-1 tabular-nums">
           <Calendar className="h-3 w-3" />
-          {task.endDate ? format(new Date(task.endDate), "MM/dd") : "未排期"}
+          {task.endDate ? formatUtcMonthDay(task.endDate) : "未排期"}
         </span>
         {canEdit ? (
           <select

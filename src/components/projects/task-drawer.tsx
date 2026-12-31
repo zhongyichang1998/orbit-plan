@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { format } from "date-fns";
+import { formatUtcDateKey } from "@/lib/date-key";
 import { Clock, Link2, Plus, Split, Trash2 } from "lucide-react";
 import {
   DEPENDENCY_TYPE_LABELS,
@@ -47,7 +47,7 @@ interface TaskDrawerProps {
 
 function toDateInput(iso: string | null): string {
   if (!iso) return "";
-  return format(new Date(iso), "yyyy-MM-dd");
+  return formatUtcDateKey(iso);
 }
 
 function collectDescendantIds(tasks: WbsTaskDTO[], rootId: string): Set<string> {

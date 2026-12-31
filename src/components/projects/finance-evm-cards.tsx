@@ -23,6 +23,10 @@ export function formatWan(amount: number): string {
   return formatMoney(amount);
 }
 
+export function formatSignedWan(amount: number): string {
+  return `${amount >= 0 ? "+" : "-"}${formatWan(Math.abs(amount))}`;
+}
+
 export function ratioTone(val: number): string {
   if (val < 0.85) return "text-[var(--status-danger)]";
   if (val < 0.95) return "text-[var(--status-warning)]";
@@ -85,7 +89,8 @@ export function FinanceGovernanceBanners({
 }
 
 export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
-  const showBaselineBac = evm.pvBacSource === "BASELINE_BAC" && evm.baselineBac != null;
+  const hasBaselineBac = evm.baselineBac != null;
+  const autoLaborOff = evm.autoLaborCosting === false;
   const pendingLaborCost = evm.pendingLaborCost ?? 0;
   const acWithPending = evm.acWithPending ?? evm.ac + pendingLaborCost;
   const cpiWithPending = evm.cpiWithPending ?? evm.cpi;
@@ -106,9 +111,12 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
             <div className="mt-0.5 text-[10px] text-[var(--muted-foreground)]">
               CAPEX {formatWan(evm.capexPlanned)} · OPEX {formatWan(evm.opexPlanned)}
             </div>
-            {showBaselineBac ? (
+            {hasBaselineBac ? (
               <span className="mt-1 inline-flex rounded border border-[var(--status-info-border)] bg-[var(--status-info-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-info)]">
-                冻结基线 BAC {formatMoney(evm.baselineBac ?? 0)}
+                冻结基线 BAC {formatWan(evm.baselineBac ?? 0)}
+                {evm.budgetDeltaFromBaseline != null
+                  ? `（较基线 ${formatSignedWan(evm.budgetDeltaFromBaseline)}）`
+                  : ""}
               </span>
             ) : null}
           </CardContent>
@@ -118,7 +126,7 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
             <div className="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
               <span>PV / EV</span>
               <span className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.2 text-[9px]">
-                {showBaselineBac ? "PV 口径：冻结基线 BAC" : "PV 口径：实时 BAC"}
+                {evm.pvBacSource === "BASELINE_BAC" ? "PV 口径：冻结基线 BAC" : "PV 口径：实时 BAC"}
               </span>
             </div>
             <div className="mt-1 text-lg font-bold tabular-nums">
@@ -140,9 +148,9 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
                 </span>
               ) : null}
             </div>
-            {showBaselineBac ? (
+            {hasBaselineBac ? (
               <div className="mt-1 text-[10px] font-medium tabular-nums text-[var(--status-info)]">
-                PV 冻结基准 {formatMoney(evm.baselineBac ?? 0)}
+                基线口径 PV {evm.baselinePv != null ? formatMoney(evm.baselinePv) : "—"}（冻结基线 BAC {formatMoney(evm.baselineBac ?? 0)}）
               </div>
             ) : null}
           </CardContent>
@@ -156,6 +164,11 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
             <div className="mt-0.5 text-[10px] tabular-nums text-[var(--muted-foreground)]">
               已批人力 {formatWan(evm.approvedLaborCost)}（可计费 {formatWan(evm.billableLaborCost ?? evm.approvedLaborCost)}）· 消耗 {evm.budgetBurnPct}%
             </div>
+            {autoLaborOff ? (
+              <div className="mt-1 text-[10px] font-medium text-[var(--status-warning)]">
+                自动工时计价已关闭，工时成本不计入 AC
+              </div>
+            ) : null}
             {pendingLaborCost > 0 ? (
               <div className="mt-1 text-[10px] font-medium tabular-nums text-[var(--status-warning)]">
                 另有待批人工 {formatMoney(pendingLaborCost)} 未入账
@@ -220,8 +233,14 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
               <div className="mt-0.5 text-sm font-bold tabular-nums">{cpiWithPending.toFixed(2)}</div>
             </div>
             <div className="rounded-lg bg-[var(--card-solid)] px-3 py-2">
-              <div className="text-[10px] opacity-80">待批人工占比</div>
-              <div className="mt-0.5 text-sm font-bold tabular-nums">{pendingShare.toFixed(1)}%</div>
+              <div className="text-[10px] opacity-80">{autoLaborOff ? "计价模式" : "待批人工占比"}</div>
+              <div className="mt-0.5 text-sm font-bold tabular-nums">
+                {autoLaborOff ? (
+                  <span className="text-[11px] font-medium">已关闭（不计入 AC）</span>
+                ) : (
+                  `${pendingShare.toFixed(1)}%`
+                )}
+              </div>
             </div>
             <div className="rounded-lg bg-[var(--card-solid)] px-3 py-2">
               <div className="text-[10px] opacity-80">含待批健康度</div>

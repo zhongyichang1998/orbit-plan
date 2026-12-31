@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { format } from "date-fns";
+import { formatUtcDateKey } from "@/lib/date-key";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   GanttChartSquare,
   KanbanSquare,
   ListTree,
+  Maximize2,
   PauseCircle,
   Pencil,
   PlayCircle,
@@ -72,6 +73,7 @@ interface ProjectWorkspaceHeaderProps {
   onUpdateProject: (payload: Record<string, unknown>) => void;
   onOpenEditDrawer: () => void;
   onOpenCreateTask: () => void;
+  onEnterFullscreen: () => void;
   onDeleteProject: () => void;
 }
 
@@ -98,6 +100,7 @@ export function ProjectWorkspaceHeader({
   onUpdateProject,
   onOpenEditDrawer,
   onOpenCreateTask,
+  onEnterFullscreen,
   onDeleteProject,
 }: ProjectWorkspaceHeaderProps) {
   const statusOptions = getAllowedProjectStatusOptions({
@@ -147,8 +150,8 @@ export function ProjectWorkspaceHeader({
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-1 text-xs text-[var(--muted-foreground)]">
               <span className="inline-flex items-center gap-1 whitespace-nowrap">
                 <Calendar className="h-3.5 w-3.5" />
-                {project.startDate ? format(new Date(project.startDate), "yyyy-MM-dd") : "未设开始"}{" "}
-                ~ {project.endDate ? format(new Date(project.endDate), "yyyy-MM-dd") : "未设结束"}
+                {project.startDate ? formatUtcDateKey(project.startDate) : "未设开始"}{" "}
+                ~ {project.endDate ? formatUtcDateKey(project.endDate) : "未设结束"}
               </span>
               <span className="whitespace-nowrap">负责人：{project.owner?.name ?? "未指派"}</span>
               <span className="whitespace-nowrap">节点数：{taskCount}</span>
@@ -291,6 +294,18 @@ export function ProjectWorkspaceHeader({
               { value: "finance", label: "财务与 EVM", icon: Wallet },
             ]}
           />
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 shrink-0"
+            onClick={onEnterFullscreen}
+            title="WBS / 看板 / 甘特全屏专注模式（快捷键 F）"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+            全屏专注（快捷键 F）
+          </Button>
         </div>
       </div>
 
