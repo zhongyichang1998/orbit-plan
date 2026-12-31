@@ -1,12 +1,12 @@
 # 多对话协同与运行配合规约（OrbitPlan）
 
-> 基线提交：`afc9e0e`（PR #10–#28 已合入 `main`，v1.1 达成 QA 签核 **GO**，v1.2 收官并运行于 https://www.orbitplan.live ）  
-> 文档状态：v1.3（v1.2 收口基线与多工具常青协同规约）  
+> 基线提交：`28a3115`（PR #10–#35 已合入 `main`，v1.1 达成 QA 签核 **GO**，`v1.2.0` 已发 Release，v1.3 代码全量收官，48 测试文件 / 388 单测全绿，运行于 https://www.orbitplan.live ）  
+> 文档状态：v1.4（v1.3 收口基线与多工具常青协同规约）  
 > 适用对象：`01-总控`（Antigravity）、`DS-施工开发`（DeepSeek）、`豆包-产品与PR初审`（豆包）及本地 Gemini 辅助；保留 v1.1 五角色历史映射
 
 ---
 
-## 1. 现状诊断（v1.2 收口快照）
+## 1. 现状诊断（v1.3 收口快照）
 
 ### 1.1 运行环境与同步机制约束
 - 各代理运行在**相互隔离的会话 / 远程 Linux VM** 中，不共享磁盘、进程、本地分支或对话上下文。
@@ -14,8 +14,8 @@
 - **`01-总控`（Antigravity）** 承担需求规约、迭代派发、终审与发版门禁职责：所有 PR 合并与生产 Neon 迁移均在此核查实时远端状态与 CI 后执行。
 
 ### 1.2 原 4 大协同风险处置状态
-1. **缺少 `docs/specs/` 唯一事实源（SSOT）** → ✅ **已解决**：PR #10 确立基线，PR #20 刷新至 v1.1，本轮收口刷新至 v1.2 交付状态。
-2. **超大文件高概率冲突** → ✅ **已持续拆分（含 v1.1 + v1.2）**：
+1. **缺少 `docs/specs/` 唯一事实源（SSOT）** → ✅ **已解决**：PR #10 确立基线，PR #20 刷新至 v1.1，PR #29 刷新至 v1.2，本轮收口刷新至 v1.3 交付状态。
+2. **超大文件高概率冲突** → ✅ **已持续拆分（含 v1.1 + v1.2 + v1.3）**：
    - **v1.1 前端 5 个超大客户端组件（PR #14）**：
      - `src/components/ppm/portfolios-client.tsx`（2,394 → **480** 行）
      - `src/components/resources/resources-client.tsx`（2,168 → **425** 行）
@@ -35,7 +35,12 @@
      - `src/app/api/v1/projects/[projectId]/route.ts`（586 → **374** 行，逻辑下沉 `src/lib/project-lifecycle.ts`）
      - `src/app/api/v1/timesheets/[timesheetId]/action/route.ts`（512 → **331** 行）
      - `src/app/api/v1/projects/[projectId]/tasks/[taskId]/route.ts`（399 → **374** 行，级联逻辑下沉 `src/lib/wbs-task-cascade.ts`）
-   - *后续常青规则*：所有新建/实质修改的客户端组件与 API 路由严格控制在 **350–400 行以内**；`gantt-chart-view.tsx`（898 行）、`task-drawer.tsx`（693 行）、`projects-client.tsx`（585 行）等存量较大型文件在下次实质改造时按同规则当场拆分。
+   - **v1.3 前端核心骨架与全屏/手册模块拆分（PR #33、#34、#35）**：
+     - `src/components/layout/app-shell.tsx`（994 → **287** 行，拆出 `sidebar-nav` 225 / `workspace-switcher` 155 / `app-topbar` 92 / `notification-center` 255 / `workspace-create-dialog` 106 / `use-shell-shortcuts` 100 + `src/lib/navigation.ts` 155）
+     - `src/components/dashboard/dashboard-overview.tsx`（651 → **107** 行，拆出 `investor-dashboard-view` 245 / `pmo-dashboard-view` 267 / `pm-member-dashboard-view` 292 / `dashboard-types` 68 + `src/lib/dashboard-role.ts` 130）
+     - `src/components/projects/` 新增专注全屏与特批弹窗子模块（`project-focus-bar` **124**、`project-override-dialog` **104**、`use-project-focus-keys` **63**、`use-project-override` **96** 行）
+     - `src/components/guide/*` 全员 **≤ 226** 行（`guide-role-section` 226、`guide-workspace` 193、`guide-data` 193、`guide-lifecycle-and-matrix` 184、`guide-demo-and-faq` 179、`guide-section-header` 21）
+   - *后续常青规则*：所有新建/实质修改的客户端组件与 API 路由严格控制在 **350–400 行以内**；`gantt-chart-view.tsx`（898 行）、`task-drawer.tsx`（693 行）、`timesheets-client.tsx`、`projects-client.tsx`（585 行）等存量较大型文件在下次实质改造时按同规则当场拆分。
 3. **旧 VM 基线过期** → ⚠️ **常青约束**：各代理开工前必须执行 `git fetch origin && git checkout main && git rebase origin/main && npm ci && npx prisma generate`。
 4. **含迁移 PR 零中断发布顺序** → ✅ **已固化**：凡新增 `prisma/migrations/**` 的 PR，经总控终审确认后必须**先对 Neon 生产库执行 `npx prisma migrate deploy`（确认 `up to date`），再合并 PR**，避免 Vercel 新代码上线瞬间缺表/缺列。
 
@@ -51,12 +56,12 @@
 
 ---
 
-## 3. 活跃 3 角色多工具矩阵（v1.2 现行）
+## 3. 活跃 3 角色多工具矩阵（v1.3 现行）
 
 | 角色 / 工具 | 分支前缀 | 主责范围 | 禁止直接修改 / 操作 |
 | :--- | :--- | :--- | :--- |
 | **`01-总控`（Antigravity）** | `docs/spec-*` | `docs/specs/**`、`AGENTS.md`、迭代任务单、PR 终审与合并、Neon `prisma migrate deploy` | 不写业务代码与依赖；未经用户确认不执行 GitHub 写操作 |
-| **`DS-施工开发`（豆包 DeepSeek）** | `feat/*` / `fix/*` | `prisma/**`、`src/lib/**`、`src/app/api/**`、`src/types/domain.ts`、`src/components/**`、`src/app/(app)/**` 及对应单测 | 不改 `package*.json`（除非确需加依赖并兼容 npm 10）、不改 `docs/specs/**`、`AGENTS.md`、`.github/**`、`e2e/**`、`messages/**` |
+| **`DS-施工开发`（豆包 DeepSeek）** | `feat/*` / `fix/*` | `prisma/**`、`src/lib/**`、`src/app/api/**`、`src/types/domain.ts`、`src/components/**`、`src/app/(app)/**`、公开页 `src/app/{page,login/page,register/page,guide/page}.tsx` 与 `src/app/globals.css`（按迭代单授权）及对应单测 | 不改 `package*.json`（除非确需加依赖并兼容 npm 10）、不改 `docs/specs/**`、`AGENTS.md`、`.github/**`、`e2e/**`、`messages/**` |
 | **`豆包-产品与PR初审`（豆包）** | 只读审查 | PR diff 六项清单初审（范围红线 / 权限与状态机防绕过 / 前后端契约与 SSR / 迁移 SQL / UI 语义变量与文案 / 测试与 CI） | 严禁改代码、push 或合 PR；严禁打印任何密钥或连接串 |
 | **本地 Gemini（按需辅助）** | 无 | `Gemini in Chrome` 侧边栏操作已登录网页/Preview；`Gemini for macOS` 负责本地 CLI 与截图核对 | 不接收生产密钥/数据库连接串 |
 
@@ -64,7 +69,7 @@
 
 ---
 
-## 4. 交付台账（v1.1 + v1.2）
+## 4. 交付台账（v1.1 + v1.2 + v1.3）
 
 ### 4.1 v1.1 交付台账（PR #10 ~ PR #19，QA 签核 GO）
 
@@ -81,7 +86,7 @@
 | **#18** | P2 收尾波 | `05-Arch` | `refactor/arch-split-large-routes` | 纯结构拆分 `exports/route.ts`（765→101）与 `timesheets/route.ts`（550→81） | ✅ 已合入 |
 | **#19** | P2 收尾波 | `03-UX` | `feat/ux-p2-i18n-polish` | 清零 `AC-50` 唯一 P2（`app-shell`、`theme-switcher`、`dashboard-overview` 284/284 键对称） | ✅ 已合入 |
 
-### 4.2 v1.2 交付台账（PR #20 ~ PR #28，生产已上线）
+### 4.2 v1.2 交付台账（PR #20 ~ PR #28，`v1.2.0` Release 已发布）
 
 | PR | 迭代切片 | 负责角色 | 分支 | 核心交付 | 状态 |
 | :---: | :--- | :--- | :--- | :--- | :---: |
@@ -94,6 +99,18 @@
 | **#26** | `v1.2-4` | `DS-施工开发` | `feat/v1.2-4-evm-baseline-change-controls` | PM 评审 P0-2/P0-3/P1-8/P2-3：双口径 EVM（含待批工时）、基线冻结预算 `BaselineBudgetSnapshot`/`bacSnapshot`、`CHANGE` 审批状态机、重设/停用/删除基线门禁、`isLeaf` 快照、默认可空 `estimatedHours`、任务工时偏差软预警（**迁移 #12**，已先于合入部署 Neon） | ✅ 已合入 |
 | **#27** | `v1.2-5a` | `DS-施工开发` | `feat/v1.2-5a-finance-change-baseline-ui` | 财务 EVM 双口径 UI、预算历史绑定兼容、`CHANGE` 审批流 UI、基线重设弹窗、可空估算新建弹窗、8 个审计动作中文标签与 4 个大组件拆分 | ✅ 已合入 |
 | **#28** | `v1.2-5b` | `DS-施工开发` | `feat/v1.2-5b-closure-reports-wbs-ui` | 状态下拉矩阵对齐、结项/重开门禁弹窗、周报双口径反西瓜（含 `PATCH` 漏传补齐与快照展示）、WBS 待估算角标/软预警 Toast 与基线进度落后文案修复 | ✅ 已合入 |
+
+### 4.3 v1.2.1 + v1.3 交付台账（PR #29 ~ PR #35，0 数据库迁移）
+
+| PR | 迭代切片 | 负责角色 | 分支 | 核心交付 | 状态 |
+| :---: | :--- | :--- | :--- | :--- | :---: |
+| **#29** | v1.2 收口 | `01-总控` | `docs/spec-v1.2-closeout` | 同步 `docs/specs/00..04*.md` 至 v1.2 基线（70 路由 / 12 迁移 / 62 AC）并发布 `v1.2.0` Release | ✅ 已合入 |
+| **#30** | `v1.2.1` | `DS-施工开发` | `feat/v1.2.1-public-user-guide` | 免登录公开产品使用手册 `/guide`（支持 A4 横竖向 PDF 导出打印）、`src/lib/demo-accounts.ts` 分角色 `?demo=` 登录预填、首页与登录页入口打通 | ✅ 已合入 |
+| **#31** | `v1.3-1a` | `DS-施工开发` | `fix/v1.3-1a-evm-closelock-capacity-cpm` | 清零 3 P0 + 3 算法 P1：`autoLaborCosting=false` 不双计、同口径 `SPI` 完工收敛 `1.0`、零进度 `EAC=AC+BAC`、按 `workDate` 行级跨期关账锁（冻结行解耦校验链防死锁）、休假周 `computeUtilizationPct`（`999%`）+ `/dashboard` 过滤终态叠加日历、CPM 逻辑 `ES=0` + `ON_HOLD` 恢复同步顺延项目 `endDate` | ✅ 已合入 |
+| **#32** | `v1.3-1b` | `DS-施工开发` | `fix/v1.3-1b-governance-gates-and-exports-rbac` | 封堵 5 项安全/治理侧门 P1：直改 `ragStatus=GREEN` 反西瓜门禁（`400 ANTI_WATERMELON_OVERRIDE_REQUIRED`）、防 `MEMBER` 解绑/删交付物（`403` + 空串归一 `null` + 审计）、禁删已提交/已批/已引用 `CHANGE`（`409` + 事务复检 + `RAID_DELETED` 审计）、终态项目 10 路由文件写锁（`403`）、`/api/v1/exports` 企业空间全数据集 RBAC + 防侧信道总工时 + CAPEX/OPEX 拆行 | ✅ 已合入 |
+| **#33** | `v1.3-2` | `DS-施工开发` | `feat/v1.3-2-wbs-fullscreen-utc-dates-and-ux-gaps` | 专家痛点 1：WBS/甘特/看板 `F` 键全屏专注模式（`z-40`、`Esc` 防误关）；`formatUtcDateKey` 全局根治 14 组件负时区回退与 React `#418`；超帽重激活 `409` / 洗绿 `400` 统一弹窗；财务 Tab 保存即时刷新、`/my-tasks?taskId=`；跨期周单元格关账（`buildTimesheetSaveEntries` 原样回传冻结行）、休假冲突徽标与 EVM `LIVE_BAC` 口径修复 | ✅ 已合入 |
+| **#34** | `v1.3-3` | `DS-施工开发` | `feat/v1.3-3-role-differentiated-nav-and-dashboard` | 专家痛点 2 & 3：侧栏实时待办角标（`pendingDemands`/`pendingChanges`/`pendingTimesheets`）、6 级角色分组降噪导航、`app-shell.tsx`（994→287）与 `dashboard-overview.tsx`（651→107）彻底拆分；`/dashboard` 分化为投资人（「投不投/投多少/是否接着投」）/ PMO 治理中枢 / PM / 成员 4 套视角与高权限切换 | ✅ 已合入 |
+| **#35** | `v1.3-4` | `DS-施工开发` | `feat/v1.3-4-guide-investor-clarity-and-minimal-typography` | `/guide` 重构为「投资人 / 经营决策层 → PMO 总监 → 项目经理 PM」三层心智；全目录严格 4 档字号并加自动化回归测试锁死；去视觉套娃与裸露 URL 参数；权限矩阵默认收起、打印自动全展开；校准「6 级角色权限」与 `PMO 总监` 等文案 | ✅ 已合入 |
 
 ---
 
