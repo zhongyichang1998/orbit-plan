@@ -1,7 +1,7 @@
-# OrbitPlan REST API 契约规约（v1.2）
+# OrbitPlan REST API 契约规约（v1.3）
 
-> 基线来源：`src/app/api/**` 全量 **70 个路由文件**（基线提交 `afc9e0e`，PR #10–#28 已合入）  
-> 文档内容：全局约定 + 现有 70 个路由完整契约表 + v1.1（`GAP-01 ~ GAP-06`）与 v1.2（PR #23–#28）Delta 契约汇总。
+> 基线来源：`src/app/api/**` 全量 **70 个路由文件**（基线提交 `28a3115`，PR #10–#35 已合入）  
+> 文档内容：全局约定 + 现有 70 个路由完整契约表 + v1.1、v1.2 与 v1.3（PR #30–#35）Delta 契约汇总。
 
 ---
 
@@ -18,7 +18,7 @@
   - `OWNER`（60）：仅 `OWNER` 可授/撤/移除 `OWNER`
 - **项目级细粒度授权**（定义于 `src/lib/project-access.ts`）：
   - `canManageProject`：`PERSONAL` 空间，或 `ENTERPRISE` 下 `PMO+` / `Project.ownerId === userId` / `ProjectMember.role === "PM"`。
-  - `canMutateProjectTasks`：`canEditTask` 且（`PERSONAL` / `PMO+` / 项目 owner / 任意 `ProjectMember` 记录）。
+  - `canMutateProjectTasks(auth, projectId, opts?)`：`canEditTask` 且（`PERSONAL` / `PMO+` / 项目 owner / 任意 `ProjectMember` 记录）；**v1.3-1b 默认拦截终态项目（`COMPLETED`/`CANCELLED`/`ARCHIVED` 返回 `403`）**，仅 `RAID` 路由显式传 `{ allowTerminalStatus: true }`。
   - `canApproveProjectTimesheet`（v1.2-1 统一）：严禁自审；`ENTERPRISE` 下须 `canApproveTimesheet` 且（`PMO+` / `ownerId` / `ProjectMember.role === "PM"`）。
 
 ### 1.2 标准状态码与特殊结构化错误
@@ -26,11 +26,11 @@
 | HTTP 状态码 | 含义与触发场景 |
 | :---: | :--- |
 | `200` / `201` | 成功读取或更新 / 成功创建资源 |
-| `400` | Zod 参数校验失败、非法状态转移、环路依赖、交付物门禁、结项阻塞门禁、里程碑挂子项、双口径反西瓜校验未通过等 |
+| `400` | Zod 参数校验失败、非法状态转移、环路依赖、交付物门禁、结项阻塞门禁、里程碑挂子项、双口径反西瓜校验未通过（含 `ANTI_WATERMELON_OVERRIDE_REQUIRED`）等 |
 | `401` | 未登录或凭证无效/过期 |
-| `403` | RBAC 权限不足、非项目成员越权/禁报工、严禁自审、立项门禁、预算/财务终态锁、关账期锁、基线/变更 PMO 门禁 |
+| `403` | RBAC 权限不足、非项目成员越权/禁报工、严禁自审、立项门禁、预算/财务/任务终态锁、交付物防解绑/删门禁、行级关账期锁、基线/变更 PMO 门禁、导出数据集越权 |
 | `404` | 资源不存在或属于其他租户空间（防 ID 枚举） |
-| `409` | 唯一编号冲突、重复依赖、`autoLaborCosting` 防重算、`BUDGET_CAP_EXCEEDED` 预算帽特批拦截、非空项目禁硬删 |
+| `409` | 唯一编号冲突、重复依赖、`autoLaborCosting` 防重算、`BUDGET_CAP_EXCEEDED` 预算帽特批拦截、非空项目禁硬删、已提交/已批/已实施/已引用 `CHANGE` 变更单禁删 |
 | `429` | 触发 Postgres 原子共享速率限制（附 `Retry-After`） |
 | `500` / `503` | 服务端异常 / `/api/health` 数据库不可达 |
 
@@ -40,6 +40,14 @@
   "code": "BUDGET_CAP_EXCEEDED",
   "error": "预算将超出所属项目组合/项目群预算帽，请填写特批理由后二次确认提交",
   "budgetCapWarnings": ["项目群 PG-01 预计 BAC ¥1,200,000 将超出预算帽 ¥1,000,000"]
+}
+```
+
+**项目直改健康度反西瓜拦截响应（`400 Bad Request`，v1.3-1b 新增）**：
+```json
+{
+  "code": "ANTI_WATERMELON_OVERRIDE_REQUIRED",
+  "error": "当前客观挣值指标处于严重偏差（CRITICAL），将项目健康度设为 GREEN 必须填写偏差解释理由"
 }
 ```
 
@@ -96,21 +104,21 @@
 | Method | Path | 权限 | 核心 Query / Body 参数与副作用 | 状态码 |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` / `POST` | `/api/v1/projects` | `GET` 登录；`POST` `canCreateProject` | Query: `search`, `status`；`POST` 受 `enforceDemandIntake` 门禁，`ProjectSummary` 含 `totalTaskCount`（PR #24） | `200`, `201`, `400`, `403`, `409` |
-| `GET` / `PATCH` / `DELETE` | `/api/v1/projects/[projectId]` | `GET` 登录；`PATCH` `canManageProject`；`DELETE` `PMO+`/`ADMIN+`（PR #23 收紧） | `PATCH` 遵循 `PROJECT_STATUS_TRANSITIONS`、`→ COMPLETED` 强检收尾阻塞项 + `closureSummary`/`closureExceptionReason`、`COMPLETED → ACTIVE` 限 PMO+ 必填 `reopenReason`、`CANCELLED → ARCHIVED` 保留止损字段；`DELETE` 存在 7 类业务引用返回 `409`（逻辑下沉 `src/lib/project-lifecycle.ts`） | `200`, `400`, `403`, `404`, `409` |
+| `GET` / `PATCH` / `DELETE` | `/api/v1/projects/[projectId]` | `GET` 登录；`PATCH` `canManageProject`；`DELETE` `PMO+`/`ADMIN+`（PR #23 收紧） | `PATCH` 遵循 `PROJECT_STATUS_TRANSITIONS`、`→ COMPLETED` 强检阻塞项 + `closureSummary`、`COMPLETED → ACTIVE` 限 PMO+ 必填 `reopenReason`、`ON_HOLD` 恢复顺延同步 `!autoScheduleDates` 项目 `endDate`（PR #31）；**非同值直改 `ragStatus = "GREEN"` 过双口径反西瓜门禁（缺 `ragOverrideReason` 返回 `400 ANTI_WATERMELON_OVERRIDE_REQUIRED`，PR #32）**；`DELETE` 有 7 类业务引用返回 `409` | `200`, `400`, `403`, `404`, `409` |
 | `GET` / `POST` / `DELETE` | `/api/v1/projects/[projectId]/members` | `GET` 登录；`POST`/`DELETE` `canManageProject` | `{ userId, role }`（`DELETE` Query `userId`）管理 `ProjectMember` | `200`, `201`, `400`, `404` |
 
 ### 2.5 WBS 任务、依赖、模板、结构调整、拆分与导入（8 路由）
 
 | Method | Path | 权限 | 核心参数与副作用 | 状态码 |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` / `POST` | `/api/v1/projects/[projectId]/tasks` | `GET` 登录；`POST` `canMutateProjectTasks` | `POST` 未传 `estimatedHours` 默认 **`null`**（PR #26）；拒绝将 `MILESTONE` 设为 `parentId`（`400`，PR #24） | `200`, `201`, `400`, `404` |
-| `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/tasks/[taskId]` | `canMutateProjectTasks` | 含 `cascadeDependents`/`respectCalendar`（下沉 `wbs-task-cascade.ts`）、里程碑交付物/父级约束；改 `progress`/`status`/`estimatedHours` 时聚合非驳回工时返回非阻塞 `warnings[]`（PR #26） | `200`, `400`, `403`, `404` |
-| `POST` | `/api/v1/projects/[projectId]/tasks/apply-template` | `canMutateProjectTasks` | **（PR #24 新增）** 按预设模板或同空间源项目（跨空间 `404`）批量导入 WBS 树，支持 `appendMode`/`parentId`（冲突 `400`）并拦截挂载至 `MILESTONE` | `201`, `400`, `404` |
-| `POST` | `/api/v1/projects/[projectId]/tasks/[taskId]/structure` | `canMutateProjectTasks` | **（PR #24 新增）** 行内结构操作（`indent`/`outdent`/`moveUp`/`moveDown`），强制里程碑叶节点不变量并事务重算汇总 | `200`, `400`, `404` |
-| `POST` | `/api/v1/projects/[projectId]/tasks/[taskId]/split` | `canManageProject` | 将子树拆分为新项目，保留原项目关联 `TimesheetEntry`（置 `taskId: null`）；写 `PROJECT_SPLIT` | `201`, `400`, `404`, `409` |
-| `POST` | `/api/v1/projects/[projectId]/tasks/import` | `canMutateProjectTasks` | `{ csvText(<=1MB), mode: "preview" \| "commit" }` → 两阶段校验预览/事务导入 | `201`, `400`, `404` |
-| `GET` / `POST` | `/api/v1/projects/[projectId]/dependencies` | `GET` 登录；`POST` `canMutateProjectTasks` | 同 `Program` 跨项目里程碑依赖（`isCrossProject`），防自引用/环路/重复 | `200`, `201`, `400`, `404`, `409` |
-| `DELETE` | `/api/v1/projects/[projectId]/dependencies/[dependencyId]` | `canMutateProjectTasks` | 删除依赖关系 | `200`, `404` |
+| `GET` / `POST` | `/api/v1/projects/[projectId]/tasks` | `GET` 登录；`POST` `canMutateProjectTasks` | `POST` 未传 `estimatedHours` 默认 **`null`**（PR #26）；拒绝 `MILESTONE` 作父节点（`400`）；**终态项目返回 `403`（PR #32）** | `200`, `201`, `400`, `403`, `404` |
+| `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/tasks/[taskId]` | `canMutateProjectTasks` | 含 `cascadeDependents`/`respectCalendar`、里程碑交付物/父级约束；改 `progress`/`status`/`estimatedHours` 返回 `warnings[]`；**终态项目 `403`** | `200`, `400`, `403`, `404` |
+| `POST` | `/api/v1/projects/[projectId]/tasks/apply-template` | `canMutateProjectTasks` | **（PR #24）** 预设模板或同空间源项目复制导入，拦截挂载至 `MILESTONE`；**终态项目 `403`** | `201`, `400`, `403`, `404` |
+| `POST` | `/api/v1/projects/[projectId]/tasks/[taskId]/structure` | `canMutateProjectTasks` | **（PR #24）** 行内结构操作（`indent`/`outdent`/`moveUp`/`moveDown`）；**终态项目 `403`** | `200`, `400`, `403`, `404` |
+| `POST` | `/api/v1/projects/[projectId]/tasks/[taskId]/split` | `canManageProject` + 终态锁 | 拆分新项目并保留原项目 `TimesheetEntry`（`taskId: null`）；写 `PROJECT_SPLIT`；**终态项目 `403`（PR #32）** | `201`, `400`, `403`, `404`, `409` |
+| `POST` | `/api/v1/projects/[projectId]/tasks/import` | `canMutateProjectTasks` | 两阶段校验预览/事务导入；**终态项目 `403`** | `201`, `400`, `403`, `404` |
+| `GET` / `POST` | `/api/v1/projects/[projectId]/dependencies` | `GET` 登录；`POST` `canMutateProjectTasks` | 同 `Program` 跨项目里程碑依赖（`isCrossProject`），防环路/重复；**终态项目 `403`** | `200`, `201`, `400`, `403`, `404`, `409` |
+| `DELETE` | `/api/v1/projects/[projectId]/dependencies/[dependencyId]` | `canMutateProjectTasks` | 删除依赖关系；**终态项目 `403`** | `200`, `403`, `404` |
 
 ### 2.6 项目治理（基线、RAID、交付物、周报，8 路由）
 
@@ -118,10 +126,10 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` / `POST` | `/api/v1/projects/[projectId]/baselines` | `GET` 登录；`POST` `canManageProject`（重设生效基线须 `PMO+`） | **（PR #26 升级）** 同步固化 `BaselineTaskSnapshot.isLeaf`、`BaselineBudgetSnapshot` 与 `bacSnapshot`；企业重设生效基线须关联已批 `CHANGE` 或 `>=5` 字 `rebaselineReason`，写 `BASELINE_CREATED`/`BASELINE_REBASELINED` | `200`, `201`, `400`, `403`, `404` |
 | `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/baselines/[baselineId]` | `canManageProject`（重设/停用/删除生效基线须 `PMO+`） | **（PR #26 升级）** `PATCH` 按真实 `otherActive` 判定激活 vs 重设并沿用既有变更依据；`ENTERPRISE` 非 PMO 停用/删除生效基线返回 `403`；写 `BASELINE_ACTIVATED`/`DEACTIVATED`/`REBASELINED` | `200`, `400`, `403`, `404` |
-| `GET` / `POST` | `/api/v1/projects/[projectId]/raid` | `GET` 登录；`POST` `canMutateProjectTasks` | **（PR #26 升级）** `CHANGE` 支持 `impactScheduleDays`/`impactBudget` 与初始 `DRAFT`/`SUBMITTED`（拒绝直建其他状态 `400`） | `200`, `201`, `400`, `404` |
-| `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/raid/[itemId]` | `canMutateProjectTasks`（变更审批与已批影响评估限 `PMO+`） | **（PR #26 升级）** `CHANGE` 遵循 `validateChangeApprovalTransition`；禁止同状态重放覆盖审批人或伪造审计；非 PMO 修改意见或已批影响字段返回 `403`；写 `CHANGE_*` 审计 | `200`, `400`, `403`, `404` |
-| `GET` / `POST` | `/api/v1/projects/[projectId]/deliverables` | `GET` 登录；`POST` `canMutateProjectTasks` | 交付物清单维护 | `200`, `201`, `400`, `403`, `404` |
-| `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/deliverables/[deliverableId]` | `canMutateProjectTasks`（审批须 `canManageProject`） | 置 `SUBMITTED` 自动记录 `submittedAt` | `200`, `400`, `403`, `404` |
+| `GET` / `POST` | `/api/v1/projects/[projectId]/raid` | `GET` 登录；`POST` `canMutateProjectTasks`（`allowTerminalStatus: true`） | **（PR #26/#32）** `CHANGE` 支持影响天数/预算与初始 `DRAFT`/`SUBMITTED`；终态项目允许复盘补录 RAID | `200`, `201`, `400`, `404` |
+| `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/raid/[itemId]` | `canMutateProjectTasks`（`allowTerminalStatus: true`；变更审批限 `PMO+`） | **（PR #26/#32）** `CHANGE` 防重放伪造审批、非 PMO 禁改意见或已批影响字段；**`DELETE` 严禁删除 `SUBMITTED`/`APPROVED`/`IMPLEMENTED` `CHANGE` 或被预算行/基线引用项（`409`，事务内复检），允许删除后写 `RAID_DELETED` 审计** | `200`, `400`, `403`, `404`, `409` |
+| `GET` / `POST` | `/api/v1/projects/[projectId]/deliverables` | `GET` 登录；`POST` `canMutateProjectTasks` | 交付物清单维护（空串 `taskId` 归一 `null`）；**终态项目 `403`（PR #32）** | `200`, `201`, `400`, `403`, `404` |
+| `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/deliverables/[deliverableId]` | `canMutateProjectTasks`（审批/改 `taskId`/改已批/删已关联或 `SUBMITTED`/`APPROVED` 须 `canManageProject`） | **（PR #32 加固）** 空串 `taskId` 归一 `null`；写 `DELIVERABLE_UPDATED` / `DELIVERABLE_DELETED` 审计；**终态项目 `403`** | `200`, `400`, `403`, `404` |
 | `GET` / `POST` | `/api/v1/projects/[projectId]/reports` | `GET` 登录；`POST` `canManageProject` | **（PR #26 升级）** 双口径反西瓜（`health` **或** `healthWithPending === "CRITICAL"` 设 `GREEN` 无理由 `400`）；快照增加已批/待批人工、含待批 CPI 与缺估算叶子数 | `200`, `201`, `400`, `404` |
 | `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/reports/[reportId]` | `canManageProject` | **（PR #28 对齐）** `PATCH` 同步补齐 `healthWithPending`/`cpiWithPending` 反西瓜校验与 `REPORT_UPDATED`；`DELETE` 写 `REPORT_DELETED` | `200`, `400`, `404` |
 
@@ -129,7 +137,7 @@
 
 | Method | Path | 权限 | 核心参数与副作用 | 状态码 |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/projects/[projectId]/finance` | 登录 | 返回预算、费用、快照与双口径 EVM（`acWithPending`/`cpiWithPending`/`healthWithPending`/`baselineBac`/`estimateCoveragePct`） | `200`, `404` |
+| `GET` | `/api/v1/projects/[projectId]/finance` | 登录 | 返回预算、费用、快照与双口径 EVM（`acWithPending`/`cpiWithPending`/`healthWithPending`/`baselineBac`/`baselinePv`/`baselineEv`/`budgetDeltaFromBaseline`/`autoLaborCosting`/`estimateCoveragePct`；`pvBacSource` 恒 `"LIVE_BAC"`，PR #31） | `200`, `404` |
 | `GET` / `POST` | `/api/v1/projects/[projectId]/finance/budgets` | `GET` 登录；`POST` `canManageProject`（非 `PLANNING` 须 `PMO+`） | **（PR #23/#26 升级）** 终态 `COMPLETED/ARCHIVED/CANCELLED` 一律 `403`；企业空间关联 `changeRaidItemId` 须已批准（`400`）；校验 `budgetCap`（`409`） | `200`, `201`, `400`, `403`, `404`, `409` |
 | `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/finance/budgets/[budgetId]` | 同上 | 同上（未传 `changeRaidItemId` 时保留原历史绑定，兼容编辑其他字段） | `200`, `400`, `403`, `404`, `409` |
 | `POST` | `/api/v1/projects/[projectId]/finance/costs` | `canManageProject` | **（PR #23 升级）** 企业空间仅 `ACTIVE` 可写（否则 `403`）；先关账锁（`403`）再防重算（`409`） | `201`, `400`, `403`, `404`, `409` |
@@ -146,7 +154,7 @@
 | `GET` / `POST` | `/api/v1/resources/roles` | `GET` 登录；`POST` `canManagePortfolio` | `{ name, hourlyRate, currency?, description? }` | `200`, `201`, `400`, `403`, `409` |
 | `PATCH` / `DELETE` | `/api/v1/resources/roles/[roleId]` | `canManagePortfolio` | 更新/删除岗位费率（不影响已冻结 `unitRateSnapshot`） | `200`, `400`, `403`, `404`, `409` |
 | `GET` / `POST` | `/api/v1/resources/profiles` | `GET` 登录；`POST` `canManagePortfolio` | Upsert 成员产能与费率档案 | `200`, `400`, `403`, `404` |
-| `GET` / `POST` | `/api/v1/resources/allocations` | `GET` 登录；`POST` `canManageProject` | 通用占位、非 PMO 仅 `PROPOSED`、>100% 冲突检测 | `200`, `201`, `400`, `404` |
+| `GET` / `POST` | `/api/v1/resources/allocations` | `GET` 登录；`POST` `canManageProject` | 通用占位、非 PMO 仅 `PROPOSED`、>100% 冲突检测（与热力图共用 `computeUtilizationPct`，零产能有需求一致 `999%`，PR #31） | `200`, `201`, `400`, `404` |
 | `PATCH` / `DELETE` | `/api/v1/resources/allocations/[allocationId]` | `canManageProject`（锁定须 `PMO+`） | 超载冲突检测与审计 | `200`, `400`, `403`, `404` |
 | `GET` / `POST` | `/api/v1/resources/time-off` | `GET` 登录；`POST` `canManagePortfolio` | 登记请假记录 | `200`, `201`, `400`, `403`, `404` |
 | `DELETE` | `/api/v1/resources/time-off/[timeOffId]` | `canManagePortfolio` | 删除请假记录 | `200`, `403`, `404` |
@@ -155,9 +163,9 @@
 
 | Method | Path | 权限 | 核心 Query / Body 参数与副作用 | 状态码 |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` / `PUT` | `/api/v1/timesheets` | `GET` 登录；`PUT` `canEditTask`（本人） | **（PR #23 升级）** 审批队列/计数统一纳入 `ProjectMember(role=PM)`；企业空间 `PLANNING` 项目禁报工（`400`），非项目成员禁填报（`403`） | `200`, `400`, `403` |
-| `POST` | `/api/v1/timesheets/quick-log` | `canEditTask`（本人） | 同上：`PLANNING` 项目禁报工（`400`）、企业空间非成员返回 `403` | `200`/`201`, `400`, `403`, `404`, `409` |
-| `POST` | `/api/v1/timesheets/[timesheetId]/action` | 本人（`SUBMIT`/`RECALL`）；非本人且 `canApproveTimesheet` 的 `owner`/`PM`/`PMO+`（`APPROVE`/`REJECT`）；`PMO`/`ADMIN`（`REOPEN`） | `PLANNING` 锁、严禁自审、关账锁、冻结费率快照、审计与通知 | `200`, `400`, `403`, `404` |
+| `GET` / `PUT` | `/api/v1/timesheets` | `GET` 登录；`PUT` `canEditTask`（本人） | **（PR #23/#31 升级）** 审批队列统一纳入 `ProjectMember(role=PM)`；企业 `PLANNING` 禁报工（`400`），非成员 `403`；**关账锁改为按明细行 `workDate`**：冻结行须原样回传（跳过可编辑校验链防死锁），删改冻结行 `403` | `200`, `400`, `403` |
+| `POST` | `/api/v1/timesheets/quick-log` | `canEditTask`（本人） | 同上：`PLANNING` 禁报工（`400`）、企业非成员 `403`、按 `workDate <= closedThrough` 判关账（`403`） | `200`/`201`, `400`, `403`, `404`, `409` |
+| `POST` | `/api/v1/timesheets/[timesheetId]/action` | 本人（`SUBMIT`/`RECALL`）；非本人且 `canApproveTimesheet` 的 `owner`/`PM`/`PMO+`（`APPROVE`/`REJECT`）；`PMO`/`ADMIN`（`REOPEN`） | `PLANNING` 锁、严禁自审、**按所涉明细行 `workDate` 校验关账锁（PR #31）**、冻结费率快照、审计与通知 | `200`, `400`, `403`, `404` |
 
 ### 2.10 PPM 组合、项目群与需求立项（7 路由）
 
@@ -181,7 +189,7 @@
 | `GET` / `POST` | `/api/v1/webhooks` | `canManageWorkspace` | SSRF 校验，响应仅返回 `secretPreview` | `200`, `201`, `400`, `403` |
 | `PATCH` / `DELETE` | `/api/v1/webhooks/[endpointId]` | `canManageWorkspace` | 支持 `rotateSecret: true` | `200`, `400`, `403`, `404` |
 | `POST` | `/api/v1/webhooks/[endpointId]/test` | `canManageWorkspace` | `{ dryRun?: boolean }`（默认 `true`） | `200`, `403`, `404` |
-| `GET` | `/api/v1/exports` | 登录（`audit-logs` 须 `PMO+`） | 10 类 `dataset`，`csv`（防公式注入）/ `xls` | `200`, `400`, `403`, `404` |
+| `GET` | `/api/v1/exports` | **（PR #32 收紧）** `audit-logs`/`portfolios`/`demands`/`ppm-pack` 限 `PMO+`；`finance`/`project-pack` 限 `canManageProject`；`timesheets` 按本人/负责项目逐行过滤 | 10 类 `dataset`，`csv`（防公式注入）/ `xls`；非 PMO 审批人「周总工时」仅汇总可见明细行防侧信道；财务导出按 `CAPEX`/`OPEX` 工时拆行（零值跳过） | `200`, `400`, `403`, `404` |
 | `GET` | `/api/v1/search` | 登录（严格空间隔离） | `q`（1..80）, `types?`, `limit?`（默认 20，上限 50） | `200`, `400`, `401` |
 
 ---
@@ -201,3 +209,15 @@
 | **#25** | `GAP-08` / `GAP-09` | `PersonalTodo` 新增 `linkedTaskId` + `linkedTask`（空间校验、自动补全 `projectId`、归属冲突 `400`、改清项目自动解绑）；`auth/{login,register,password}` 切换为异步 `checkRateLimitShared`（Postgres 原子限流 + 降级回退） |
 | **#26** | `v1.2-4` EVM / 基线 / 变更 / 估算 | `POST /tasks` 默认 `estimatedHours: null`；`PATCH /tasks/[taskId]` 返回非阻塞 `warnings[]`；`baselines` 冻结 `bacSnapshot`/`BaselineBudgetSnapshot`/`isLeaf` 并保护重设/停用/删除；`raid` 新增 `CHANGE` 审批状态机、影响字段锁与防重放伪造；`budgets` 强制关联已批 `CHANGE`；`reports` 新增双口径反西瓜与成本/估算快照 |
 | **#28** | 周报 `PATCH` 双口径对齐 | `PATCH /api/v1/projects/[projectId]/reports/[reportId]` 补传 `healthWithPending` / `cpiWithPending` 至 `evaluateReportRagOverride`，消除与 `POST` 的校验差异 |
+
+---
+
+## 5. v1.3 Delta API 与产品契约汇总（PR #30 ~ PR #35 — ✅ 已交付）
+
+| PR | 变更范围 | 核心契约变化 |
+| :---: | :--- | :--- |
+| **#30 / #35** | 公开使用手册 `/guide` | 新增免登录静态页 `/guide`（不查库、不重定向已登录用户），支持 `/login?demo=owner\|pmo\|pm\|dev`（兼容 `?demo=1`）分角色预填；严格 4 档字号回归测试锁死，A4 打印自动全展开三角色/矩阵/FAQ |
+| **#31** | EVM / 行级关账 / 休假 / CPM | `computeProjectEvm` 接入 `autoLaborCosting`、`PV`/`EV` 统一 `LIVE_BAC` 并增补只读 `baselinePv`/`baselineEv`/`budgetDeltaFromBaseline`、`EV=0 ∧ AC>0` 取 `EAC=AC+BAC`；工时关账统一按 `workDate`（冻结行跳过可编辑校验防死锁）；休假周统一 `computeUtilizationPct`（`999%`）；`/dashboard` 排除终态并叠加日历；CPM 根任务逻辑 `ES=0`、`ON_HOLD` 恢复同步顺延项目 `endDate` |
+| **#32** | 治理侧门 / 终态锁 / 导出 RBAC | `PATCH /projects/[projectId]` 非同值切 `GREEN` 校验 `ragOverrideReason`（缺理由 `400 ANTI_WATERMELON_OVERRIDE_REQUIRED`）；`deliverables` 禁非管理者解绑/换绑/改已批/删已关联或 `SUBMITTED`/`APPROVED`（`403` + 空串归一 `null` + 审计）；`raid` 禁删 `SUBMITTED`/`APPROVED`/`IMPLEMENTED` `CHANGE` 或被引用项（`409` + 事务复检 + `RAID_DELETED`）；终态项目锁定 10 个任务/依赖/交付物路由文件（`403`，`RAID` 豁免）；`/api/v1/exports` 收紧全数据集 RBAC、防总工时侧信道、财务工时按 `CAPEX`/`OPEX` 拆行 |
+| **#33** | 全屏模式 / UTC 日期 / 前端闭环 | WBS/甘特/看板 `F` 键全屏（`z-40`、`Esc` 防误关）；`src/lib/date-key.ts` 全局替换 14 组件纯日期格式化；`ProjectOverrideDialog` 对接 `409`/`400`；`buildTimesheetSaveEntries` 纯函数原样回传冻结行，矩阵按单元格冻结；休假冲突徽标、财务 Tab 即时刷新、`/my-tasks?taskId=` |
+| **#34** | 角色分组导航与差异化工作台 | `(app)/layout.tsx` 并行注入 `pendingDemands`/`pendingChanges`/`pendingTimesheets` 角标；`navigation.ts` 驱动 6 级角色分组降噪导航；`dashboard-role.ts` 驱动投资人/PMO/PM/成员 4 套差异化工作台视角，止损卡统一 `decision.killList.length`（`ACTIVE`/`ON_HOLD` + `needsKillReview`） |

@@ -19,7 +19,7 @@ description: OrbitPlan 仓库级工程红线、跨工具协作契约与部署不
 
 ## 3. 角色与目录边界
 - **规约 / 总控（`docs/spec-*`）**：仅改 `docs/specs/**` 与 `AGENTS.md`，不改业务代码与依赖。
-- **业务开发（`feat/*` / `fix/*`）**：后端变更限 `prisma/**`、`src/lib/**`、`src/app/api/**`、`src/types/domain.ts` 及对应单测；前端变更限 `src/components/**`、`src/app/(app)/**`、`messages/**`。同一批次禁止两个代理修改同一批文件。
+- **业务开发（`feat/*` / `fix/*`）**：后端变更限 `prisma/**`、`src/lib/**`、`src/app/api/**`、`src/types/domain.ts` 及对应单测；前端变更限 `src/components/**`、`src/app/(app)/**`、`src/app/{page,login/page,register/page,guide/page}.tsx`、`src/app/globals.css`、`messages/**`（公开页与全局样式仅在任务明确涉及时修改，避免无关越界）。同一批次禁止两个代理修改同一批文件。
 - **QA 验收（`test/qa-*`）**：仅改 `e2e/**`、`src/**/__tests__/**`、`playwright.config.ts`、`docs/specs/qa-reports/**`，**严禁修改任何业务实现代码**；发现缺陷记录复现步骤与 AC 编号交开发修复。
 
 ## 4. 代码规模与锁文件红线（防 CI 炸裂）
@@ -30,5 +30,5 @@ description: OrbitPlan 仓库级工程红线、跨工具协作契约与部署不
 - **密钥零泄露**：严禁将 `.env` / `.env.local`、`DATABASE_URL`、`DIRECT_URL`、`AUTH_SECRET`、`NEON_API_KEY` 等敏感值打印到终端、日志、聊天或提交至 Git；不要向第三方工具暴露生产数据库连接串或密钥。
 - **Vercel + Neon 运维要点**：
   - 计算节点须与 Neon 数据库同区（生产库在 `aws-ap-southeast-1` 新加坡，`vercel.json` 与 Vercel Function Region 保持 `sin1`）。
-  - `npm run build` 仅执行 `prisma generate && next build`，**不会**自动执行迁移；凡新增 `prisma/migrations/**`，合并后须显式对 Neon 执行 `npx prisma migrate deploy`。
+  - `npm run build` 仅执行 `prisma generate && next build`，**不会**自动执行迁移；凡新增 `prisma/migrations/**`，须按零中断顺序**先对 Neon 执行 `npx prisma migrate deploy`（确认 `up to date`），再合并 PR**。
 - **体感性能基线**：新增动态路由组须配套 `loading.tsx` 骨架屏（遵循语义 CSS 变量，兼容 Light/Dark）；服务端鉴权查询须保持单次请求内去重（避免 layout 与子页面重复查库）。
