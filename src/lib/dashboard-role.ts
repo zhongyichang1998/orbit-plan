@@ -38,6 +38,14 @@ function isCritical(pf: ProjectFinancialSummaryDTO): boolean {
   return effectiveCpiWithPending(pf) < KILL_CPI_THRESHOLD || pf.evm.health === "CRITICAL" || pf.evm.healthWithPending === "CRITICAL";
 }
 
+function isInFlight(pf: ProjectFinancialSummaryDTO): boolean {
+  return pf.project.status === "ACTIVE" || pf.project.status === "ON_HOLD";
+}
+
+function isKillReviewCandidate(pf: ProjectFinancialSummaryDTO): boolean {
+  return Boolean(pf.needsKillReview) || isCritical(pf);
+}
+
 export interface InvestorKillListItem {
   projectId: string; code: string; name: string; cpiWithPending: number;
   health: EvmHealth; healthWithPending?: EvmHealth; reasons: string[];
@@ -62,9 +70,9 @@ export function summarizeInvestorDecisions(input: {
   const pending = input.pendingDemands.filter((d) => isPendingDemandStatus(d.status));
   const active = input.projectFinancials.filter(isActiveFinancial);
   const totalAcWithPending = active.reduce((sum, pf) => sum + (pf.evm.acWithPending ?? pf.evm.ac), 0);
-  const killList: InvestorKillListItem[] = active.filter(isCritical).map((pf) => {
+  const killList: InvestorKillListItem[] = active.filter((pf) => isInFlight(pf) && isKillReviewCandidate(pf)).map((pf) => {
     const cpiWithPending = effectiveCpiWithPending(pf);
-    const reasons: string[] = [];
+    const reasons: string[] = [...(pf.killReviewReasons ?? [])];
     if (cpiWithPending < KILL_CPI_THRESHOLD) reasons.push(`含待批 CPI ${cpiWithPending.toFixed(2)} < ${KILL_CPI_THRESHOLD}`);
     if (pf.evm.health === "CRITICAL" || pf.evm.healthWithPending === "CRITICAL") reasons.push("健康度严重偏差");
     return {

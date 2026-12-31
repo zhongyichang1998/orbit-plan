@@ -28,7 +28,7 @@ export function SidebarNav(props: SidebarNavProps) {
     onRequestCreate, onBeforeNavigate, onNavigate, onOpenPalette,
     onToggleCollapsed, onCloseMobile, onLogout,
   } = props;
-const tBrand = useTranslations("brand");
+  const tBrand = useTranslations("brand");
   const tNav = useTranslations("nav");
   const tShell = useTranslations("shell");
 

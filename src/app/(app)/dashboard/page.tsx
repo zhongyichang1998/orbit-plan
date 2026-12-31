@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -21,10 +22,22 @@ export default async function DashboardPage() {
   if (!auth) redirect("/login");
 
   const workspaceId = auth.activeWorkspace.id;
+  const ownProjectScope = auth.permissions.canManagePortfolio
+    ? {}
+    : {
+        OR: [
+          { ownerId: auth.user.id },
+          { projectMembers: { some: { userId: auth.user.id } } },
+        ],
+      };
+  const pendingChangeWhere: Prisma.RaidItemWhereInput = {
+    type: "CHANGE" as const,
+    changeApprovalStatus: "SUBMITTED" as const,
+    project: { workspaceId, status: { notIn: ["CANCELLED", "ARCHIVED"] } },
+  };
 
   const [
     projectsRaw,
-    allTasksCount,
     upcomingMilestonesRaw,
     myTasksRaw,
     highRaidRaw,
@@ -36,6 +49,7 @@ export default async function DashboardPage() {
     userTimeOffsRaw,
     ppmOverview,
     pendingChangeItemsRaw,
+    pendingChangeCount,
     myProjectsRaw,
   ] = await Promise.all([
     prisma.project.findMany({
@@ -46,12 +60,9 @@ export default async function DashboardPage() {
       },
       orderBy: [{ updatedAt: "desc" }],
     }),
-    prisma.wbsTask.count({
-      where: { project: { workspaceId }, type: { not: "PHASE" } },
-    }),
     prisma.wbsTask.findMany({
       where: {
-        project: { workspaceId, status: { notIn: ["CANCELLED", "ARCHIVED"] } },
+        project: { workspaceId, status: { notIn: ["CANCELLED", "ARCHIVED"] }, ...ownProjectScope },
         type: "MILESTONE",
         status: { not: "DONE" },
       },
@@ -78,7 +89,7 @@ export default async function DashboardPage() {
     }),
     prisma.raidItem.findMany({
       where: {
-        project: { workspaceId, status: { notIn: ["CANCELLED", "ARCHIVED"] } },
+        project: { workspaceId, status: { notIn: ["CANCELLED", "ARCHIVED"] }, ...ownProjectScope },
         status: { in: ["OPEN", "IN_PROGRESS"] },
         severity: { in: ["HIGH", "CRITICAL"] },
       },
@@ -134,11 +145,7 @@ export default async function DashboardPage() {
     }),
     loadWorkspacePpmOverview(workspaceId),
     prisma.raidItem.findMany({
-      where: {
-        type: "CHANGE",
-        changeApprovalStatus: "SUBMITTED",
-        project: { workspaceId, status: { notIn: ["CANCELLED", "ARCHIVED"] } },
-      },
+      where: pendingChangeWhere,
       include: {
         owner: { select: { id: true, name: true, email: true } },
         project: { select: { id: true, code: true, name: true } },
@@ -146,6 +153,7 @@ export default async function DashboardPage() {
       orderBy: { updatedAt: "desc" },
       take: 8,
     }),
+    prisma.raidItem.count({ where: pendingChangeWhere }),
     prisma.project.findMany({
       where: {
         workspaceId,
@@ -159,8 +167,6 @@ export default async function DashboardPage() {
   ]);
 
   const projects = projectsRaw.map(serializeProject);
-  const activeProjects = projects.filter((p) => p.status === "ACTIVE");
-  const avgProgress = ppmOverview.summary.avgProgress;
   const upcomingMilestones = upcomingMilestonesRaw.map(serializeWbsTask);
   const myTasks = myTasksRaw.map(serializeWbsTask);
   const highRaidItems = highRaidRaw.map(serializeRaidItem);
@@ -191,9 +197,6 @@ export default async function DashboardPage() {
       workspaceRole={auth.activeWorkspace.role}
       canManagePortfolio={auth.permissions.canManagePortfolio}
       projects={projects}
-      activeProjectCount={activeProjects.length}
-      allTasksCount={allTasksCount}
-      avgProgress={avgProgress}
       upcomingMilestones={upcomingMilestones}
       myTasks={myTasks}
       highRaidItems={highRaidItems}
@@ -205,7 +208,7 @@ export default async function DashboardPage() {
       pendingDemands={pendingDemandsAll.slice(0, 6)}
       pendingDemandBudgetTotal={pendingDemandBudgetTotal}
       pendingChanges={pendingChanges}
-      pendingChangeCount={pendingChanges.length}
+      pendingChangeCount={pendingChangeCount}
       summary={ppmOverview.summary}
       projectFinancials={ppmOverview.projectFinancials}
     />

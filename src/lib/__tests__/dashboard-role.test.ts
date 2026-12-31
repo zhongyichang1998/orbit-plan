@@ -24,6 +24,8 @@ function makeFinancial(input: {
   healthWithPending?: "HEALTHY" | "WATCH" | "CRITICAL";
   unestimatedLeafCount?: number;
   baselineBac?: number | null;
+  needsKillReview?: boolean;
+  killReviewReasons?: string[];
 }): ProjectFinancialSummaryDTO {
   return {
     project: {
@@ -43,6 +45,8 @@ function makeFinancial(input: {
       baselineBac: input.baselineBac === undefined ? 1000 : input.baselineBac,
     },
     highRaidCount: 0,
+    needsKillReview: input.needsKillReview,
+    killReviewReasons: input.killReviewReasons,
   } as unknown as ProjectFinancialSummaryDTO;
 }
 
@@ -150,6 +154,39 @@ describe("v1.3-3 投资人三件事汇总（投不投 / 投多少 / 是否接着
     expect(result.killList[0].health).toBe("HEALTHY");
     expect(result.killList[1].healthWithPending).toBe("CRITICAL");
     expect(result.killList[2].reasons).toContain("健康度严重偏差");
+  });
+
+  it("仅 needsKillReview（SPI<0.75 / 未关闭 CRITICAL RAID，但 CPI 正常）的 ACTIVE 项目也必进止损清单，并保留复核原因", () => {
+    const result = summarizeInvestorDecisions({
+      pendingDemands: [],
+      summary: baseSummary,
+      projectFinancials: [
+        makeFinancial({
+          id: "spiOnly",
+          cpiWithPending: 0.96,
+          health: "WATCH",
+          needsKillReview: true,
+          killReviewReasons: ["SPI 0.62 < 0.75", "存在未关闭 CRITICAL 级 RAID"],
+        }),
+      ],
+    });
+    expect(result.killList.map((item) => item.projectId)).toEqual(["spiOnly"]);
+    expect(result.killList[0].reasons).toContain("SPI 0.62 < 0.75");
+    expect(result.killList[0].reasons).toContain("存在未关闭 CRITICAL 级 RAID");
+  });
+
+  it("仅 ACTIVE / ON_HOLD 进入止损清单，COMPLETED 与 PLANNING 即便 CPI 偏差也不计入", () => {
+    const result = summarizeInvestorDecisions({
+      pendingDemands: [],
+      summary: baseSummary,
+      projectFinancials: [
+        makeFinancial({ id: "active", cpiWithPending: 0.6, status: "ACTIVE" }),
+        makeFinancial({ id: "onHold", cpiWithPending: 0.9, status: "ON_HOLD", needsKillReview: true }),
+        makeFinancial({ id: "done", cpiWithPending: 0.5, status: "COMPLETED", needsKillReview: true }),
+        makeFinancial({ id: "planning", cpiWithPending: 0.5, status: "PLANNING", needsKillReview: true }),
+      ],
+    });
+    expect(result.killList.map((item) => item.projectId)).toEqual(["active", "onHold"]);
   });
 });
 

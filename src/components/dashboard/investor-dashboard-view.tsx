@@ -26,7 +26,8 @@ export function InvestorDashboardView(props: DashboardViewProps) {
     [pendingDemands, summary, projectFinancials, pendingDemandBudgetTotal]
   );
   const topDemands = pendingDemands.slice(0, 4);
-  const killCount = Math.max(decision.killList.length, summary.killReviewCount ?? 0);
+  const killCount = decision.killList.length;
+  const hiddenKillCount = Math.max(0, killCount - 4);
 
   return (
     <div className="space-y-[var(--density-gap)]">
@@ -152,6 +153,11 @@ export function InvestorDashboardView(props: DashboardViewProps) {
                 </div>
               </Link>
             ))}
+            {hiddenKillCount > 0 ? (
+              <Link href="/portfolios" className="block rounded-xl border border-dashed border-[var(--status-danger-border)] px-3 py-2 text-xs font-medium text-[var(--status-danger)] transition-colors hover:bg-[var(--status-danger-bg)]">
+                另有 {hiddenKillCount} 项需止损复核，前往组合看板查看全部 →
+              </Link>
+            ) : null}
           </div>
           <Link href="/portfolios" className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--primary)] hover:underline">
             复核止损清单 <ArrowRight className="h-3.5 w-3.5" />

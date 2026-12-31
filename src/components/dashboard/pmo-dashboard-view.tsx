@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   AlertTriangle, ArrowRight, ClipboardCheck, Clock, Diamond, FileCheck2, Gauge, PieChart, ShieldCheck,
 } from "lucide-react";
@@ -20,6 +20,7 @@ export function PmoDashboardView(props: DashboardViewProps) {
     highRaidItems, upcomingMilestones,
   } = props;
   const locale = useLocale();
+  const tDomain = useTranslations("domain");
   const redlines = React.useMemo(
     () => summarizePmoRedlines({ pendingChangeCount, projectFinancials, portfolios: summary.portfolios }),
     [pendingChangeCount, projectFinancials, summary.portfolios]
@@ -86,14 +87,19 @@ export function PmoDashboardView(props: DashboardViewProps) {
 
           <section className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold text-[var(--foreground)]">待批变更单 ({pendingChanges.length})</h3>
-              <Link href="/projects" className="text-xs font-medium text-[var(--primary)] hover:underline">进入项目</Link>
+              <h3 className="text-xs font-semibold text-[var(--foreground)]">待批变更单 ({pendingChangeCount})</h3>
+              <span className="flex items-center gap-2">
+                {pendingChangeCount > pendingChanges.length ? (
+                  <span className="text-[11px] text-[var(--subtle-foreground)]">显示最近 {pendingChanges.length} 条</span>
+                ) : null}
+                <Link href="/projects" className="text-xs font-medium text-[var(--primary)] hover:underline">进入项目</Link>
+              </span>
             </div>
             {pendingChanges.length === 0 ? (
               <p className="rounded-xl border border-dashed border-[var(--border)] px-3 py-2.5 text-xs text-[var(--muted-foreground)]">
                 当前没有待审批的变更单
               </p>
-            ) : pendingChanges.slice(0, 4).map((change) => (
+            ) : pendingChanges.map((change) => (
               <Link
                 key={change.id}
                 href={`/projects/${change.projectId}?tab=raid`}
@@ -198,7 +204,7 @@ export function PmoDashboardView(props: DashboardViewProps) {
                   </div>
                 </div>
                 <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium", IMPACT_STYLES[item.severity])}>
-                  {item.severity}
+                  {tDomain(`impactLevels.${item.severity}`)}
                 </span>
               </Link>
             ))}

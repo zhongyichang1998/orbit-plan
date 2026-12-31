@@ -133,10 +133,16 @@ export function AppShell({
 
   const activeNavLabel = React.useMemo(() => {
     const matched = flatItems.find((item) => isNavItemActive(pathname, item.href));
-    return (
-      (matched ? resolveLabel(matched) : undefined) ??
-      (pathname.startsWith("/projects/") ? tNav("projectWorkspace") : tNav("workspace"))
-    );
+    if (matched) return resolveLabel(matched);
+    if (pathname.startsWith("/projects/")) return tNav("projectWorkspace");
+    const fallbackEntries: Array<[string, string]> = [
+      ["/settings/members", "members"],
+      ["/portfolios", "portfolios"],
+      ["/governance", "governance"],
+      ["/resources", "resources"],
+    ];
+    const fallback = fallbackEntries.find(([prefix]) => pathname.startsWith(prefix));
+    return fallback ? tNav(fallback[1]) : tNav("workspace");
   }, [flatItems, pathname, resolveLabel, tNav]);
 
   const handleNavigate = (href: string, active: boolean) => {

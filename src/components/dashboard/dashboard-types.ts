@@ -14,9 +14,6 @@ export interface DashboardViewProps {
   workspaceRole: WorkspaceRole;
   canManagePortfolio: boolean;
   projects: ProjectDTO[];
-  activeProjectCount: number;
-  allTasksCount: number;
-  avgProgress: number;
   upcomingMilestones: WbsTaskDTO[];
   myTasks: WbsTaskDTO[];
   highRaidItems: RaidItemDTO[];
