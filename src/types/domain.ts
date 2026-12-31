@@ -1081,11 +1081,19 @@ export interface EvmMetricsDTO {
   nonBillableLaborCost?: number;
   pendingLaborCost: number;
   manualCostTotal: number;
+  /** 当项目关闭自动人工计价（autoLaborCosting = false）时为 false，人工成本不再计入 AC */
+  autoLaborCosting?: boolean;
   schedulePlannedPct: number;
   pvBasis?: "BASELINE" | "WBS" | "LINEAR" | "FROZEN";
   pvFrozen?: boolean;
   baselineBac?: number | null;
   pvBacSource?: "BASELINE_BAC" | "LIVE_BAC";
+  /** 基线口径 PV 只读对比值：baselineBac * schedulePlannedPct */
+  baselinePv?: number | null;
+  /** 基线口径 EV 只读对比值：baselineBac * clampedProgress */
+  baselineEv?: number | null;
+  /** 实时 BAC 相对基线 BAC 的预算增减：bac - baselineBac */
+  budgetDeltaFromBaseline?: number | null;
   acWithPending?: number;
   cpiWithPending?: number;
   cvWithPending?: number;

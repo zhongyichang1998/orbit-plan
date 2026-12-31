@@ -100,18 +100,6 @@ function computeTaskDuration(
   return Math.max(1, diffUtcDays(e, s) + 1);
 }
 
-function computeWorkingOffset(
-  origin: Date,
-  target: Date,
-  index: CalendarIndex,
-  respectWeekends: boolean
-): number {
-  if (target.getTime() <= origin.getTime()) return 0;
-  return countWorkingDaysInclusive(origin, addUtcDays(target, -1), index, {
-    respectWeekends,
-  });
-}
-
 function isConstraintViolated(
   dep: CpmInputDependency,
   pred: CpmInputTask,
@@ -292,29 +280,16 @@ export function computeCriticalPath(
     };
   }
 
-  // Anchor origin date to minimum start date across executable tasks
-  const startTimestamps = executableTasks
-    .map((t) => toUtcDay(t.startDate)?.getTime())
-    .filter((ts): ts is number => typeof ts === "number");
-  const originDate =
-    startTimestamps.length > 0
-      ? new Date(Math.min(...startTimestamps))
-      : toUtcDay(new Date())!;
-
   const durationMap = new Map<string, number>();
   const esMap = new Map<string, number>();
   const efMap = new Map<string, number>();
 
+  // 纯逻辑网络早开工（ES = 0）：不再用 scheduledOffset 锚定无前置任务，
+  // 避免末尾无依赖短任务 totalFloat = 0 被误标为关键路径
   for (const t of executableTasks) {
     const dur = computeTaskDuration(t, useCalendar, index, respectWeekends);
     durationMap.set(t.id, dur);
-    const start = toUtcDay(t.startDate);
-    const scheduledOffset = start
-      ? useCalendar
-        ? computeWorkingOffset(originDate, start, index, respectWeekends)
-        : Math.max(0, diffUtcDays(start, originDate))
-      : 0;
-    esMap.set(t.id, scheduledOffset);
+    esMap.set(t.id, 0);
   }
 
   // Forward pass

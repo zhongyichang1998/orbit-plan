@@ -6,8 +6,10 @@ import { loadWorkspaceRateMap } from "@/lib/project-finance";
 import { serializeTimesheet } from "@/lib/serializers";
 import {
   deriveOverallTimesheetStatus,
+  formatUtcDateKey,
   validateTimesheetTransition,
 } from "@/lib/timesheet";
+import { findFirstClosedWorkDate } from "@/lib/timesheets/close-lock";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import { canApproveProjectTimesheet } from "@/lib/project-access";
 import { isProjectTimesheetLocked } from "@/lib/timesheets/schemas";
@@ -91,17 +93,24 @@ export async function POST(
       where: { id: workspaceId },
       select: { financialClosedThrough: true },
     });
-    if (
-      workspaceRow?.financialClosedThrough &&
-      existing.weekStart.getTime() <= workspaceRow.financialClosedThrough.getTime()
-    ) {
+    const financialClosedThrough = workspaceRow?.financialClosedThrough ?? null;
+
+    // 财务关账锁按明细行 workDate 校验：仅拦截本次操作实际涉及的关账明细，
+    // 同一周内仅含开放期（workDate > 关账截止）明细的项目分片可正常流转。
+    const assertNoClosedEntries = (
+      scopedEntries: typeof existing.entries
+    ): NextResponse | null => {
+      const closedHit = findFirstClosedWorkDate(scopedEntries, financialClosedThrough);
+      if (!closedHit || !financialClosedThrough) return null;
       return NextResponse.json(
         {
-          error: `该周处于已财务关账期间（截止 ${workspaceRow.financialClosedThrough.toISOString().slice(0, 10)}），不可提交、审批或冲红重开`,
+          error: `明细 ${formatUtcDateKey(closedHit)} 处于已财务关账期间（截止 ${formatUtcDateKey(
+            financialClosedThrough
+          )}），不可提交、审批、撤回或冲红重开`,
         },
         { status: 403 }
       );
-    }
+    };
 
     const isOwner = existing.userId === auth.user.id;
     const isPmoPlus = auth.permissions.canManagePortfolio;
@@ -114,6 +123,10 @@ export async function POST(
       if (!slice) {
         return NextResponse.json({ error: "未找到该项目的工时审批分片" }, { status: 404 });
       }
+      const projectClosedGate = assertNoClosedEntries(
+        existing.entries.filter((e) => e.projectId === projectId)
+      );
+      if (projectClosedGate) return projectClosedGate;
       if (
         (action === "SUBMIT" || action === "APPROVE") &&
         isProjectTimesheetLocked(slice.project.status, auth.activeWorkspace.type)
@@ -223,6 +236,12 @@ export async function POST(
       if (targetProjects.length === 0) {
         return NextResponse.json({ error: "当前周暂无可提交的草稿或驳回项目工时" }, { status: 400 });
       }
+      const submitClosedGate = assertNoClosedEntries(
+        existing.entries.filter((e) =>
+          targetProjects.some((t) => t.projectId === e.projectId)
+        )
+      );
+      if (submitClosedGate) return submitClosedGate;
       for (const slice of targetProjects) {
         if (isProjectTimesheetLocked(slice.project.status, auth.activeWorkspace.type)) {
           return NextResponse.json(
@@ -286,6 +305,12 @@ export async function POST(
       if (submittedSlices.length === 0) {
         return NextResponse.json({ error: "仅待审批状态的项目工时可撤回" }, { status: 400 });
       }
+      const recallClosedGate = assertNoClosedEntries(
+        existing.entries.filter((e) =>
+          submittedSlices.some((s) => s.projectId === e.projectId)
+        )
+      );
+      if (recallClosedGate) return recallClosedGate;
       const updated = await prisma.$transaction(async (tx) => {
         await tx.timesheetProjectApproval.updateMany({
           where: { id: { in: submittedSlices.map((s) => s.id) } },

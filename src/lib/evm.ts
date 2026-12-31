@@ -155,6 +155,12 @@ export function computeTimePhasedPlannedPct(
  * manual cost entries, and approved labor cost derived from timesheets.
  * PV priority: Active Baseline tasks -> Leaf WBS schedule -> Project start/end linear.
  * When `isOnHold` is true, PV accrual freezes at `pausedAt`.
+ *
+ * - PV/EV share the same live BAC basis (`pvBacSource = "LIVE_BAC"`); `baselineBac`
+ *   is kept read-only for comparison (`baselinePv` / `baselineEv` / `budgetDeltaFromBaseline`).
+ * - `autoLaborCosting = false` keeps labor cost statistics out of AC (outsourced projects).
+ * - EAC follows PMBOK fallbacks: `ac = 0 -> bac`; `ev = 0 && ac > 0 -> ac + bac`;
+ *   otherwise `bac / cpi`.
  */
 export function computeProjectEvm(input: {
   budgetLines: Array<{ type: BudgetType; category: BudgetCategory; plannedAmount: number }>;
@@ -165,6 +171,8 @@ export function computeProjectEvm(input: {
   billableLaborCost?: number;
   nonBillableLaborCost?: number;
   pendingLaborCost?: number;
+  /** 关闭自动人工计价（外包/总包项目）时传 false：人工成本仅统计展示，不计入 AC，默认 true */
+  autoLaborCosting?: boolean;
   progressPct: number;
   startDate?: Date | string | null;
   endDate?: Date | string | null;
@@ -220,10 +228,13 @@ export function computeProjectEvm(input: {
   const billableLaborCost = Math.max(0, input.billableLaborCost ?? approvedLaborCost);
   const nonBillableLaborCost = Math.max(0, input.nonBillableLaborCost ?? 0);
   const pendingLaborCost = Math.max(0, input.pendingLaborCost ?? 0);
+  const autoLaborCosting = input.autoLaborCosting !== false;
 
-  capexActual += approvedCapexLaborCost;
-  opexActual += approvedOpexLaborCost;
-  actualByCat.set("LABOR", (actualByCat.get("LABOR") ?? 0) + approvedLaborCost);
+  if (autoLaborCosting) {
+    capexActual += approvedCapexLaborCost;
+    opexActual += approvedOpexLaborCost;
+    actualByCat.set("LABOR", (actualByCat.get("LABOR") ?? 0) + approvedLaborCost);
+  }
 
   const effectiveAsOf = input.isOnHold
     ? (input.pausedAt ?? input.fallbackPausedAt ?? input.startDate ?? input.asOfDate ?? new Date())
@@ -256,19 +267,23 @@ export function computeProjectEvm(input: {
     typeof input.baselineBac === "number" && input.baselineBac > 0
       ? round2(input.baselineBac)
       : null;
-  const pvBacSource: "BASELINE_BAC" | "LIVE_BAC" =
-    baselineBac !== null ? "BASELINE_BAC" : "LIVE_BAC";
+  // PV 与 EV 严格使用同一实时 BAC 口径，追加预算后未重设基线时 SPI 仍等于 progress / schedulePlannedPct
+  const pvBacSource: "BASELINE_BAC" | "LIVE_BAC" = "LIVE_BAC";
   const ac = round2(capexActual + opexActual);
   const clampedProgress = Math.max(0, Math.min(100, input.progressPct)) / 100;
 
-  const pv = round2((baselineBac ?? bac) * schedulePlannedPct);
+  const pv = round2(bac * schedulePlannedPct);
   const ev = round2(bac * clampedProgress);
   const cv = round2(ev - ac);
   const sv = round2(ev - pv);
 
+  const baselinePv = baselineBac !== null ? round2(baselineBac * schedulePlannedPct) : null;
+  const baselineEv = baselineBac !== null ? round2(baselineBac * clampedProgress) : null;
+  const budgetDeltaFromBaseline = baselineBac !== null ? round2(bac - baselineBac) : null;
+
   const cpi = ac === 0 ? 1 : roundRatio(ev / ac);
   const spi = pv === 0 ? 1 : roundRatio(ev / pv);
-  const acWithPending = round2(ac + pendingLaborCost);
+  const acWithPending = autoLaborCosting ? round2(ac + pendingLaborCost) : ac;
   const cpiWithPending = acWithPending === 0 ? 1 : roundRatio(ev / acWithPending);
   const cvWithPending = round2(ev - acWithPending);
   const pendingLaborSharePct =
@@ -278,7 +293,9 @@ export function computeProjectEvm(input: {
         ? 100
         : 0;
 
-  const eac = ac === 0 || cpi <= 0 ? bac : round2(bac / cpi);
+  // PMBOK 兜底：ac === 0 时 eac = bac；零进度已支出（ev === 0 且 ac > 0）时
+  // eac = AC + (BAC - EV) = ac + bac，如实暴露穿仓（vac = -ac），而不是掩盖成 vac = 0
+  const eac = ac === 0 ? bac : ev === 0 ? round2(ac + bac) : round2(bac / cpi);
   const etc = round2(Math.max(0, eac - ac));
   const vac = round2(bac - eac);
   const remainingFunds = bac - ac;
@@ -326,11 +343,15 @@ export function computeProjectEvm(input: {
     pendingLaborCost: round2(pendingLaborCost),
     pendingLaborSharePct,
     manualCostTotal: round2(manualCostTotal),
+    autoLaborCosting,
     schedulePlannedPct,
     pvBasis,
     pvFrozen: Boolean(input.isOnHold),
     baselineBac,
     pvBacSource,
+    baselinePv,
+    baselineEv,
+    budgetDeltaFromBaseline,
     pv,
     ev,
     ac,

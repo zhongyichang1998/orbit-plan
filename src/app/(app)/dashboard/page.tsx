@@ -31,6 +31,8 @@ export default async function DashboardPage() {
     membersRaw,
     profilesRaw,
     allocationsRaw,
+    workspaceHolidaysRaw,
+    userTimeOffsRaw,
     ppmOverview,
   ] = await Promise.all([
     prisma.project.findMany({
@@ -46,7 +48,7 @@ export default async function DashboardPage() {
     }),
     prisma.wbsTask.findMany({
       where: {
-        project: { workspaceId },
+        project: { workspaceId, status: { notIn: ["CANCELLED", "ARCHIVED"] } },
         type: "MILESTONE",
         status: { not: "DONE" },
       },
@@ -59,7 +61,7 @@ export default async function DashboardPage() {
     }),
     prisma.wbsTask.findMany({
       where: {
-        project: { workspaceId },
+        project: { workspaceId, status: { notIn: ["CANCELLED", "ARCHIVED"] } },
         assigneeId: auth.user.id,
         type: { not: "PHASE" },
         status: { not: "DONE" },
@@ -73,7 +75,7 @@ export default async function DashboardPage() {
     }),
     prisma.raidItem.findMany({
       where: {
-        project: { workspaceId },
+        project: { workspaceId, status: { notIn: ["CANCELLED", "ARCHIVED"] } },
         status: { in: ["OPEN", "IN_PROGRESS"] },
         severity: { in: ["HIGH", "CRITICAL"] },
       },
@@ -119,6 +121,14 @@ export default async function DashboardPage() {
         user: { select: { id: true, name: true, email: true } },
       },
     }),
+    prisma.workspaceHoliday.findMany({
+      where: { workspaceId },
+      select: { date: true, name: true, isWorkday: true },
+    }),
+    prisma.userTimeOff.findMany({
+      where: { workspaceId },
+      select: { userId: true, startDate: true, endDate: true, reason: true },
+    }),
     loadWorkspacePpmOverview(workspaceId),
   ]);
 
@@ -139,7 +149,8 @@ export default async function DashboardPage() {
   const currentWeekHeatmap = computeCapacityHeatmap(
     resourceProfiles,
     allocationsRaw.map(serializeAllocation),
-    buildWeekBuckets(new Date(), 1)
+    buildWeekBuckets(new Date(), 1),
+    { holidays: workspaceHolidaysRaw, timeOffs: userTimeOffsRaw }
   );
 
   return (

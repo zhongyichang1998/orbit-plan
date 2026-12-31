@@ -6,6 +6,11 @@ import {
   formatUtcDateKey,
   normalizeWeekStart,
 } from "@/lib/timesheet";
+import {
+  closedEntriesArePreserved,
+  collectPreservedClosedEntries,
+  isEntryWithinClosedPeriod,
+} from "@/lib/timesheets/close-lock";
 import type { BudgetType, TimesheetDTO, TimesheetStatus } from "@/types/domain";
 import {
   isProjectTimesheetLocked,
@@ -32,7 +37,7 @@ export type EntryValidationResult =
       ok: true;
       mutableEntries: MutableTimesheetEntry[];
       totalHours: number;
-      hoursByMutableProject: Map<string, number>;
+      hoursByProject: Map<string, number>;
     }
   | { ok: false; status: number; error: string };
 
@@ -40,6 +45,8 @@ export function validateAndPrepareTimesheetEntries(params: {
   entries: PutTimesheetEntryInput[];
   lockedProjectIds: Set<string>;
   preservedEntries: Array<{ workDate: Date; hours: number }>;
+  /** 未锁项目但 workDate <= financialClosedThrough 的冻结保留行（数据库现状） */
+  preservedClosedEntries?: MutableTimesheetEntry[];
   projectMap: Map<string, { id: string; name: string; status: string }>;
   taskProjectMap: Map<string, string>;
   weekStartMs: number;
@@ -51,6 +58,7 @@ export function validateAndPrepareTimesheetEntries(params: {
     entries,
     lockedProjectIds,
     preservedEntries,
+    preservedClosedEntries = [],
     projectMap,
     taskProjectMap,
     weekStartMs,
@@ -60,16 +68,47 @@ export function validateAndPrepareTimesheetEntries(params: {
   } = params;
 
   const dailyTotals = new Map<string, number>();
-  for (const pe of preservedEntries) {
+  for (const pe of [...preservedEntries, ...preservedClosedEntries]) {
     const dayKey = formatUtcDateKey(pe.workDate);
     dailyTotals.set(dayKey, round1((dailyTotals.get(dayKey) ?? 0) + pe.hours));
   }
 
   const mutableEntries: MutableTimesheetEntry[] = [];
+  const submittedClosedEntries: MutableTimesheetEntry[] = [];
 
   for (const entry of entries) {
     // Ignore client payload lines for already locked slices (preserved verbatim)
     if (lockedProjectIds.has(entry.projectId)) continue;
+
+    const workDate = toUtcMidnight(entry.workDate);
+    if (!workDate) {
+      return { ok: false, status: 400, error: "存在无效的工时日期" };
+    }
+    if (workDate.getTime() < weekStartMs || workDate.getTime() > weekEndMs) {
+      return { ok: false, status: 400, error: "工时日期必须位于当前填报周内" };
+    }
+
+    const normalized: MutableTimesheetEntry = {
+      projectId: entry.projectId,
+      taskId: entry.taskId || null,
+      workDate,
+      hours: round1(entry.hours),
+      billable: entry.billable ?? true,
+      costType: entry.costType ?? "OPEX",
+      notes: entry.notes || null,
+    };
+
+    // 关账期间明细行 = 冻结保留行候选：跳过项目状态锁/任务归属等可编辑行校验链，
+    // 由末尾 closedEntriesArePreserved 与数据库冻结保留行 1:1 多重集比对兜底
+    // （比对键含 projectId/taskId/workDate/hours/billable/costType 全部口径字段，且冻结行不写库，零注入面），
+    // 避免项目结项/成员变动把必须原样回传的冻结行变成整周保存的硬阻塞。
+    if (
+      financialClosedThrough &&
+      workDate.getTime() <= financialClosedThrough.getTime()
+    ) {
+      submittedClosedEntries.push(normalized);
+      continue;
+    }
 
     const proj = projectMap.get(entry.projectId);
     if (!proj) {
@@ -90,24 +129,8 @@ export function validateAndPrepareTimesheetEntries(params: {
       }
     }
 
-    const workDate = toUtcMidnight(entry.workDate);
-    if (!workDate) {
-      return { ok: false, status: 400, error: "存在无效的工时日期" };
-    }
-    if (workDate.getTime() < weekStartMs || workDate.getTime() > weekEndMs) {
-      return { ok: false, status: 400, error: "工时日期必须位于当前填报周内" };
-    }
-    if (financialClosedThrough && workDate.getTime() <= financialClosedThrough.getTime()) {
-      return {
-        ok: false,
-        status: 403,
-        error: `${formatUtcDateKey(workDate)} 处于已财务关账期间，不可修改`,
-      };
-    }
-
-    const hours = round1(entry.hours);
     const dayKey = formatUtcDateKey(workDate);
-    const nextDayTotal = round1((dailyTotals.get(dayKey) ?? 0) + hours);
+    const nextDayTotal = round1((dailyTotals.get(dayKey) ?? 0) + normalized.hours);
     if (nextDayTotal > 24) {
       return {
         ok: false,
@@ -117,31 +140,33 @@ export function validateAndPrepareTimesheetEntries(params: {
     }
     dailyTotals.set(dayKey, nextDayTotal);
 
-    mutableEntries.push({
-      projectId: entry.projectId,
-      taskId: entry.taskId || null,
-      workDate,
-      hours,
-      billable: entry.billable ?? true,
-      costType: entry.costType ?? "OPEX",
-      notes: entry.notes || null,
-    });
+    mutableEntries.push(normalized);
+  }
+
+  // 财务关账锁：已关账明细必须与数据库冻结保留行逐条一致，任何新增/修改/删除均拒绝
+  if (!closedEntriesArePreserved(submittedClosedEntries, preservedClosedEntries)) {
+    return {
+      ok: false,
+      status: 403,
+      error: `${
+        financialClosedThrough ? formatUtcDateKey(financialClosedThrough) : ""
+      } 及之前的明细处于已财务关账期间，不可新增、修改或删除`,
+    };
   }
 
   const totalHours = round1(
     preservedEntries.reduce((s, e) => s + e.hours, 0) +
+      preservedClosedEntries.reduce((s, e) => s + e.hours, 0) +
       mutableEntries.reduce((s, e) => s + e.hours, 0)
   );
 
-  const hoursByMutableProject = new Map<string, number>();
-  for (const e of mutableEntries) {
-    hoursByMutableProject.set(
-      e.projectId,
-      round1((hoursByMutableProject.get(e.projectId) ?? 0) + e.hours)
-    );
+  // 未锁项目汇总 = 冻结保留关账明细 + 可编辑明细，保证 TimesheetProjectApproval.totalHours 与明细完全一致
+  const hoursByProject = new Map<string, number>();
+  for (const e of [...preservedClosedEntries, ...mutableEntries]) {
+    hoursByProject.set(e.projectId, round1((hoursByProject.get(e.projectId) ?? 0) + e.hours));
   }
 
-  return { ok: true, mutableEntries, totalHours, hoursByMutableProject };
+  return { ok: true, mutableEntries, totalHours, hoursByProject };
 }
 
 export type SaveTimesheetResult =
@@ -176,17 +201,7 @@ export async function saveWeeklyTimesheet(params: {
 
   const workspaceType: "PERSONAL" | "ENTERPRISE" =
     workspaceRow?.type === "PERSONAL" ? "PERSONAL" : "ENTERPRISE";
-
-  if (
-    workspaceRow?.financialClosedThrough &&
-    weekStartMs <= workspaceRow.financialClosedThrough.getTime()
-  ) {
-    return {
-      ok: false,
-      status: 403,
-      error: `该周涉及已财务关账期间（关账截止 ${workspaceRow.financialClosedThrough.toISOString().slice(0, 10)}），不可修改工时`,
-    };
-  }
+  const financialClosedThrough = workspaceRow?.financialClosedThrough ?? null;
 
   const lockedProjectIds = new Set<string>(
     (existing?.projectApprovals ?? [])
@@ -229,9 +244,13 @@ export async function saveWeeklyTimesheet(params: {
   const projectMap = new Map(validProjects.map((p) => [p.id, p]));
 
   // ENTERPRISE reporting member boundary: must be ProjectMember, owner, or PMO+.
+  // 冻结保留行（已关账明细）不参与成员边界校验：历史项目成员变动不应阻断整周保存。
   if (workspaceType === "ENTERPRISE" && !isPmoPlus) {
     const candidateEntries = input.entries.filter(
-      (entry) => !lockedProjectIds.has(entry.projectId) && projectMap.has(entry.projectId)
+      (entry) =>
+        !lockedProjectIds.has(entry.projectId) &&
+        projectMap.has(entry.projectId) &&
+        !isEntryWithinClosedPeriod(entry.workDate, financialClosedThrough)
     );
     const nonOwnerProjectIds = candidateEntries
       .map((entry) => entry.projectId)
@@ -259,16 +278,22 @@ export async function saveWeeklyTimesheet(params: {
   const preservedEntries = (existing?.entries ?? []).filter((e) =>
     lockedProjectIds.has(e.projectId)
   );
+  // 未锁项目但已财务关账的明细行 = 冻结保留行，只能原样保留，绝不允许新增/修改/删除
+  const preservedClosedEntries = collectPreservedClosedEntries(
+    (existing?.entries ?? []).filter((e) => !lockedProjectIds.has(e.projectId)),
+    financialClosedThrough
+  );
 
   const validated = validateAndPrepareTimesheetEntries({
     entries: input.entries,
     lockedProjectIds,
     preservedEntries,
+    preservedClosedEntries,
     projectMap: new Map(validProjects.map((p) => [p.id, p])),
     taskProjectMap: new Map(validTasks.map((t) => [t.id, t.projectId])),
     weekStartMs,
     weekEndMs,
-    financialClosedThrough: workspaceRow?.financialClosedThrough ?? null,
+    financialClosedThrough,
     workspaceType,
   });
 
@@ -276,7 +301,7 @@ export async function saveWeeklyTimesheet(params: {
     return validated;
   }
 
-  const { mutableEntries, totalHours, hoursByMutableProject } = validated;
+  const { mutableEntries, totalHours, hoursByProject } = validated;
 
   const saved = await prisma.$transaction(async (tx) => {
     const ts = await tx.timesheet.upsert({
@@ -296,13 +321,15 @@ export async function saveWeeklyTimesheet(params: {
       select: { id: true },
     });
 
-    // Only wipe/replace unlocked project entries
+    // Only wipe/replace unlocked project entries in the open period;
+    // financially closed rows (workDate <= closedThrough) are never deleted.
     await tx.timesheetEntry.deleteMany({
       where: {
         timesheetId: ts.id,
         ...(lockedProjectIds.size > 0
           ? { projectId: { notIn: Array.from(lockedProjectIds) } }
           : {}),
+        ...(financialClosedThrough ? { workDate: { gt: financialClosedThrough } } : {}),
       },
     });
     if (mutableEntries.length > 0) {
@@ -315,18 +342,19 @@ export async function saveWeeklyTimesheet(params: {
     }
 
     // Sync project-level approval rows for unlocked projects
-    const activeMutableProjectIds = Array.from(hoursByMutableProject.keys());
+    // （含仅剩冻结关账明细的项目，保证 totalHours 与明细汇总完全一致）
+    const activeProjectIds = Array.from(hoursByProject.keys());
     await tx.timesheetProjectApproval.deleteMany({
       where: {
         timesheetId: ts.id,
         status: { in: ["DRAFT", "REJECTED"] },
-        ...(activeMutableProjectIds.length > 0
-          ? { projectId: { notIn: activeMutableProjectIds } }
+        ...(activeProjectIds.length > 0
+          ? { projectId: { notIn: activeProjectIds } }
           : {}),
       },
     });
 
-    for (const [projectId, pHours] of hoursByMutableProject.entries()) {
+    for (const [projectId, pHours] of hoursByProject.entries()) {
       await tx.timesheetProjectApproval.upsert({
         where: { timesheetId_projectId: { timesheetId: ts.id, projectId } },
         create: {
