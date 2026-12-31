@@ -171,6 +171,16 @@ export function classifyUtilization(utilizationPct: number): UtilizationLevel {
   return "OVERLOADED";
 }
 
+/**
+ * Unified utilization percentage (integer) across heatmap cells and conflict detection.
+ * A zero-capacity week (e.g. full-week time off) with any demand reports 999% so the
+ * person is consistently flagged OVERLOADED instead of silently showing 0%.
+ */
+export function computeUtilizationPct(demandHours: number, capacityHours: number): number {
+  if (capacityHours > 0) return Math.round((demandHours / capacityHours) * 100);
+  return demandHours > 0 ? 999 : 0;
+}
+
 export interface CapacityOverlayTaskInput {
   id: string;
   parentId?: string | null;
@@ -347,12 +357,9 @@ export function computeCapacityHeatmap(
       const actualHours = actualBucket?.total ?? 0;
       const actualItems = actualBucket ? Array.from(actualBucket.byProject.values()) : [];
 
-      const utilizationPct =
-        capacityHours > 0 ? Math.round((allocatedHours / capacityHours) * 100) : 0;
-      const taskUtilizationPct =
-        capacityHours > 0 ? Math.round((taskDemandHours / capacityHours) * 100) : 0;
-      const actualUtilizationPct =
-        capacityHours > 0 ? Math.round((actualHours / capacityHours) * 100) : 0;
+      const utilizationPct = computeUtilizationPct(allocatedHours, capacityHours);
+      const taskUtilizationPct = computeUtilizationPct(taskDemandHours, capacityHours);
+      const actualUtilizationPct = computeUtilizationPct(actualHours, capacityHours);
       const level = classifyUtilization(utilizationPct);
 
       if (level === "OVERLOADED") {
@@ -597,8 +604,7 @@ export function detectAllocationConflicts(
       }
 
       const projectedHours = round1(existingHours + candidateHours);
-      const utilizationPct =
-        capacityHours > 0 ? Math.round((projectedHours / capacityHours) * 100) : projectedHours > 0 ? 999 : 0;
+      const utilizationPct = computeUtilizationPct(projectedHours, capacityHours);
 
       if (projectedHours > capacityHours) {
         const candPrev = byProject.get(candidate.projectId);

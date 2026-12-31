@@ -260,8 +260,12 @@ describe("evm financial engine", () => {
     });
 
     expect(evm.baselineBac).toBe(120000);
-    expect(evm.pvBacSource).toBe("BASELINE_BAC");
-    expect(evm.pv).toBe(60000);
+    // PV/EV 统一实时 BAC 口径，基线 BAC 只作只读对比
+    expect(evm.pvBacSource).toBe("LIVE_BAC");
+    expect(evm.pv).toBe(50000);
+    expect(evm.baselinePv).toBe(60000);
+    expect(evm.baselineEv).toBe(120000);
+    expect(evm.budgetDeltaFromBaseline).toBe(-20000);
     expect(evm.bac).toBe(100000);
     expect(evm.ev).toBe(100000);
     expect(evm.ac).toBe(100000);
@@ -288,7 +292,112 @@ describe("evm financial engine", () => {
     });
     expect(live.baselineBac).toBeNull();
     expect(live.pvBacSource).toBe("LIVE_BAC");
+    expect(live.baselinePv).toBeNull();
+    expect(live.baselineEv).toBeNull();
+    expect(live.budgetDeltaFromBaseline).toBeNull();
     expect(live.pendingLaborSharePct).toBe(0);
     expect(live.estimateCoveragePct).toBe(100);
+  });
+
+  it("keeps labor statistics out of AC when autoLaborCosting = false", () => {
+    const base = {
+      budgetLines: [{ type: "OPEX" as const, category: "LABOR" as const, plannedAmount: 300000 }],
+      manualCosts: [{ type: "CAPEX" as const, category: "HARDWARE" as const, amount: 50000 }],
+      approvedLaborCost: 100000,
+      approvedCapexLaborCost: 40000,
+      approvedOpexLaborCost: 60000,
+      billableLaborCost: 70000,
+      nonBillableLaborCost: 30000,
+      pendingLaborCost: 20000,
+      progressPct: 50,
+      startDate: "2026-12-01",
+      endDate: "2026-12-21",
+      asOfDate: "2026-12-11",
+    };
+
+    const auto = computeProjectEvm({ ...base, autoLaborCosting: true });
+    expect(auto.autoLaborCosting).toBe(true);
+    expect(auto.capexActual).toBe(90000); // 50k hardware + 40k CAPEX labor
+    expect(auto.opexActual).toBe(60000);
+    expect(auto.ac).toBe(150000);
+    expect(auto.acWithPending).toBe(170000);
+    expect(auto.byCategory.find((c) => c.category === "LABOR")?.actual).toBe(100000);
+
+    const manual = computeProjectEvm({ ...base, autoLaborCosting: false });
+    expect(manual.autoLaborCosting).toBe(false);
+    // 人工成本仍如实计算并返回供统计展示
+    expect(manual.approvedLaborCost).toBe(100000);
+    expect(manual.approvedCapexLaborCost).toBe(40000);
+    expect(manual.approvedOpexLaborCost).toBe(60000);
+    expect(manual.billableLaborCost).toBe(70000);
+    expect(manual.nonBillableLaborCost).toBe(30000);
+    expect(manual.pendingLaborCost).toBe(20000);
+    // 但不累加进 capexActual / opexActual / actualByCat.LABOR / ac
+    expect(manual.capexActual).toBe(50000);
+    expect(manual.opexActual).toBe(0);
+    expect(manual.ac).toBe(50000);
+    expect(manual.byCategory.find((c) => c.category === "LABOR")?.actual).toBe(0);
+    // 待批工时也不再叠加，避免外包/总包项目被未批工时误触熔断
+    expect(manual.acWithPending).toBe(50000);
+  });
+
+  it("keeps SPI = progress / schedulePlannedPct after budget top-up without re-baselining", () => {
+    const budgetTopUp = {
+      budgetLines: [{ type: "OPEX" as const, category: "VENDOR" as const, plannedAmount: 200000 }],
+      manualCosts: [],
+      approvedLaborCost: 0,
+      baselineBac: 100000,
+      startDate: "2026-12-01",
+      endDate: "2026-12-21",
+    };
+
+    const mid = computeProjectEvm({
+      ...budgetTopUp,
+      progressPct: 50,
+      asOfDate: "2026-12-11", // schedulePlannedPct = 0.5
+    });
+    expect(mid.bac).toBe(200000);
+    expect(mid.pv).toBe(100000);
+    expect(mid.ev).toBe(100000);
+    expect(mid.spi).toBe(1); // 0.5 / 0.5，追加预算不扭曲 SPI
+    expect(mid.budgetDeltaFromBaseline).toBe(100000);
+    expect(mid.baselinePv).toBe(50000);
+
+    const done = computeProjectEvm({
+      ...budgetTopUp,
+      progressPct: 100,
+      asOfDate: "2026-12-31", // schedulePlannedPct = 1
+    });
+    expect(done.pv).toBe(200000);
+    expect(done.ev).toBe(200000);
+    expect(done.spi).toBe(1);
+    expect(done.sv).toBe(0);
+  });
+
+  it("exposes zero-progress overspend via PMBOK EAC/VAC fallback", () => {
+    const stuck = computeProjectEvm({
+      budgetLines: [{ type: "OPEX" as const, category: "VENDOR" as const, plannedAmount: 100000 }],
+      manualCosts: [{ type: "OPEX" as const, category: "VENDOR" as const, amount: 30000 }],
+      approvedLaborCost: 0,
+      progressPct: 0,
+    });
+    expect(stuck.ev).toBe(0);
+    expect(stuck.ac).toBe(30000);
+    expect(stuck.cpi).toBe(0);
+    expect(stuck.eac).toBe(130000); // AC + (BAC - EV)
+    expect(stuck.etc).toBe(100000);
+    expect(stuck.vac).toBe(-30000); // 如实暴露穿仓而不是 vac = 0
+    expect(stuck.health).toBe("CRITICAL");
+
+    const zeroSpend = computeProjectEvm({
+      budgetLines: [{ type: "OPEX" as const, category: "VENDOR" as const, plannedAmount: 100000 }],
+      manualCosts: [],
+      approvedLaborCost: 0,
+      progressPct: 0,
+    });
+    expect(zeroSpend.ac).toBe(0);
+    expect(zeroSpend.eac).toBe(100000); // ac = 0 -> eac = bac
+    expect(zeroSpend.etc).toBe(100000);
+    expect(zeroSpend.vac).toBe(0);
   });
 });

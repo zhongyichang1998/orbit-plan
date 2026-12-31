@@ -553,6 +553,7 @@ export interface ProjectUpdateParsedData {
   programId?: string | null;
   autoScheduleDates?: boolean;
   autoLaborCosting?: boolean;
+  endDate?: string | null;
   shiftIncompleteTasks?: boolean;
   resumeShiftDays?: number;
 }
@@ -691,6 +692,25 @@ export async function applyProjectUpdateTransaction(
         shiftedTaskCount += 1;
       }
       await recalculateProjectRollups(tx, projectId);
+
+      // 未开启自动日期汇总时，项目 endDate 与未完成任务同步顺延 +shiftDays；
+      // 请求显式传 endDate（含置空）时以请求为准，不做顺延
+      if (
+        !existing.autoScheduleDates &&
+        parsedData.autoScheduleDates !== true &&
+        parsedData.endDate === undefined
+      ) {
+        const dateRow = await tx.project.findUnique({
+          where: { id: projectId },
+          select: { endDate: true },
+        });
+        if (dateRow?.endDate) {
+          await tx.project.update({
+            where: { id: projectId },
+            data: { endDate: addUtcDays(toUtcDay(dateRow.endDate)!, shiftDays) },
+          });
+        }
+      }
     }
     shiftedTasksList = await tx.wbsTask.findMany({
       where: { projectId },

@@ -95,6 +95,32 @@ describe("cpm utilities", () => {
     expect(result.criticalDependencyIds).not.toContain("d4");
   });
 
+  it("does not mislabel short independent tail tasks as critical (pure logical ES = 0)", () => {
+    const tasks: CpmInputTask[] = [
+      {
+        id: "long",
+        parentId: null,
+        type: "TASK",
+        startDate: new Date("2027-03-01T00:00:00Z"),
+        endDate: new Date("2027-03-20T00:00:00Z"), // 20d 关键路径
+      },
+      {
+        id: "short-indep",
+        parentId: null,
+        type: "TASK",
+        startDate: new Date("2027-03-19T00:00:00Z"),
+        endDate: new Date("2027-03-20T00:00:00Z"), // 2d 无依赖短任务
+      },
+    ];
+
+    const result = computeCriticalPath(tasks, []);
+    expect(result.criticalTaskIds).toEqual(["long"]);
+    expect(result.metricsByTaskId.long.totalFloat).toBe(0);
+    expect(result.metricsByTaskId.long.isCritical).toBe(true);
+    expect(result.metricsByTaskId["short-indep"].totalFloat).toBe(18);
+    expect(result.metricsByTaskId["short-indep"].isCritical).toBe(false);
+  });
+
   it("supports SS/FF/SF lag constraints and detects schedule date violations", () => {
     const tasks: CpmInputTask[] = [
       {

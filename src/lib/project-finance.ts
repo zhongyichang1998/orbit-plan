@@ -281,6 +281,7 @@ export async function loadProjectFinanceBundle(
       progress: true,
       startDate: true,
       endDate: true,
+      autoLaborCosting: true,
       baselines: {
         where: { isActive: true },
         orderBy: { createdAt: "desc" },
@@ -391,6 +392,7 @@ export async function loadProjectFinanceBundle(
     billableLaborCost: labor.billableLaborCost,
     nonBillableLaborCost: labor.nonBillableLaborCost,
     pendingLaborCost: labor.pendingLaborCost,
+    autoLaborCosting: project.autoLaborCosting,
     progressPct: project.progress,
     startDate: project.startDate,
     endDate: project.endDate,
@@ -588,6 +590,7 @@ export async function loadWorkspacePpmOverview(
       billableLaborCost: labor.billableLaborCost,
       nonBillableLaborCost: labor.nonBillableLaborCost,
       pendingLaborCost: labor.pendingLaborCost,
+      autoLaborCosting: p.autoLaborCosting,
       progressPct: p.progress,
       startDate: p.startDate,
       endDate: p.endDate,

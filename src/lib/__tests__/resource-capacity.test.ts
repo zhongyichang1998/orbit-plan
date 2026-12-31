@@ -4,6 +4,7 @@ import {
   classifyUtilization,
   computeCapacityHeatmap,
   computeRoleCapacityForecast,
+  computeUtilizationPct,
   detectAllocationConflicts,
   getEffectiveHourlyRate,
 } from "@/lib/resource-capacity";
@@ -515,5 +516,50 @@ describe("resource-capacity", () => {
     expect(holidayConflict.hasConflict).toBe(true);
     expect(holidayConflict.weeks[0].capacityHours).toBe(32);
     expect(holidayConflict.weeks[0].utilizationPct).toBe(113);
+  });
+
+  it("unifies zero-capacity utilization through computeUtilizationPct (AUDIT-P1-07)", () => {
+    expect(computeUtilizationPct(20, 40)).toBe(50);
+    expect(computeUtilizationPct(0, 0)).toBe(0);
+    expect(computeUtilizationPct(20, 0)).toBe(999);
+    expect(computeUtilizationPct(12, 8)).toBe(150);
+  });
+
+  it("flags 999% / OVERLOADED for a full-week time off still holding allocations (AUDIT-P1-07)", () => {
+    const resources = [makeProfile()];
+    const buckets = buildWeekBuckets("2026-12-21", 1);
+    const allocations = [makeAllocation({ allocatedHoursPerWeek: 20 })];
+    // 整周休假（12-21..12-27）=> 该周 capacityHours = 0 但仍被分配 20h
+    const overlays = {
+      holidays: [],
+      timeOffs: [
+        { userId: "u-1", startDate: "2026-12-21", endDate: "2026-12-27", reason: "年假" },
+      ],
+    };
+
+    const heatmap = computeCapacityHeatmap(resources, allocations, buckets, overlays);
+    const cell = heatmap.rows[0].cells[0];
+    expect(cell.capacityHours).toBe(0);
+    expect(cell.allocatedHours).toBe(20);
+    expect(cell.utilizationPct).toBe(999);
+    expect(classifyUtilization(cell.utilizationPct)).toBe("OVERLOADED");
+
+    // 冲突检测同一口径：零产能周仍被分配工时 => 999%
+    const conflict = detectAllocationConflicts(
+      resources[0],
+      [],
+      {
+        projectId: "prj-1",
+        projectCode: "PRJ-1",
+        projectName: "核心平台",
+        startDate: "2026-12-21",
+        endDate: "2026-12-27",
+        allocatedHoursPerWeek: 20,
+      },
+      overlays
+    );
+    expect(conflict.hasConflict).toBe(true);
+    expect(conflict.weeks[0].capacityHours).toBe(0);
+    expect(conflict.weeks[0].utilizationPct).toBe(999);
   });
 });
