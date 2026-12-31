@@ -188,7 +188,15 @@ export async function buildFinanceExport(ctx: ExportContext): Promise<ExportBuil
   }
   const project = await prisma.project.findFirst({
     where: { id: ctx.projectId, workspaceId: ctx.workspaceId },
-    select: { id: true, code: true, name: true, startDate: true, endDate: true, progress: true },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      startDate: true,
+      endDate: true,
+      progress: true,
+      autoLaborCosting: true,
+    },
   });
   if (!project) {
     return { ok: false, status: 404, error: "项目不存在或无权访问" };
@@ -206,6 +214,34 @@ export async function buildFinanceExport(ctx: ExportContext): Promise<ExportBuil
     "日期/备注",
     "供应商/来源",
   ];
+  // AUDIT-P1-08：工时联动成本按 CAPEX / OPEX 拆行（金额为 0 的类型跳过），不再硬编码 OPEX
+  const autoLaborNote = project.autoLaborCosting ? "" : "（未计入自动核算）";
+  const laborNote = `待审预估 ¥${Math.round(bundle.evm.pendingLaborCost)}${autoLaborNote}`;
+  const capexLaborCost = bundle.evm.approvedCapexLaborCost ?? 0;
+  const opexLaborCost = bundle.evm.approvedOpexLaborCost ?? 0;
+  const laborRows: Array<Array<unknown>> = [];
+  if (capexLaborCost > 0) {
+    laborRows.push([
+      "工时联动成本",
+      "已批准工时折算人力成本",
+      BUDGET_TYPE_LABELS.CAPEX,
+      BUDGET_CATEGORY_LABELS.LABOR,
+      capexLaborCost,
+      laborNote,
+      "Phase 3 工时审批",
+    ]);
+  }
+  if (opexLaborCost > 0) {
+    laborRows.push([
+      "工时联动成本",
+      "已批准工时折算人力成本",
+      BUDGET_TYPE_LABELS.OPEX,
+      BUDGET_CATEGORY_LABELS.LABOR,
+      opexLaborCost,
+      laborNote,
+      "Phase 3 工时审批",
+    ]);
+  }
   const rows: Array<Array<unknown>> = [
     ...bundle.budgetLines.map((b) => [
       "预算行",
@@ -225,15 +261,7 @@ export async function buildFinanceExport(ctx: ExportContext): Promise<ExportBuil
       fmtExportDate(c.incurredDate),
       c.vendor ?? "",
     ]),
-    [
-      "工时联动成本",
-      "已批准工时折算人力成本",
-      BUDGET_TYPE_LABELS.OPEX,
-      BUDGET_CATEGORY_LABELS.LABOR,
-      bundle.evm.approvedLaborCost,
-      `待审预估 ¥${Math.round(bundle.evm.pendingLaborCost)}`,
-      "Phase 3 工时审批",
-    ],
+    ...laborRows,
   ];
   return {
     ok: true,
@@ -251,7 +279,15 @@ export async function buildProjectPackExport(ctx: ExportContext): Promise<Export
   }
   const project = await prisma.project.findFirst({
     where: { id: ctx.projectId, workspaceId: ctx.workspaceId },
-    select: { id: true, code: true, name: true, startDate: true, endDate: true, progress: true },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      startDate: true,
+      endDate: true,
+      progress: true,
+      autoLaborCosting: true,
+    },
   });
   if (!project) {
     return { ok: false, status: 404, error: "项目不存在或无权访问" };
@@ -284,6 +320,35 @@ export async function buildProjectPackExport(ctx: ExportContext): Promise<Export
   }
 
   tasks.sort((a, b) => compareWbsCodes(a.wbsCode, b.wbsCode));
+
+  // AUDIT-P1-08：工时联动成本按 CAPEX / OPEX 拆行（金额为 0 的类型跳过）
+  const autoLaborNote = project.autoLaborCosting ? "" : "（未计入自动核算）";
+  const packLaborNote = `BAC=${financeBundle.evm.bac} / CPI=${financeBundle.evm.cpi} / SPI=${financeBundle.evm.spi}${autoLaborNote}`;
+  const packCapexLaborCost = financeBundle.evm.approvedCapexLaborCost ?? 0;
+  const packOpexLaborCost = financeBundle.evm.approvedOpexLaborCost ?? 0;
+  const packLaborRows: Array<Array<unknown>> = [];
+  if (packCapexLaborCost > 0) {
+    packLaborRows.push([
+      "工时联动成本",
+      "已审批工时折算",
+      BUDGET_TYPE_LABELS.CAPEX,
+      BUDGET_CATEGORY_LABELS.LABOR,
+      packCapexLaborCost,
+      packLaborNote,
+      "Phase 3 工时审批",
+    ]);
+  }
+  if (packOpexLaborCost > 0) {
+    packLaborRows.push([
+      "工时联动成本",
+      "已审批工时折算",
+      BUDGET_TYPE_LABELS.OPEX,
+      BUDGET_CATEGORY_LABELS.LABOR,
+      packOpexLaborCost,
+      packLaborNote,
+      "Phase 3 工时审批",
+    ]);
+  }
 
   const sheets: ExcelSheet[] = [
     {
@@ -373,15 +438,7 @@ export async function buildProjectPackExport(ctx: ExportContext): Promise<Export
           fmtExportDate(c.incurredDate),
           c.vendor ?? "",
         ]),
-        [
-          "工时联动成本",
-          "已审批工时折算",
-          BUDGET_TYPE_LABELS.OPEX,
-          BUDGET_CATEGORY_LABELS.LABOR,
-          financeBundle.evm.approvedLaborCost,
-          `BAC=${financeBundle.evm.bac} / CPI=${financeBundle.evm.cpi} / SPI=${financeBundle.evm.spi}`,
-          "Phase 3 工时审批",
-        ],
+        ...packLaborRows,
       ],
     },
   ];

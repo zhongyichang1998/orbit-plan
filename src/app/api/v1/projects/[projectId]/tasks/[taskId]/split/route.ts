@@ -5,7 +5,11 @@ import { requireApiAuth } from "@/lib/auth";
 import { serializeProject, serializeWbsTask } from "@/lib/serializers";
 import { compareWbsCodes } from "@/lib/wbs";
 import { recalculateProjectRollups } from "@/lib/wbs-rollup";
-import { canManageProject, ensureProjectMember } from "@/lib/project-access";
+import {
+  canManageProject,
+  canMutateProjectTasks,
+  ensureProjectMember,
+} from "@/lib/project-access";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import type { ProjectStatus } from "@/types/domain";
 
@@ -31,6 +35,12 @@ export async function POST(
   const access = await canManageProject(auth, oldProjectId);
   if (!access.ok) {
     return NextResponse.json({ error: access.error }, { status: access.status });
+  }
+
+  // AUDIT-P1-05：拆分会改写原项目任务结构，接入终态任务写锁
+  const mutateAccess = await canMutateProjectTasks(auth, oldProjectId);
+  if (!mutateAccess.ok) {
+    return NextResponse.json({ error: mutateAccess.error }, { status: mutateAccess.status });
   }
 
   const oldProject = await prisma.project.findFirst({

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { canMutateProjectTasks } from "@/lib/project-access";
 import { parseOptionalDate, serializeRaidItem } from "@/lib/serializers";
-import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { emitGovernanceEvent, getRequestAuditMeta, recordAuditLog } from "@/lib/governance";
 import { validateChangeApprovalTransition } from "@/lib/change-control";
 import type { ChangeApprovalStatus } from "@/types/domain";
 
@@ -36,7 +36,8 @@ export async function PATCH(
   if (response) return response;
 
   const { projectId, itemId } = await context.params;
-  const access = await canMutateProjectTasks(auth, projectId);
+  // 终态项目仍允许 RAID 更新（结项后复盘/关闭 RAID 的正常流程）
+  const access = await canMutateProjectTasks(auth, projectId, { allowTerminalStatus: true });
   if (!access.ok) {
     return NextResponse.json({ error: access.error }, { status: access.status });
   }
@@ -218,21 +219,29 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ projectId: string; itemId: string }> }
 ) {
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
   const { projectId, itemId } = await context.params;
-  const access = await canMutateProjectTasks(auth, projectId);
+  // 终态项目仍允许 RAID 删除（结项后清理普通 RAID 的正常流程）
+  const access = await canMutateProjectTasks(auth, projectId, { allowTerminalStatus: true });
   if (!access.ok) {
     return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   const existing = await prisma.raidItem.findFirst({
     where: { id: itemId, projectId },
-    select: { id: true, ownerId: true },
+    select: {
+      id: true,
+      code: true,
+      type: true,
+      title: true,
+      changeApprovalStatus: true,
+      ownerId: true,
+    },
   });
   if (!existing) {
     return NextResponse.json({ error: "RAID 记录不存在" }, { status: 404 });
@@ -242,6 +251,47 @@ export async function DELETE(
     return NextResponse.json({ error: "仅项目负责人/PM/PMO 或记录负责人可删除" }, { status: 403 });
   }
 
+  // AUDIT-P1-04：已提交/已批准/已实施的 CHANGE 变更单，或被预算行/基线引用的 RAID 禁止物理删除
+  const changeApprovalStatus = (existing.changeApprovalStatus ?? "DRAFT") as ChangeApprovalStatus;
+  const changeLocked =
+    existing.type === "CHANGE" &&
+    (changeApprovalStatus === "SUBMITTED" ||
+      changeApprovalStatus === "APPROVED" ||
+      changeApprovalStatus === "IMPLEMENTED");
+  const [budgetLineRefCount, baselineRefCount] = await Promise.all([
+    prisma.budgetLine.count({ where: { changeRaidItemId: itemId } }),
+    prisma.projectBaseline.count({ where: { changeRaidItemId: itemId } }),
+  ]);
+  if (changeLocked || budgetLineRefCount > 0 || baselineRefCount > 0) {
+    const reasons: string[] = [];
+    if (changeLocked) {
+      reasons.push(`变更单审批状态为 ${changeApprovalStatus}，已进入审批/实施环节`);
+    }
+    if (budgetLineRefCount > 0) reasons.push(`已被 ${budgetLineRefCount} 条预算行引用`);
+    if (baselineRefCount > 0) reasons.push(`已被 ${baselineRefCount} 个计划基线引用`);
+    return NextResponse.json(
+      {
+        error: `禁止物理删除 RAID 记录「${existing.code} ${existing.title}」：${reasons.join("；")}。请通过状态流转或冲销处理，保留变更依据与审计链`,
+      },
+      { status: 409 }
+    );
+  }
+
   await prisma.raidItem.delete({ where: { id: itemId } });
+  await recordAuditLog({
+    workspaceId: auth.activeWorkspace.id,
+    actorId: auth.user.id,
+    action: "RAID_DELETED",
+    entityType: "RAID",
+    entityId: itemId,
+    entityLabel: existing.code,
+    summary: `删除 RAID 记录「${existing.code} ${existing.title}」（类型：${existing.type}）`,
+    metadata: {
+      projectId,
+      type: existing.type,
+      changeApprovalStatus: existing.changeApprovalStatus ?? null,
+    },
+    ...getRequestAuditMeta(req),
+  });
   return NextResponse.json({ ok: true });
 }
