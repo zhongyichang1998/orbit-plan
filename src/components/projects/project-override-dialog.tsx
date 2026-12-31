@@ -95,7 +95,7 @@ export function ProjectOverrideDialog({
             onClick={() => onConfirm(trimmed)}
             disabled={!valid || submitting}
           >
-            {submitting ? "提交中…" : isBudget ? "确认特批并提交" : "填写解释并提交"}
+            {submitting ? "提交中…" : isBudget ? "确认特批并提交" : "确认并提交"}
           </Button>
         </div>
       </div>

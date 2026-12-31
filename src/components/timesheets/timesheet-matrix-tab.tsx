@@ -372,6 +372,12 @@ export function TimesheetMatrixTab({
                 rows.map((row) => {
                   const projectTasks = tasksByProject.get(row.projectId) ?? [];
                   const rowLocked = isRowLocked(row.projectId);
+                  // 冻结行保护：含已关账非零工时的行禁止改元数据（项目/任务/计费/成本类型）与删除，仅开放期单元格可编辑
+                  const rowHasClosedHours = weekDates.some((d) => {
+                    const v = Number.parseFloat(row.days[d] ?? "");
+                    return isDateClosed(d, closedDateKey) && Number.isFinite(v) && v > 0;
+                  });
+                  const rowMetaLocked = rowLocked || rowHasClosedHours;
                   const rowSliceStatus = sliceByProject.get(row.projectId)?.status;
                   const rowTotal = round1(
                     weekDates.reduce((sum, d) => {
@@ -389,7 +395,7 @@ export function TimesheetMatrixTab({
                         <div className="flex items-center gap-1.5">
                           <Select
                             value={row.projectId}
-                            disabled={rowLocked}
+                            disabled={rowMetaLocked}
                             onChange={(e) =>
                               onUpdateRowField(row.rowKey, {
                                 projectId: e.target.value,
@@ -416,7 +422,7 @@ export function TimesheetMatrixTab({
                       <td className="px-2 py-2">
                         <Select
                           value={row.taskId}
-                          disabled={rowLocked}
+                          disabled={rowMetaLocked}
                           onChange={(e) => onUpdateRowField(row.rowKey, { taskId: e.target.value })}
                           className="h-8 text-xs"
                         >
@@ -431,7 +437,7 @@ export function TimesheetMatrixTab({
                       <td className="px-1.5 py-2">
                         <Select
                           value={row.costType}
-                          disabled={rowLocked}
+                          disabled={rowMetaLocked}
                           onChange={(e) =>
                             onUpdateRowField(row.rowKey, {
                               costType: e.target.value as BudgetType,
@@ -447,7 +453,7 @@ export function TimesheetMatrixTab({
                       <td className="px-2 py-2 text-center">
                         <input
                           type="checkbox"
-                          disabled={rowLocked}
+                          disabled={rowMetaLocked}
                           checked={row.billable}
                           onChange={(e) =>
                             onUpdateRowField(row.rowKey, { billable: e.target.checked })
@@ -477,7 +483,7 @@ export function TimesheetMatrixTab({
                         {rowTotal}h
                       </td>
                       <td className="px-2 py-2 text-center">
-                        {!rowLocked ? (
+                        {!rowMetaLocked ? (
                           <button
                             type="button"
                             onClick={() => onRemoveRow(row.rowKey)}

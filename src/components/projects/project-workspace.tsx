@@ -87,6 +87,7 @@ export function ProjectWorkspace({
   const [feedback, setFeedback] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
   React.useEffect(() => {
     if (!feedback) return;
+    // 全屏专注模式下 Header 反馈横幅不可见，统一走 sonner toast（层级高于全屏层）确保提示可达
     if (feedback.type === "ok") toast.success(feedback.text);
     else toast.error(feedback.text);
     setFeedback(null);

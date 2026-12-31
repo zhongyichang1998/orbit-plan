@@ -23,6 +23,10 @@ export function formatWan(amount: number): string {
   return formatMoney(amount);
 }
 
+export function formatSignedWan(amount: number): string {
+  return `${amount >= 0 ? "+" : "-"}${formatWan(Math.abs(amount))}`;
+}
+
 export function ratioTone(val: number): string {
   if (val < 0.85) return "text-[var(--status-danger)]";
   if (val < 0.95) return "text-[var(--status-warning)]";
@@ -109,9 +113,9 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
             </div>
             {showBaselineBac ? (
               <span className="mt-1 inline-flex rounded border border-[var(--status-info-border)] bg-[var(--status-info-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-info)]">
-                冻结基线 BAC {formatMoney(evm.baselineBac ?? 0)}
+                冻结基线 BAC {formatWan(evm.baselineBac ?? 0)}
                 {evm.budgetDeltaFromBaseline != null
-                  ? `（较基线 ${evm.budgetDeltaFromBaseline >= 0 ? "+" : ""}${formatWan(evm.budgetDeltaFromBaseline)}）`
+                  ? `（较基线 ${formatSignedWan(evm.budgetDeltaFromBaseline)}）`
                   : ""}
               </span>
             ) : null}
@@ -146,7 +150,7 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
             </div>
             {showBaselineBac ? (
               <div className="mt-1 text-[10px] font-medium tabular-nums text-[var(--status-info)]">
-                基线口径 PV {formatMoney(evm.baselinePv ?? 0)}（冻结基线 BAC {formatMoney(evm.baselineBac ?? 0)}）
+                基线口径 PV {evm.baselinePv != null ? formatMoney(evm.baselinePv) : "—"}（冻结基线 BAC {formatMoney(evm.baselineBac ?? 0)}）
               </div>
             ) : null}
           </CardContent>
@@ -232,7 +236,7 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
               <div className="text-[10px] opacity-80">{autoLaborOff ? "计价模式" : "待批人工占比"}</div>
               <div className="mt-0.5 text-sm font-bold tabular-nums">
                 {autoLaborOff ? (
-                  <span className="text-[11px] font-medium">自动工时计价已关闭，工时成本不计入 AC</span>
+                  <span className="text-[11px] font-medium">已关闭（不计入 AC）</span>
                 ) : (
                   `${pendingShare.toFixed(1)}%`
                 )}

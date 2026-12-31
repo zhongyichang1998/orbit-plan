@@ -26,17 +26,15 @@ export function EvmSCurveChart({
   const pad = { top: 28, right: 28, bottom: 38, left: 60 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
-  const usesBaselineBac = liveEvm.baselineBac != null;
-  const pvSourceText = usesBaselineBac
-    ? `PV 来源：冻结基线 BAC（${formatMoney(liveEvm.baselineBac ?? 0)}）${
-        liveEvm.baselinePv != null ? ` · 基线口径 PV ${formatMoney(liveEvm.baselinePv)}` : ""
-      }${
-        liveEvm.budgetDeltaFromBaseline != null
-          ? ` · 预算较基线 ${liveEvm.budgetDeltaFromBaseline >= 0 ? "+" : ""}${formatMoney(liveEvm.budgetDeltaFromBaseline)}`
-          : ""
-      }`
-    : "PV 来源：实时 BAC";
-  const autoLaborOffText = liveEvm.autoLaborCosting === false ? " · 自动工时计价已关闭（工时成本不计入 AC）" : "";
+  // 后端 pv 恒按实时 BAC 计算（pvBacSource = "LIVE_BAC"），基线 BAC / baselinePv 仅供对照
+  const pvSourceText = `PV 来源：实时 BAC${
+    liveEvm.baselineBac != null
+      ? ` · 对照冻结基线 ${formatMoney(liveEvm.baselineBac)}${
+          liveEvm.baselinePv != null ? `（基线 PV ${formatMoney(liveEvm.baselinePv)}）` : ""
+        }`
+      : ""
+  }`;
+  const autoLaborOffText = liveEvm.autoLaborCosting === false ? " · 人工未自动计价" : "";
 
   const maxY = Math.max(10000, liveEvm.bac, ...points.flatMap((p) => [p.pv, p.ev, p.ac])) * 1.12;
   const xPos = (i: number) =>
@@ -122,7 +120,7 @@ export function EvmSCurveChart({
       <g transform={`translate(${pad.left + plotW - 292}, 8)`}>
         <line x1={0} y1={0} x2={16} y2={0} stroke="var(--muted-foreground)" strokeWidth={2} strokeDasharray="4 2" />
         <text x={20} y={3} fontSize={10} fill="var(--muted-foreground)">
-          {usesBaselineBac ? "PV（冻结基准）" : "PV（实时 BAC）"}
+          PV（计划价值）
         </text>
         <line x1={124} y1={0} x2={140} y2={0} stroke="var(--status-success)" strokeWidth={2.5} />
         <text x={144} y={3} fontSize={10} fill="var(--status-success)">EV 挣值</text>

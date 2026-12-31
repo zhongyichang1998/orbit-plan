@@ -329,7 +329,8 @@ export function TimesheetsClient({
     for (const row of rows) {
       if (!row.projectId || isRowLocked(row.projectId)) continue;
       for (const dateKey of weekDates) {
-        if (isDateClosed(dateKey, closedDateKey)) continue;
+        // 已关账日期的冻结行必须原样回传（服务端 closedEntriesArePreserved 多重集比对，只比对不写库），
+        // 仅通过单元格 disabled 阻止用户改写，禁止在载荷层剔除，否则跨期周保存恒 403
         const raw = row.days[dateKey];
         if (!raw || raw.trim() === "") continue;
         const hours = Number.parseFloat(raw);
