@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { buildApprovalsProjectFilter } from "@/lib/project-access";
 import { loadWorkspacePpmOverview } from "@/lib/project-finance";
 import { buildWeekBuckets, computeCapacityHeatmap } from "@/lib/resource-capacity";
+import { isPendingDemandStatus } from "@/lib/dashboard-role";
 import {
   serializeAllocation,
   serializeProject,
@@ -34,6 +35,8 @@ export default async function DashboardPage() {
     workspaceHolidaysRaw,
     userTimeOffsRaw,
     ppmOverview,
+    pendingChangeItemsRaw,
+    myProjectsRaw,
   ] = await Promise.all([
     prisma.project.findMany({
       where: { workspaceId },
@@ -130,6 +133,29 @@ export default async function DashboardPage() {
       select: { userId: true, startDate: true, endDate: true, reason: true },
     }),
     loadWorkspacePpmOverview(workspaceId),
+    prisma.raidItem.findMany({
+      where: {
+        type: "CHANGE",
+        changeApprovalStatus: "SUBMITTED",
+        project: { workspaceId, status: { notIn: ["CANCELLED", "ARCHIVED"] } },
+      },
+      include: {
+        owner: { select: { id: true, name: true, email: true } },
+        project: { select: { id: true, code: true, name: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 8,
+    }),
+    prisma.project.findMany({
+      where: {
+        workspaceId,
+        OR: [
+          { ownerId: auth.user.id },
+          { projectMembers: { some: { userId: auth.user.id } } },
+        ],
+      },
+      select: { id: true },
+    }),
   ]);
 
   const projects = projectsRaw.map(serializeProject);
@@ -138,6 +164,12 @@ export default async function DashboardPage() {
   const upcomingMilestones = upcomingMilestonesRaw.map(serializeWbsTask);
   const myTasks = myTasksRaw.map(serializeWbsTask);
   const highRaidItems = highRaidRaw.map(serializeRaidItem);
+  const pendingChanges = pendingChangeItemsRaw.map(serializeRaidItem);
+  const pendingDemandsAll = ppmOverview.demands.filter((d) => isPendingDemandStatus(d.status));
+  const pendingDemandBudgetTotal = pendingDemandsAll.reduce(
+    (sum, d) => sum + Math.max(0, d.estimatedBudget ?? 0),
+    0
+  );
 
   const profileMap = new Map(profilesRaw.map((p) => [p.userId, p]));
   const resourceProfiles = membersRaw.map((m) =>
@@ -156,6 +188,8 @@ export default async function DashboardPage() {
   return (
     <DashboardOverview
       workspaceName={auth.activeWorkspace.name}
+      workspaceRole={auth.activeWorkspace.role}
+      canManagePortfolio={auth.permissions.canManagePortfolio}
       projects={projects}
       activeProjectCount={activeProjects.length}
       allTasksCount={allTasksCount}
@@ -167,14 +201,13 @@ export default async function DashboardPage() {
       canApproveTimesheet={auth.permissions.canApproveTimesheet}
       avgUtilizationPct={currentWeekHeatmap.summary.avgUtilizationPct}
       overloadedResourceCount={currentWeekHeatmap.summary.overloadedResourceCount}
-      ppmSummary={{
-        overallCpi: ppmOverview.summary.overallCpi,
-        overallSpi: ppmOverview.summary.overallSpi,
-        overallHealth: ppmOverview.summary.overallHealth,
-        pendingDemandCount: ppmOverview.summary.pendingDemandCount,
-        portfolioCount: ppmOverview.summary.portfolioCount,
-        ragCounts: ppmOverview.summary.ragCounts,
-      }}
+      myProjectIds={myProjectsRaw.map((p) => p.id)}
+      pendingDemands={pendingDemandsAll.slice(0, 6)}
+      pendingDemandBudgetTotal={pendingDemandBudgetTotal}
+      pendingChanges={pendingChanges}
+      pendingChangeCount={pendingChanges.length}
+      summary={ppmOverview.summary}
+      projectFinancials={ppmOverview.projectFinancials}
     />
   );
 }
