@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { format } from "date-fns";
+import { formatUtcDateKey } from "@/lib/date-key";
 import { CheckCircle2, ExternalLink, FileCheck2, Plus, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -228,7 +228,7 @@ export function DeliverablesView({
                     {item.owner?.name.split("·")[0]?.trim() ?? "—"}
                   </td>
                   <td className="px-3 py-3 text-xs tabular-nums text-[var(--muted-foreground)]">
-                    {item.dueDate ? format(new Date(item.dueDate), "yyyy-MM-dd") : "—"}
+                    {item.dueDate ? formatUtcDateKey(item.dueDate) : "—"}
                   </td>
                   <td className="px-3 py-3">
                     <span

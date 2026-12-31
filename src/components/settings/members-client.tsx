@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { format } from "date-fns";
+import { formatUtcDateKey } from "@/lib/date-key";
 import { Plus, Trash2, Users } from "lucide-react";
 import {
   getInitials,
@@ -254,7 +254,7 @@ export function MembersClient({
                       )}
                     </td>
                     <td className="px-4 py-3 text-xs tabular-nums text-[var(--muted-foreground)]">
-                      {format(new Date(member.joinedAt), "yyyy-MM-dd")}
+                      {formatUtcDateKey(member.joinedAt)}
                     </td>
                     <td className="px-6 py-3 text-right">
                       {canManage && !lockedOwner && !isSelf ? (

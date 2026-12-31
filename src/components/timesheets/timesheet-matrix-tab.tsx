@@ -25,6 +25,10 @@ import {
   type TimesheetStatus,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
+import {
+  isDateClosed,
+  isWeekPartiallyClosed,
+} from "@/lib/timesheets/client-close-lock";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -190,6 +194,13 @@ export function TimesheetMatrixTab({
           <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--status-danger)]" />
           <span>
             当前周已处于财务关账期间（关账截止日：{closedDateKey}），禁止新增、修改、提交、审批或冲红重开。
+          </span>
+        </div>
+      ) : isWeekPartiallyClosed(weekDates, closedDateKey) ? (
+        <div className="flex items-center gap-2 rounded-xl border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-3 text-xs text-[var(--status-warning)]">
+          <Lock className="h-4 w-4 shrink-0 text-[var(--status-warning)]" />
+          <span>
+            本周含已关账日期（截止 {closedDateKey}），仅开放日期可编辑
           </span>
         </div>
       ) : null}
@@ -452,7 +463,7 @@ export function TimesheetMatrixTab({
                             min={0}
                             max={24}
                             step={0.5}
-                            disabled={rowLocked}
+                            disabled={rowLocked || isDateClosed(dateKey, closedDateKey)}
                             value={row.days[dateKey] ?? ""}
                             placeholder="0"
                             onChange={(e) =>

@@ -26,10 +26,17 @@ export function EvmSCurveChart({
   const pad = { top: 28, right: 28, bottom: 38, left: 60 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
-  const usesBaselineBac = liveEvm.pvBacSource === "BASELINE_BAC" && liveEvm.baselineBac != null;
+  const usesBaselineBac = liveEvm.baselineBac != null;
   const pvSourceText = usesBaselineBac
-    ? `PV 来源：冻结基线 BAC（${formatMoney(liveEvm.baselineBac ?? 0)}）`
+    ? `PV 来源：冻结基线 BAC（${formatMoney(liveEvm.baselineBac ?? 0)}）${
+        liveEvm.baselinePv != null ? ` · 基线口径 PV ${formatMoney(liveEvm.baselinePv)}` : ""
+      }${
+        liveEvm.budgetDeltaFromBaseline != null
+          ? ` · 预算较基线 ${liveEvm.budgetDeltaFromBaseline >= 0 ? "+" : ""}${formatMoney(liveEvm.budgetDeltaFromBaseline)}`
+          : ""
+      }`
     : "PV 来源：实时 BAC";
+  const autoLaborOffText = liveEvm.autoLaborCosting === false ? " · 自动工时计价已关闭（工时成本不计入 AC）" : "";
 
   const maxY = Math.max(10000, liveEvm.bac, ...points.flatMap((p) => [p.pv, p.ev, p.ac])) * 1.12;
   const xPos = (i: number) =>
@@ -43,7 +50,7 @@ export function EvmSCurveChart({
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-label="EVM 挣值 S 曲线">
       <text x={pad.left} y={12} fontSize={10} fill="var(--muted-foreground)">
-        {pvSourceText}
+        {pvSourceText}{autoLaborOffText}
       </text>
 
       {[0, 0.25, 0.5, 0.75, 1].map((f) => {

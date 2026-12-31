@@ -85,7 +85,8 @@ export function FinanceGovernanceBanners({
 }
 
 export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
-  const showBaselineBac = evm.pvBacSource === "BASELINE_BAC" && evm.baselineBac != null;
+  const showBaselineBac = evm.baselineBac != null;
+  const autoLaborOff = evm.autoLaborCosting === false;
   const pendingLaborCost = evm.pendingLaborCost ?? 0;
   const acWithPending = evm.acWithPending ?? evm.ac + pendingLaborCost;
   const cpiWithPending = evm.cpiWithPending ?? evm.cpi;
@@ -109,6 +110,9 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
             {showBaselineBac ? (
               <span className="mt-1 inline-flex rounded border border-[var(--status-info-border)] bg-[var(--status-info-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-info)]">
                 冻结基线 BAC {formatMoney(evm.baselineBac ?? 0)}
+                {evm.budgetDeltaFromBaseline != null
+                  ? `（较基线 ${evm.budgetDeltaFromBaseline >= 0 ? "+" : ""}${formatWan(evm.budgetDeltaFromBaseline)}）`
+                  : ""}
               </span>
             ) : null}
           </CardContent>
@@ -142,7 +146,7 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
             </div>
             {showBaselineBac ? (
               <div className="mt-1 text-[10px] font-medium tabular-nums text-[var(--status-info)]">
-                PV 冻结基准 {formatMoney(evm.baselineBac ?? 0)}
+                基线口径 PV {formatMoney(evm.baselinePv ?? 0)}（冻结基线 BAC {formatMoney(evm.baselineBac ?? 0)}）
               </div>
             ) : null}
           </CardContent>
@@ -156,6 +160,11 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
             <div className="mt-0.5 text-[10px] tabular-nums text-[var(--muted-foreground)]">
               已批人力 {formatWan(evm.approvedLaborCost)}（可计费 {formatWan(evm.billableLaborCost ?? evm.approvedLaborCost)}）· 消耗 {evm.budgetBurnPct}%
             </div>
+            {autoLaborOff ? (
+              <div className="mt-1 text-[10px] font-medium text-[var(--status-warning)]">
+                自动工时计价已关闭，工时成本不计入 AC
+              </div>
+            ) : null}
             {pendingLaborCost > 0 ? (
               <div className="mt-1 text-[10px] font-medium tabular-nums text-[var(--status-warning)]">
                 另有待批人工 {formatMoney(pendingLaborCost)} 未入账
@@ -220,8 +229,14 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
               <div className="mt-0.5 text-sm font-bold tabular-nums">{cpiWithPending.toFixed(2)}</div>
             </div>
             <div className="rounded-lg bg-[var(--card-solid)] px-3 py-2">
-              <div className="text-[10px] opacity-80">待批人工占比</div>
-              <div className="mt-0.5 text-sm font-bold tabular-nums">{pendingShare.toFixed(1)}%</div>
+              <div className="text-[10px] opacity-80">{autoLaborOff ? "计价模式" : "待批人工占比"}</div>
+              <div className="mt-0.5 text-sm font-bold tabular-nums">
+                {autoLaborOff ? (
+                  <span className="text-[11px] font-medium">自动工时计价已关闭，工时成本不计入 AC</span>
+                ) : (
+                  `${pendingShare.toFixed(1)}%`
+                )}
+              </div>
             </div>
             <div className="rounded-lg bg-[var(--card-solid)] px-3 py-2">
               <div className="text-[10px] opacity-80">含待批健康度</div>

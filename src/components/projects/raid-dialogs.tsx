@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { format } from "date-fns";
+import { formatUtcDateKey } from "@/lib/date-key";
 import { Trash2 } from "lucide-react";
 import {
   CHANGE_APPROVAL_STATUS_LABELS, CHANGE_APPROVAL_STATUS_STYLES,
@@ -213,7 +214,7 @@ export function RaidEditDrawer({
         title: draft.title.trim(), description: draft.description || null, status: draft.status,
         severity: draft.severity, probability: draft.type === "RISK" ? draft.probability : null,
         mitigationPlan: draft.mitigationPlan || null, ownerId: draft.ownerId || null,
-        dueDate: draft.dueDate ? `${format(new Date(draft.dueDate), "yyyy-MM-dd")}T00:00:00.000Z` : null,
+        dueDate: draft.dueDate ? `${formatUtcDateKey(draft.dueDate)}T00:00:00.000Z` : null,
       };
       if (isChange && !impactLocked) {
         payload.impactScheduleDays = draft.impactScheduleDays ?? null;
@@ -336,7 +337,7 @@ export function RaidEditDrawer({
               </Select>
             </Field>
             <Field label="目标日期">
-              <Input type="date" value={draft.dueDate ? format(new Date(draft.dueDate), "yyyy-MM-dd") : ""}
+              <Input type="date" value={draft.dueDate ? formatUtcDateKey(draft.dueDate) : ""}
                 onChange={(e) => setDraft({ ...draft, dueDate: e.target.value ? `${e.target.value}T00:00:00.000Z` : null })} disabled={!canEdit} />
             </Field>
           </div>

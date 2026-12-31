@@ -423,6 +423,8 @@ export function ResourceHeatmapTab({
                     </td>
                     {row.cells.map((cell) => {
                       const weekMeta = heatmap.weeks.find((w) => w.weekStart === cell.weekStart);
+                      // 休假冲突：整周无可用工时但存在排期（后端 utilizationPct === 999）
+                      const leaveConflict = cell.capacityHours === 0 && cell.allocatedHours > 0;
                       return (
                         <td
                           key={cell.weekStart}
@@ -435,9 +437,12 @@ export function ResourceHeatmapTab({
                             type="button"
                             onClick={() => onSelectCell({ row, cell })}
                             title={
-                              cell.calendarNotes && cell.calendarNotes.length > 0
-                                ? cell.calendarNotes.join("；")
-                                : undefined
+                              [
+                                leaveConflict ? "休假冲突：整周无可用工时但存在排期，请协调改期" : "",
+                                ...(cell.calendarNotes ?? []),
+                              ]
+                                .filter(Boolean)
+                                .join("；") || undefined
                             }
                             className={cn(
                               "flex w-full flex-col items-center justify-center rounded-lg border px-2 py-2 text-center transition-colors",
@@ -464,8 +469,15 @@ export function ResourceHeatmapTab({
                               </>
                             ) : (
                               <>
-                                <span className="text-sm tabular-nums leading-tight">
-                                  {cell.utilizationPct}%
+                                <span
+                                  className={cn(
+                                    "text-sm leading-tight",
+                                    leaveConflict
+                                      ? "font-semibold text-[var(--status-danger)]"
+                                      : "tabular-nums"
+                                  )}
+                                >
+                                  {leaveConflict ? "休假冲突" : `${cell.utilizationPct}%`}
                                 </span>
                                 <span className="mt-0.5 text-[10px] tabular-nums opacity-80">
                                   {cell.allocatedHours}h / {cell.capacityHours}h

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { format } from "date-fns";
+import { formatUtcMonthDay } from "@/lib/date-key";
 import {
   ArrowDown,
   ArrowUp,
@@ -265,8 +266,8 @@ export function WbsInlineDateCell({
     );
   }
 
-  const label = `${task.startDate ? format(new Date(task.startDate), "MM/dd") : "—"}${
-    isMilestone ? " (节点)" : ` – ${task.endDate ? format(new Date(task.endDate), "MM/dd") : "—"}`
+  const label = `${task.startDate ? formatUtcMonthDay(task.startDate) : "—"}${
+    isMilestone ? " (节点)" : ` – ${task.endDate ? formatUtcMonthDay(task.endDate) : "—"}`
   }`;
   if (!canEdit || disabled) {
     return <span title={disabled ? "父节点日期由子任务汇总" : undefined}>{label}</span>;

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { CheckCircle2, Clock } from "lucide-react";
 import { getWeekDates } from "@/lib/timesheet";
+import { isDateClosed, isWeekFullyClosed } from "@/lib/timesheets/client-close-lock";
 import type {
   BudgetType,
   TimesheetDTO,
@@ -92,7 +93,8 @@ export function TimesheetsClient({
   const weekEnd = weekDates[6] ?? weekStart;
 
   const closedDateKey = financialClosedThrough ? financialClosedThrough.slice(0, 10) : null;
-  const isPeriodClosed = Boolean(closedDateKey && weekStart <= closedDateKey);
+  // 跨期周细化（v1.3-1a）：仅整周 7 天均 <= 关账截止日才整周锁死，跨期周按日期单元格冻结
+  const isPeriodClosed = isWeekFullyClosed(weekDates, closedDateKey);
 
   const status: TimesheetStatus = timesheet?.status ?? "DRAFT";
   const projectApprovals: TimesheetProjectApprovalDTO[] = React.useMemo(
@@ -131,11 +133,12 @@ export function TimesheetsClient({
       rows.some((r) => {
         if (isRowLocked(r.projectId)) return false;
         return weekDates.some((d) => {
+          if (isDateClosed(d, closedDateKey)) return false;
           const val = Number.parseFloat(r.days[d] ?? "");
           return Number.isFinite(val) && val > 0;
         });
       }),
-    [isPeriodClosed, canEdit, rows, isRowLocked, weekDates]
+    [isPeriodClosed, canEdit, rows, isRowLocked, weekDates, closedDateKey]
   );
 
   const tasksByProject = React.useMemo(() => {
@@ -326,6 +329,7 @@ export function TimesheetsClient({
     for (const row of rows) {
       if (!row.projectId || isRowLocked(row.projectId)) continue;
       for (const dateKey of weekDates) {
+        if (isDateClosed(dateKey, closedDateKey)) continue;
         const raw = row.days[dateKey];
         if (!raw || raw.trim() === "") continue;
         const hours = Number.parseFloat(raw);

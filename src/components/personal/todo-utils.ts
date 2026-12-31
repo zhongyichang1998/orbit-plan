@@ -1,10 +1,11 @@
 import { format, isBefore, isToday, startOfDay } from "date-fns";
 import { zhCN } from "date-fns/locale";
+import { formatUtcDateKey } from "@/lib/date-key";
 import type { PersonalTodoDTO, PersonalTodoLinkedTaskDTO } from "@/types/domain";
 
 export function toDateInputValue(iso: string | null): string {
   if (!iso) return "";
-  return format(new Date(iso), "yyyy-MM-dd");
+  return formatUtcDateKey(iso);
 }
 
 export function formatDueBadge(

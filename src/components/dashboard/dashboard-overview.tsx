@@ -2,8 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { format } from "date-fns";
-import { enUS, zhCN } from "date-fns/locale";
+import { formatUtcMonthDayLocalized } from "@/lib/date-key";
 import { useLocale, useTranslations } from "next-intl";
 import {
   AlertTriangle,
@@ -82,16 +81,12 @@ export function DashboardOverview({
   const locale = useLocale();
   const t = useTranslations("dashboard");
   const tDomain = useTranslations("domain");
-  const dateLocale = locale === "en-US" ? enUS : zhCN;
-
   const clampedProgress = Math.max(0, Math.min(100, Math.round(avgProgress)));
   const ringOffset = RING_CIRCUMFERENCE * (1 - clampedProgress / 100);
   const activeRatio =
     projects.length > 0 ? Math.round((activeProjectCount / projects.length) * 100) : 0;
   const nextMilestoneDate = upcomingMilestones[0]?.endDate
-    ? format(new Date(upcomingMilestones[0].endDate), locale === "en-US" ? "MMM d" : "M月d日", {
-        locale: dateLocale,
-      })
+    ? formatUtcMonthDayLocalized(upcomingMilestones[0].endDate, locale)
     : null;
 
   return (
@@ -539,9 +534,7 @@ export function DashboardOverview({
                   </div>
                   <span className="shrink-0 font-mono text-xs text-[var(--muted-foreground)]">
                     {ms.endDate
-                      ? format(new Date(ms.endDate), locale === "en-US" ? "MMM d" : "M/d", {
-                          locale: dateLocale,
-                        })
+                      ? formatUtcMonthDayLocalized(ms.endDate, locale, "short")
                       : t("tbd")}
                   </span>
                 </Link>

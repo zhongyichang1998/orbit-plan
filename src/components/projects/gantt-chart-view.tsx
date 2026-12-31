@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { format } from "date-fns";
+import { formatUtcMonthDay } from "@/lib/date-key";
 import {
   BookmarkPlus,
   CheckSquare,
@@ -726,7 +727,7 @@ export function GanttChartView({
                       <div
                         style={{ left: baseLeft, width: baseWidth, top: isPhase ? 30 : 34 }}
                         className="pointer-events-none absolute z-10 h-1.5 rounded-full bg-[var(--subtle-foreground)]"
-                        title={`基线：${format(new Date(variance!.baselineStart!), "MM/dd")} – ${format(new Date(variance!.baselineEnd!), "MM/dd")}`}
+                        title={`基线：${formatUtcMonthDay(variance!.baselineStart!)} – ${formatUtcMonthDay(variance!.baselineEnd!)}`}
                       />
                     ) : null}
 
