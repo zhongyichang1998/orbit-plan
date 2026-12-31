@@ -18,6 +18,7 @@ import {
   buildProjectDeletedGovernanceEvent,
   buildProjectUpdatedGovernanceEvent,
   evaluateProjectDeletionGate,
+  evaluateProjectRagOverrideGate,
   evaluateProjectStatusTransitionGate,
   prepareProjectUpdateLifecycleFields,
 } from "@/lib/project-lifecycle";
@@ -49,6 +50,7 @@ const updateProjectSchema = z.object({
   shiftIncompleteTasks: z.boolean().optional().default(false),
   resumeShiftDays: z.coerce.number().int().min(0).max(3650).optional(),
   budgetCapOverrideReason: z.string().trim().max(1000).nullable().optional(),
+  ragOverrideReason: z.string().trim().max(1000).nullable().optional(),
   closureSummary: z.string().trim().max(2000).nullable().optional(),
   closureExceptionReason: z.string().trim().max(1000).nullable().optional(),
   reopenReason: z.string().trim().max(500).nullable().optional(),
@@ -135,6 +137,18 @@ export async function PATCH(
         { status: 400 }
       );
     }
+
+    // AUDIT-P1-02 反西瓜：直改 ragStatus 为 GREEN 须通过双口径 EVM 偏差校验
+    const ragGate = await evaluateProjectRagOverrideGate({
+      workspaceId: auth.activeWorkspace.id,
+      projectId,
+      workspaceType: auth.activeWorkspace.type,
+      requestedRagStatus: parsed.data.ragStatus,
+      previousRagStatus: existing.ragStatus,
+      ragOverrideReason: parsed.data.ragOverrideReason,
+    });
+    if (!ragGate.ok)
+      return NextResponse.json({ code: ragGate.code, error: ragGate.error }, { status: ragGate.status });
 
     const nextStatus = (parsed.data.status ?? existing.status) as ProjectStatus;
     const transitionGate = await evaluateProjectStatusTransitionGate({
@@ -303,6 +317,7 @@ export async function PATCH(
           parsed.data.status === "ACTIVE" && existing.status === "COMPLETED"
             ? parsed.data.reopenReason
             : null,
+        ragOverride: ragGate.ragOverride,
         auditMeta: getRequestAuditMeta(req),
       })
     );

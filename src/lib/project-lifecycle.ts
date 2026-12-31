@@ -4,6 +4,7 @@ import type { GovernanceEventInput } from "@/lib/governance";
 import { ensureProjectMember } from "@/lib/project-access";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
 import {
+  evaluateReportRagOverride,
   selectTrueLeafTasks,
   validateProjectStatusTransition,
 } from "@/lib/project-governance";
@@ -243,6 +244,88 @@ export async function evaluateProjectStatusTransitionGate(params: {
   return { ok: true, isEnterpriseCompletion: true, closureSnapshot };
 }
 
+export interface ProjectRagOverrideAudit {
+  ragOverrideReason: string;
+  evmHealth: string | null;
+  healthWithPending: string | null;
+  cpi: number | null;
+  spi: number | null;
+  cpiWithPending: number | null;
+}
+
+export type ProjectRagOverrideGateResult =
+  | { ok: true; ragOverride: ProjectRagOverrideAudit | null }
+  | {
+      ok: false;
+      status: 400;
+      code: "ANTI_WATERMELON_OVERRIDE_REQUIRED";
+      error: string;
+    };
+
+/**
+ * AUDIT-P1-02 anti-watermelon gate for directly setting Project.ragStatus to GREEN
+ * (PATCH /api/v1/projects/[projectId]). ENTERPRISE only; PERSONAL workspaces stay exempt.
+ * Reuses the dual-caliber (approved + pending-inclusive) report override check so the
+ * header health dropdown cannot "wash green" past the weekly-report gate.
+ * Returns an audit payload (override reason + dual-caliber CPI/SPI) when a compliant
+ * reason is supplied, so the caller can record it in governance metadata/summary.
+ */
+export async function evaluateProjectRagOverrideGate(params: {
+  workspaceId: string;
+  projectId: string;
+  workspaceType: "PERSONAL" | "ENTERPRISE";
+  requestedRagStatus?: "GREEN" | "AMBER" | "RED";
+  previousRagStatus?: string | null;
+  ragOverrideReason?: string | null;
+}): Promise<ProjectRagOverrideGateResult> {
+  // 同值 GREEN 重放（全量表单/API 重试）不重复触发门禁
+  if (
+    params.workspaceType === "PERSONAL" ||
+    params.requestedRagStatus !== "GREEN" ||
+    params.previousRagStatus === "GREEN"
+  ) {
+    return { ok: true, ragOverride: null };
+  }
+
+  const bundle = await loadProjectFinanceBundle(params.workspaceId, params.projectId);
+  const evm = bundle?.evm ?? null;
+  const ragOverrideReason = params.ragOverrideReason?.trim() || null;
+  const ragCheck = evaluateReportRagOverride({
+    evmHealth: evm?.health,
+    cpi: evm?.cpi,
+    spi: evm?.spi,
+    healthWithPending: evm?.healthWithPending,
+    cpiWithPending: evm?.cpiWithPending,
+    overallRag: "GREEN",
+    ragOverrideReason,
+  });
+  if (!ragCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: "ANTI_WATERMELON_OVERRIDE_REQUIRED",
+      error: `直改项目健康度为 GREEN 触发反西瓜门禁：${ragCheck.error}`,
+    };
+  }
+
+  // 仅当客观指标确为严重偏差（靠理由放行）时才记「洗绿偏差」审计，指标健康时不误记
+  const deviated = evm?.health === "CRITICAL" || evm?.healthWithPending === "CRITICAL";
+  return {
+    ok: true,
+    ragOverride:
+      deviated && ragOverrideReason
+        ? {
+            ragOverrideReason,
+            evmHealth: evm?.health ?? null,
+            healthWithPending: evm?.healthWithPending ?? null,
+            cpi: evm?.cpi ?? null,
+            spi: evm?.spi ?? null,
+            cpiWithPending: evm?.cpiWithPending ?? null,
+          }
+        : null,
+  };
+}
+
 export async function prepareProjectUpdateLifecycleFields(params: {
   workspaceId: string;
   projectId: string;
@@ -347,6 +430,7 @@ export function buildProjectUpdatedGovernanceEvent(params: {
   closureSummary?: string | null;
   closureExceptionReason?: string | null;
   reopenReason?: string | null;
+  ragOverride?: ProjectRagOverrideAudit | null;
   auditMeta: ProjectAuditMeta;
 }): GovernanceEventInput {
   const {
@@ -362,10 +446,12 @@ export function buildProjectUpdatedGovernanceEvent(params: {
     closureSummary,
     closureExceptionReason,
     reopenReason,
+    ragOverride,
     ...root
   } = params;
   const { isCancelled, isReactivatingFromCancelled, isResuming, releasedBudgetUpdate } =
     lifecycle;
+  const fmtRatio = (v: number | null) => (typeof v === "number" ? v.toFixed(2) : "--");
 
   return {
     audit: {
@@ -387,7 +473,11 @@ export function buildProjectUpdatedGovernanceEvent(params: {
             : isResuming && shiftedTaskCount > 0
               ? `恢复项目「${hydrated.name}」，批量顺延 ${shiftedTaskCount} 项未完成任务排期 +${shiftDays} 天`
               : `更新项目「${hydrated.name}」（状态：${hydrated.status}，健康度：${hydrated.ragStatus}）`
-      }${rebindCapOverrideReason ? `（超帽特批：${rebindCapOverrideReason}）` : ""}`,
+      }${rebindCapOverrideReason ? `（超帽特批：${rebindCapOverrideReason}）` : ""}${
+        ragOverride
+          ? `（健康度洗绿偏差解释：${ragOverride.ragOverrideReason}；当时双口径绩效 已批 CPI ${fmtRatio(ragOverride.cpi)} / SPI ${fmtRatio(ragOverride.spi)}，含待批 CPI ${fmtRatio(ragOverride.cpiWithPending)}）`
+          : ""
+      }`,
       metadata: {
         code: hydrated.code,
         status: hydrated.status,
@@ -430,6 +520,16 @@ export function buildProjectUpdatedGovernanceEvent(params: {
             }
           : {}),
         ...(reopenReason ? { reopenReason: reopenReason.trim() } : {}),
+        ...(ragOverride
+          ? {
+              ragOverrideReason: ragOverride.ragOverrideReason,
+              ragOverrideEvmHealth: ragOverride.evmHealth,
+              ragOverrideHealthWithPending: ragOverride.healthWithPending,
+              ragOverrideCpi: ragOverride.cpi,
+              ragOverrideSpi: ragOverride.spi,
+              ragOverrideCpiWithPending: ragOverride.cpiWithPending,
+            }
+          : {}),
       },
       ...root.auditMeta,
     },

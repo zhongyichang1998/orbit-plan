@@ -24,10 +24,40 @@ import {
 } from "@/lib/exports/types";
 
 export async function buildTimesheetsExport(ctx: ExportContext): Promise<ExportBuildResult> {
+  const isEnterprise = ctx.workspaceType === "ENTERPRISE";
+  // PMO+（或 PERSONAL 空间的审批人）可导全空间；企业空间非 PMO 的工时审批人
+  // 仅可导本人填报 + 本人负责项目（ownerId === userId 或 ProjectMember(role="PM")）的明细行
+  const scopeAll = ctx.canApproveTimesheet && (!isEnterprise || ctx.canManagePortfolio);
+  let managedProjectIds: string[] | null = null;
+  if (isEnterprise && ctx.canApproveTimesheet && !ctx.canManagePortfolio) {
+    const managed = await prisma.project.findMany({
+      where: {
+        workspaceId: ctx.workspaceId,
+        OR: [
+          { ownerId: ctx.userId },
+          { projectMembers: { some: { userId: ctx.userId, role: "PM" } } },
+        ],
+      },
+      select: { id: true },
+    });
+    managedProjectIds = managed.map((p) => p.id);
+  }
+  const scopeApprover = managedProjectIds !== null;
+  const managedIdSet = new Set(managedProjectIds ?? []);
+
   const sheets = await prisma.timesheet.findMany({
     where: {
       workspaceId: ctx.workspaceId,
-      ...(ctx.canApproveTimesheet ? {} : { userId: ctx.userId }),
+      ...(scopeAll
+        ? {}
+        : scopeApprover
+          ? {
+              OR: [
+                { userId: ctx.userId },
+                { entries: { some: { projectId: { in: managedProjectIds ?? [] } } } },
+              ],
+            }
+          : { userId: ctx.userId }),
     },
     include: {
       user: { select: { name: true, email: true } },
@@ -58,7 +88,14 @@ export async function buildTimesheetsExport(ctx: ExportContext): Promise<ExportB
   ];
   const rows: Array<Array<unknown>> = [];
   for (const ts of sheets) {
-    if (ts.entries.length === 0) {
+    // 逐行过滤：同一张跨项目周单只导出可授权范围内的明细行，防止泄露其他项目工时
+    const isOwnSheet = ts.userId === ctx.userId;
+    const entries =
+      scopeAll || isOwnSheet
+        ? ts.entries
+        : ts.entries.filter((e) => managedIdSet.has(e.projectId));
+    if (entries.length === 0) {
+      if (!scopeAll && !isOwnSheet) continue;
       rows.push([
         fmtExportDate(ts.weekStart),
         ts.user.name,
@@ -73,13 +110,19 @@ export async function buildTimesheetsExport(ctx: ExportContext): Promise<ExportB
         ts.reviewedBy?.name ?? "",
       ]);
     } else {
-      for (const e of ts.entries) {
+      // P1 修复：非本人/非全量范围时，「周总工时」仅汇总当前可见明细行，
+      // 防止审批人用「总工时 − 可见行之和」反推被隐藏项目的工时总量
+      const displayTotalHours =
+        scopeAll || isOwnSheet
+          ? ts.totalHours
+          : Math.round(entries.reduce((sum, item) => sum + item.hours, 0) * 10) / 10;
+      for (const e of entries) {
         rows.push([
           fmtExportDate(ts.weekStart),
           ts.user.name,
           ts.user.email,
           TIMESHEET_STATUS_LABELS[ts.status as TimesheetStatus] ?? ts.status,
-          ts.totalHours,
+          displayTotalHours,
           e.project.code,
           e.task ? `${e.task.wbsCode} ${e.task.title}` : "",
           fmtExportDate(e.workDate),
@@ -214,6 +257,10 @@ export async function buildAuditLogsExport(ctx: ExportContext): Promise<ExportBu
 }
 
 export async function buildPpmPackExport(ctx: ExportContext): Promise<ExportBuildResult> {
+  // 纵深防御：组合综合包仅限 PMO+（与 /api/v1/exports RBAC 矩阵口径一致）
+  if (ctx.workspaceType === "ENTERPRISE" && !ctx.canManagePortfolio) {
+    return { ok: false, status: 403, error: "仅 PMO、管理员或所有者可导出组合综合包" };
+  }
   const [overview, demands, timesheets] = await Promise.all([
     loadWorkspacePpmOverview(ctx.workspaceId),
     prisma.demandRequest.findMany({

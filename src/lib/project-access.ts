@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { evaluateProjectManageAccess } from "@/lib/project-governance";
-import type { AuthContextDTO } from "@/types/domain";
+import { evaluateProjectManageAccess, evaluateProjectTaskWriteLock } from "@/lib/project-governance";
+import type { AuthContextDTO, ProjectStatus } from "@/types/domain";
 
 export type ProjectTaskAccessResult =
   | { ok: true; isProjectManager: boolean; ownerId: string | null }
@@ -135,14 +135,19 @@ export async function canManageProject(
  * Enforce project-level membership boundary for mutating WBS tasks inside a project.
  * PERSONAL workspaces, PMO+, and the project owner are always authorized;
  * ordinary MEMBERs must be listed in ProjectMember (preventing cross-project edits/deletes).
+ *
+ * Terminal-state write lock: COMPLETED / CANCELLED / ARCHIVED projects reject
+ * task / dependency / deliverable writes unless `opts.allowTerminalStatus` is set
+ * (used by RAID routes so post-closure RAID review/closing stays possible).
  */
 export async function canMutateProjectTasks(
   auth: AuthContextDTO,
-  projectId: string
+  projectId: string,
+  opts?: { allowTerminalStatus?: boolean }
 ): Promise<ProjectTaskAccessResult> {
   const project = await prisma.project.findFirst({
     where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true, ownerId: true },
+    select: { id: true, ownerId: true, status: true },
   });
   if (!project) {
     return { ok: false, error: "项目不存在或无权访问", status: 404 };
@@ -150,6 +155,13 @@ export async function canMutateProjectTasks(
 
   if (!auth.permissions.canEditTask) {
     return { ok: false, error: "当前只读角色无权修改项目任务", status: 403 };
+  }
+
+  if (!opts?.allowTerminalStatus) {
+    const lock = evaluateProjectTaskWriteLock(project.status as ProjectStatus);
+    if (!lock.ok) {
+      return { ok: false, error: lock.error, status: lock.status };
+    }
   }
 
   if (auth.activeWorkspace.type === "PERSONAL") {

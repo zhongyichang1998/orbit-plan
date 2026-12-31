@@ -90,7 +90,8 @@ export async function POST(
   if (response) return response;
 
   const { projectId } = await context.params;
-  const access = await canMutateProjectTasks(auth, projectId);
+  // 终态项目仍允许登记 RAID（结项后复盘补录的正常流程）
+  const access = await canMutateProjectTasks(auth, projectId, { allowTerminalStatus: true });
   if (!access.ok) {
     return NextResponse.json({ error: access.error }, { status: access.status });
   }

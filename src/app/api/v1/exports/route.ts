@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
+import { canManageProject } from "@/lib/project-access";
 import {
   ALLOWED_EXPORT_DATASETS,
   buildExportDataset,
@@ -56,6 +57,30 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  // AUDIT-P1-08 企业空间导出 RBAC 矩阵：组合/需求/高管报表限 PMO+，财务与综合包限项目管理权限
+  const isEnterprise = auth.activeWorkspace.type === "ENTERPRISE";
+  if (isEnterprise) {
+    const pmoOnlyDatasets: ReadonlySet<string> = new Set(["portfolios", "demands", "ppm-pack"]);
+    if (pmoOnlyDatasets.has(dataset) && !auth.permissions.canManagePortfolio) {
+      return NextResponse.json(
+        { error: "仅 PMO、管理员或所有者可导出该数据集" },
+        { status: 403 }
+      );
+    }
+    if (dataset === "finance" || dataset === "project-pack") {
+      if (!projectId) {
+        return NextResponse.json({ error: "导出该项目数据集请指定 projectId" }, { status: 400 });
+      }
+      const access = await canManageProject(auth, projectId);
+      if (!access.ok) {
+        return NextResponse.json(
+          { error: "仅 PMO 及以上、项目负责人或项目 PM 可导出该项目财务与综合数据" },
+          { status: access.status === 404 ? 404 : 403 }
+        );
+      }
+    }
+  }
+
   const reqMeta = getRequestAuditMeta(req);
   const format: ExportFormat =
     dataset === "project-pack" || dataset === "ppm-pack" ? "xls" : requestedFormat;
@@ -63,8 +88,10 @@ export async function GET(req: NextRequest) {
   try {
     const result = await buildExportDataset(dataset as ExportDataset, {
       workspaceId,
+      workspaceType: auth.activeWorkspace.type,
       userId: auth.user.id,
       canApproveTimesheet: auth.permissions.canApproveTimesheet,
+      canManagePortfolio: auth.permissions.canManagePortfolio,
       projectId,
       format,
       dateStamp,

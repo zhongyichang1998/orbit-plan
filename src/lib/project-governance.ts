@@ -237,6 +237,22 @@ export function assertProjectFinancialWritable(
 }
 
 /**
+ * Terminal-state write lock for WBS tasks / dependencies / deliverables.
+ * COMPLETED / CANCELLED / ARCHIVED projects must go through the reopen
+ * governance flow (reopenReason) before task-structure writes are allowed.
+ */
+export function evaluateProjectTaskWriteLock(status: ProjectStatus): GovernanceCheckResult {
+  if (status === "COMPLETED" || status === "CANCELLED" || status === "ARCHIVED") {
+    return {
+      ok: false,
+      status: 403,
+      error: "项目处于终态（已完成/已终止/已归档），禁止新增或修改任务、依赖与交付物；如需调整请先重启项目",
+    };
+  }
+  return { ok: true };
+}
+
+/**
  * Pure project-level management authorization check.
  * PERSONAL workspaces allow access; ENTERPRISE allows PMO+, project owner, or ProjectMember.role === "PM".
  */

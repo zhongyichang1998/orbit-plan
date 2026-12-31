@@ -73,9 +73,15 @@ export async function POST(
       );
     }
 
-    if (parsed.data.taskId) {
+    // taskId 空串/纯空白归一为 null（未关联语义），避免跳过存在性校验触发外键 500
+    const taskId =
+      parsed.data.taskId != null && parsed.data.taskId.trim() === ""
+        ? null
+        : (parsed.data.taskId ?? null);
+
+    if (taskId) {
       const task = await prisma.wbsTask.findFirst({
-        where: { id: parsed.data.taskId, projectId },
+        where: { id: taskId, projectId },
         select: { id: true },
       });
       if (!task) {
@@ -97,7 +103,7 @@ export async function POST(
     const created = await prisma.deliverable.create({
       data: {
         projectId,
-        taskId: parsed.data.taskId ?? null,
+        taskId,
         name: parsed.data.name,
         category: parsed.data.category,
         version: parsed.data.version,

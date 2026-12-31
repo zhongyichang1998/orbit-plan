@@ -29,8 +29,10 @@ export const ALLOWED_EXPORT_DATASETS: ReadonlySet<string> = new Set<ExportDatase
 
 export interface ExportContext {
   workspaceId: string;
+  workspaceType: "PERSONAL" | "ENTERPRISE";
   userId: string;
   canApproveTimesheet: boolean;
+  canManagePortfolio: boolean;
   projectId: string;
   format: ExportFormat;
   dateStamp: string;

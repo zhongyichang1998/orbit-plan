@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { canManageProject, canMutateProjectTasks } from "@/lib/project-access";
+import { getRequestAuditMeta, recordAuditLog } from "@/lib/governance";
 import { parseOptionalDate, serializeDeliverable } from "@/lib/serializers";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +52,30 @@ export async function PATCH(
       );
     }
 
+    // taskId 空串/纯空白归一为 null（解绑语义），避免跳过存在性校验触发外键 500
+    const nextTaskId =
+      parsed.data.taskId === undefined
+        ? undefined
+        : parsed.data.taskId !== null && parsed.data.taskId.trim() === ""
+          ? null
+          : parsed.data.taskId;
+
+    // AUDIT-P1-03：解绑/换绑任务关联，或修改已批准（APPROVED）交付物，须项目管理权限
+    const taskIdChanged = nextTaskId !== undefined && nextTaskId !== existing.taskId;
+    if (taskIdChanged || existing.status === "APPROVED") {
+      const mgr = await canManageProject(auth, projectId);
+      if (!mgr.ok) {
+        return NextResponse.json(
+          {
+            error: taskIdChanged
+              ? "交付物任务关联的解绑/换绑仅该项目负责人、项目 PM 或 PMO 及以上角色可操作"
+              : "已批准（APPROVED）的交付物仅该项目负责人、项目 PM 或 PMO 及以上角色可修改",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     if (parsed.data.status === "APPROVED" || parsed.data.status === "REJECTED") {
       const mgr = await canManageProject(auth, projectId);
       if (!mgr.ok) {
@@ -61,9 +86,9 @@ export async function PATCH(
       }
     }
 
-    if (parsed.data.taskId) {
+    if (nextTaskId) {
       const task = await prisma.wbsTask.findFirst({
-        where: { id: parsed.data.taskId, projectId },
+        where: { id: nextTaskId, projectId },
         select: { id: true },
       });
       if (!task) {
@@ -75,7 +100,7 @@ export async function PATCH(
     const updated = await prisma.deliverable.update({
       where: { id: deliverableId },
       data: {
-        ...(parsed.data.taskId !== undefined ? { taskId: parsed.data.taskId } : {}),
+        ...(nextTaskId !== undefined ? { taskId: nextTaskId } : {}),
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
         ...(parsed.data.category !== undefined ? { category: parsed.data.category } : {}),
         ...(parsed.data.version !== undefined ? { version: parsed.data.version } : {}),
@@ -98,6 +123,43 @@ export async function PATCH(
       },
     });
 
+    // 审计闭环：任务关联变更、APPROVED/REJECTED 审批流转、已批交付物内容修改均落审计
+    const statusChanged =
+      parsed.data.status !== undefined && parsed.data.status !== existing.status;
+    const approvalChanged =
+      statusChanged &&
+      (parsed.data.status === "APPROVED" || parsed.data.status === "REJECTED");
+    const editedApproved = existing.status === "APPROVED" && !approvalChanged;
+    if (taskIdChanged || approvalChanged || editedApproved) {
+      const changes: string[] = [];
+      if (taskIdChanged) {
+        changes.push(`任务关联变更：${existing.taskId ?? "（无）"} → ${updated.taskId ?? "（无）"}`);
+      }
+      if (approvalChanged) {
+        changes.push(`审批状态流转：${existing.status} → ${updated.status}`);
+      }
+      if (editedApproved) {
+        changes.push("已批准交付物内容修改");
+      }
+      await recordAuditLog({
+        workspaceId: auth.activeWorkspace.id,
+        actorId: auth.user.id,
+        action: "DELIVERABLE_UPDATED",
+        entityType: "DELIVERABLE",
+        entityId: deliverableId,
+        entityLabel: updated.name,
+        summary: `交付物「${updated.name}」${changes.join("；")}`,
+        metadata: {
+          projectId,
+          fromStatus: existing.status,
+          toStatus: updated.status,
+          fromTaskId: existing.taskId ?? null,
+          toTaskId: updated.taskId ?? null,
+        },
+        ...getRequestAuditMeta(req),
+      });
+    }
+
     return NextResponse.json({ deliverable: serializeDeliverable(updated) });
   } catch (error) {
     console.error("Update deliverable error:", error);
@@ -106,7 +168,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ projectId: string; deliverableId: string }> }
 ) {
   const { auth, response } = await requireApiAuth();
@@ -120,12 +182,41 @@ export async function DELETE(
 
   const existing = await prisma.deliverable.findFirst({
     where: { id: deliverableId, projectId },
-    select: { id: true },
+    select: { id: true, taskId: true, status: true, name: true },
   });
   if (!existing) {
     return NextResponse.json({ error: "交付物不存在" }, { status: 404 });
   }
 
+  // AUDIT-P1-03：已关联任务或已提交/已批准的交付物禁止 MEMBER 直接删除绕过里程碑门禁
+  const needsManage =
+    existing.taskId !== null ||
+    existing.status === "SUBMITTED" ||
+    existing.status === "APPROVED";
+  if (needsManage) {
+    const mgr = await canManageProject(auth, projectId);
+    if (!mgr.ok) {
+      return NextResponse.json(
+        {
+          error:
+            "已关联任务或已提交/已批准的交付物仅该项目负责人、项目 PM 或 PMO 及以上角色可删除，避免绕过里程碑完成门禁",
+        },
+        { status: 403 }
+      );
+    }
+  }
+
   await prisma.deliverable.delete({ where: { id: deliverableId } });
+  await recordAuditLog({
+    workspaceId: auth.activeWorkspace.id,
+    actorId: auth.user.id,
+    action: "DELIVERABLE_DELETED",
+    entityType: "DELIVERABLE",
+    entityId: deliverableId,
+    entityLabel: existing.name,
+    summary: `删除交付物「${existing.name}」（状态：${existing.status}${existing.taskId ? "，已关联任务" : ""}）`,
+    metadata: { projectId, taskId: existing.taskId ?? null, status: existing.status },
+    ...getRequestAuditMeta(req),
+  });
   return NextResponse.json({ ok: true });
 }
