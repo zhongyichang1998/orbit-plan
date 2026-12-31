@@ -3,7 +3,11 @@
 import * as React from "react";
 import { CheckCircle2, Clock } from "lucide-react";
 import { getWeekDates } from "@/lib/timesheet";
-import { isDateClosed, isWeekFullyClosed } from "@/lib/timesheets/client-close-lock";
+import {
+  buildTimesheetSaveEntries,
+  isDateClosed,
+  isWeekFullyClosed,
+} from "@/lib/timesheets/client-close-lock";
 import type {
   BudgetType,
   TimesheetDTO,
@@ -317,36 +321,9 @@ export function TimesheetsClient({
     }
   };
 
-  const buildEntriesPayload = () => {
-    const entries: Array<{
-      projectId: string;
-      taskId: string | null;
-      workDate: string;
-      hours: number;
-      billable: boolean;
-      costType: BudgetType;
-    }> = [];
-    for (const row of rows) {
-      if (!row.projectId || isRowLocked(row.projectId)) continue;
-      for (const dateKey of weekDates) {
-        // 已关账日期的冻结行必须原样回传（服务端 closedEntriesArePreserved 多重集比对，只比对不写库），
-        // 仅通过单元格 disabled 阻止用户改写，禁止在载荷层剔除，否则跨期周保存恒 403
-        const raw = row.days[dateKey];
-        if (!raw || raw.trim() === "") continue;
-        const hours = Number.parseFloat(raw);
-        if (!Number.isFinite(hours) || hours <= 0) continue;
-        entries.push({
-          projectId: row.projectId,
-          taskId: row.taskId || null,
-          workDate: dateKey,
-          hours: round1(hours),
-          billable: row.billable,
-          costType: row.costType,
-        });
-      }
-    }
-    return entries;
-  };
+  // 已关账日期的冻结行由 buildTimesheetSaveEntries 原样回传（服务端只比对不写库），
+  // 仅通过单元格 disabled 阻止用户改写，禁止在载荷层剔除，否则跨期周保存恒 403
+  const buildEntriesPayload = () => buildTimesheetSaveEntries(rows, weekDates, isRowLocked);
 
   const saveDraftInternal = async (): Promise<TimesheetDTO | null> => {
     const res = await fetch("/api/v1/timesheets", {

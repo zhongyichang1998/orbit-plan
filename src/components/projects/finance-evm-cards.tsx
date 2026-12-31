@@ -89,7 +89,7 @@ export function FinanceGovernanceBanners({
 }
 
 export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
-  const showBaselineBac = evm.baselineBac != null;
+  const hasBaselineBac = evm.baselineBac != null;
   const autoLaborOff = evm.autoLaborCosting === false;
   const pendingLaborCost = evm.pendingLaborCost ?? 0;
   const acWithPending = evm.acWithPending ?? evm.ac + pendingLaborCost;
@@ -111,7 +111,7 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
             <div className="mt-0.5 text-[10px] text-[var(--muted-foreground)]">
               CAPEX {formatWan(evm.capexPlanned)} · OPEX {formatWan(evm.opexPlanned)}
             </div>
-            {showBaselineBac ? (
+            {hasBaselineBac ? (
               <span className="mt-1 inline-flex rounded border border-[var(--status-info-border)] bg-[var(--status-info-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-info)]">
                 冻结基线 BAC {formatWan(evm.baselineBac ?? 0)}
                 {evm.budgetDeltaFromBaseline != null
@@ -126,7 +126,7 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
             <div className="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
               <span>PV / EV</span>
               <span className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.2 text-[9px]">
-                {showBaselineBac ? "PV 口径：冻结基线 BAC" : "PV 口径：实时 BAC"}
+                {evm.pvBacSource === "BASELINE_BAC" ? "PV 口径：冻结基线 BAC" : "PV 口径：实时 BAC"}
               </span>
             </div>
             <div className="mt-1 text-lg font-bold tabular-nums">
@@ -148,7 +148,7 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
                 </span>
               ) : null}
             </div>
-            {showBaselineBac ? (
+            {hasBaselineBac ? (
               <div className="mt-1 text-[10px] font-medium tabular-nums text-[var(--status-info)]">
                 基线口径 PV {evm.baselinePv != null ? formatMoney(evm.baselinePv) : "—"}（冻结基线 BAC {formatMoney(evm.baselineBac ?? 0)}）
               </div>

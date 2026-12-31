@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildTimesheetSaveEntries,
   isDateClosed,
   isWeekFullyClosed,
   isWeekPartiallyClosed,
@@ -73,13 +74,25 @@ describe("跨期周回传契约（前端 buildEntriesPayload ↔ 服务端 valid
   };
 
   it("冻结行原样回传可通过校验，仅开放期明细可变，totalHours = 7", () => {
-    // 模拟修复后的 buildEntriesPayload：冻结行（12-30 4h）与开放行（01-02 编辑为 3h）一并回传
+    // 直接使用真实载荷构造函数：冻结行（12-30 4h）与开放行（01-02 编辑为 3h）一并回传
+    const entries = buildTimesheetSaveEntries(
+      [
+        {
+          projectId: "p-1",
+          taskId: "",
+          billable: true,
+          costType: "OPEX",
+          days: { "2026-12-30": "4", "2027-01-02": "3" },
+        },
+      ],
+      ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"],
+      () => false
+    );
+    expect(entries).toHaveLength(2);
+
     const result = validateAndPrepareTimesheetEntries({
       ...baseParams,
-      entries: [
-        { projectId: "p-1", taskId: null, workDate: "2026-12-30", hours: 4, billable: true, costType: "OPEX" },
-        { projectId: "p-1", taskId: null, workDate: "2027-01-02", hours: 3, billable: true, costType: "OPEX" },
-      ],
+      entries,
     });
 
     expect(result.ok).toBe(true);
@@ -91,11 +104,22 @@ describe("跨期周回传契约（前端 buildEntriesPayload ↔ 服务端 valid
   });
 
   it("若丢弃冻结行（修复前的载荷剔除 bug），服务端以 403 拒绝", () => {
+    const entries = buildTimesheetSaveEntries(
+      [
+        {
+          projectId: "p-1",
+          taskId: "",
+          billable: true,
+          costType: "OPEX",
+          days: { "2027-01-02": "3" },
+        },
+      ],
+      ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"],
+      () => false
+    );
     const result = validateAndPrepareTimesheetEntries({
       ...baseParams,
-      entries: [
-        { projectId: "p-1", taskId: null, workDate: "2027-01-02", hours: 3, billable: true, costType: "OPEX" },
-      ],
+      entries,
     });
 
     expect(result.ok).toBe(false);
