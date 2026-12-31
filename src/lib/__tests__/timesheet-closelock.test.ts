@@ -126,6 +126,34 @@ describe("validateAndPrepareTimesheetEntries 关账锁（AUDIT-P0-03）", () => 
     );
     expect(res.ok).toBe(true);
   });
+
+  it("冻结行所属项目已终态（COMPLETED/ON_HOLD）时，原样回传冻结行仍可保存开放期明细（场景 A）", () => {
+    for (const frozenStatus of ["COMPLETED", "ON_HOLD"]) {
+      const params = validParams({
+        entries: [verbatimClosedEntry, { ...openEntry, projectId: "p-2" }],
+        projectMap: new Map([
+          ["p-1", { id: "p-1", name: "历史项目", status: frozenStatus }],
+          ["p-2", { id: "p-2", name: "活跃项目", status: "ACTIVE" }],
+        ]),
+      });
+
+      const res = validateAndPrepareTimesheetEntries(params);
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.mutableEntries).toHaveLength(1);
+      expect(res.mutableEntries[0].projectId).toBe("p-2");
+      expect(res.totalHours).toBe(12);
+
+      // 冻结行删改仍严格 403（多重集比对兜底）
+      const tampered = validateAndPrepareTimesheetEntries({
+        ...params,
+        entries: [{ ...verbatimClosedEntry, hours: 6 }, { ...openEntry, projectId: "p-2" }],
+      });
+      expect(tampered.ok).toBe(false);
+      if (tampered.ok) return;
+      expect(tampered.status).toBe(403);
+    }
+  });
 });
 
 describe("saveWeeklyTimesheet PUT 保存（AUDIT-P0-03）", () => {
@@ -280,5 +308,42 @@ describe("saveWeeklyTimesheet PUT 保存（AUDIT-P0-03）", () => {
     if (res.ok) return;
     expect(res.status).toBe(403);
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("冻结行所属项目用户已被移出成员时，开放期仍可对有权限项目保存（场景 B）", async () => {
+    // p-1（冻结行项目）：历史项目，用户既非 owner 也非成员；p-2（开放行项目）：用户是成员
+    prismaMock.project.findMany.mockResolvedValue([
+      { id: "p-1", name: "历史项目", status: "ACTIVE", ownerId: "u-other" },
+      { id: "p-2", name: "活跃项目", status: "ACTIVE", ownerId: "u-other" },
+    ]);
+    prismaMock.projectMember.findMany.mockResolvedValue([{ projectId: "p-2" }]);
+
+    const res = await saveWeeklyTimesheet({
+      workspaceId: "ws-1",
+      userId: "u-1",
+      input: {
+        weekStart: WEEK_START,
+        entries: [verbatimClosedEntry, { ...openEntry, projectId: "p-2" }],
+      },
+    });
+
+    // 冻结行不参与成员边界校验，开放期明细正常保存
+    expect(res.ok).toBe(true);
+    expect(prismaMock.$transaction).toHaveBeenCalled();
+
+    // 负向对照：开放行项目失去成员资格仍应 403
+    prismaMock.projectMember.findMany.mockResolvedValue([]);
+    const blocked = await saveWeeklyTimesheet({
+      workspaceId: "ws-1",
+      userId: "u-1",
+      input: {
+        weekStart: WEEK_START,
+        entries: [verbatimClosedEntry, { ...openEntry, projectId: "p-2" }],
+      },
+    });
+    expect(blocked.ok).toBe(false);
+    if (blocked.ok) return;
+    expect(blocked.status).toBe(403);
+    expect(blocked.error).toContain("无权在该项目填报工时");
   });
 });

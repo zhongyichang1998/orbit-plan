@@ -9,6 +9,7 @@ import {
 import {
   closedEntriesArePreserved,
   collectPreservedClosedEntries,
+  isEntryWithinClosedPeriod,
 } from "@/lib/timesheets/close-lock";
 import type { BudgetType, TimesheetDTO, TimesheetStatus } from "@/types/domain";
 import {
@@ -79,25 +80,6 @@ export function validateAndPrepareTimesheetEntries(params: {
     // Ignore client payload lines for already locked slices (preserved verbatim)
     if (lockedProjectIds.has(entry.projectId)) continue;
 
-    const proj = projectMap.get(entry.projectId);
-    if (!proj) {
-      return { ok: false, status: 400, error: "包含无权访问或不存在的项目" };
-    }
-    if (isProjectTimesheetLocked(proj.status, workspaceType)) {
-      return {
-        ok: false,
-        status: 400,
-        error: `项目「${proj.name}」当前状态（${proj.status}）不允许继续填报工时`,
-      };
-    }
-
-    if (entry.taskId) {
-      const taskProjectId = taskProjectMap.get(entry.taskId);
-      if (!taskProjectId || taskProjectId !== entry.projectId) {
-        return { ok: false, status: 400, error: "所选 WBS 任务与项目不匹配" };
-      }
-    }
-
     const workDate = toUtcMidnight(entry.workDate);
     if (!workDate) {
       return { ok: false, status: 400, error: "存在无效的工时日期" };
@@ -116,13 +98,35 @@ export function validateAndPrepareTimesheetEntries(params: {
       notes: entry.notes || null,
     };
 
-    // 关账期间明细行单独收集，稍后与数据库冻结保留行逐条比对（禁止新增/修改/删除）
+    // 关账期间明细行 = 冻结保留行候选：跳过项目状态锁/任务归属等可编辑行校验链，
+    // 由末尾 closedEntriesArePreserved 与数据库冻结保留行 1:1 多重集比对兜底
+    // （比对键含 projectId/taskId/workDate/hours/billable/costType 全部口径字段，且冻结行不写库，零注入面），
+    // 避免项目结项/成员变动把必须原样回传的冻结行变成整周保存的硬阻塞。
     if (
       financialClosedThrough &&
       workDate.getTime() <= financialClosedThrough.getTime()
     ) {
       submittedClosedEntries.push(normalized);
       continue;
+    }
+
+    const proj = projectMap.get(entry.projectId);
+    if (!proj) {
+      return { ok: false, status: 400, error: "包含无权访问或不存在的项目" };
+    }
+    if (isProjectTimesheetLocked(proj.status, workspaceType)) {
+      return {
+        ok: false,
+        status: 400,
+        error: `项目「${proj.name}」当前状态（${proj.status}）不允许继续填报工时`,
+      };
+    }
+
+    if (entry.taskId) {
+      const taskProjectId = taskProjectMap.get(entry.taskId);
+      if (!taskProjectId || taskProjectId !== entry.projectId) {
+        return { ok: false, status: 400, error: "所选 WBS 任务与项目不匹配" };
+      }
     }
 
     const dayKey = formatUtcDateKey(workDate);
@@ -240,9 +244,13 @@ export async function saveWeeklyTimesheet(params: {
   const projectMap = new Map(validProjects.map((p) => [p.id, p]));
 
   // ENTERPRISE reporting member boundary: must be ProjectMember, owner, or PMO+.
+  // 冻结保留行（已关账明细）不参与成员边界校验：历史项目成员变动不应阻断整周保存。
   if (workspaceType === "ENTERPRISE" && !isPmoPlus) {
     const candidateEntries = input.entries.filter(
-      (entry) => !lockedProjectIds.has(entry.projectId) && projectMap.has(entry.projectId)
+      (entry) =>
+        !lockedProjectIds.has(entry.projectId) &&
+        projectMap.has(entry.projectId) &&
+        !isEntryWithinClosedPeriod(entry.workDate, financialClosedThrough)
     );
     const nonOwnerProjectIds = candidateEntries
       .map((entry) => entry.projectId)
