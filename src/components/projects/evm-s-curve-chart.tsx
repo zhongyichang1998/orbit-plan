@@ -1,6 +1,7 @@
 "use client";
 
 import type { EvmMetricsDTO, EvmSnapshotDTO } from "@/types/domain";
+import { dedupeWeeklyAutoSnapshots } from "@/lib/evm-snapshot-utils";
 import { formatMoney, formatWan } from "@/components/projects/finance-evm-cards";
 
 export function EvmSCurveChart({
@@ -10,8 +11,9 @@ export function EvmSCurveChart({
   snapshots: EvmSnapshotDTO[];
   liveEvm: EvmMetricsDTO;
 }) {
+  const dedupedSnapshots = dedupeWeeklyAutoSnapshots(snapshots);
   const points = [
-    ...snapshots.map((s) => ({
+    ...dedupedSnapshots.map((s) => ({
       label: s.label.replace(/\s*周快照$/, ""),
       pv: s.pv,
       ev: s.ev,
@@ -132,11 +134,12 @@ export function EvmSCurveChart({
 }
 
 export function EvmSnapshotHistory({ snapshots }: { snapshots: EvmSnapshotDTO[] }) {
-  if (snapshots.length === 0) return null;
+  const dedupedSnapshots = dedupeWeeklyAutoSnapshots(snapshots);
+  if (dedupedSnapshots.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
       <span className="text-[11px] font-medium text-[var(--muted-foreground)]">历史快照：</span>
-      {snapshots.slice(-8).map((s) => (
+      {dedupedSnapshots.slice(-8).map((s) => (
         <span
           key={s.id}
           title={`BAC ${formatMoney(s.bac)} · PV ${formatMoney(s.pv)} · EV ${formatMoney(s.ev)} · AC ${formatMoney(s.ac)}`}

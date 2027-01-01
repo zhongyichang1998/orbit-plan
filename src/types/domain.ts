@@ -1125,6 +1125,7 @@ export interface ProjectFinancialSummaryDTO {
   criticalRaidCount?: number;
   totalEstimatedHours?: number;
   isOnHold?: boolean;
+  hasActiveBaseline?: boolean;
   needsKillReview?: boolean;
   killReviewReasons?: string[];
 }

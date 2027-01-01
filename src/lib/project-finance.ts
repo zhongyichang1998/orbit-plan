@@ -1,6 +1,7 @@
-import { getISOWeek, getISOWeekYear } from "date-fns";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { computeProjectEvm, computeProjectLaborCosts } from "@/lib/evm";
+import { dedupeWeeklyAutoSnapshots, formatAutoWeeklySnapshotLabel } from "@/lib/evm-snapshot-utils";
 import { computePortfolioRollups, evaluateKillCriteria } from "@/lib/ppm";
 import { selectTrueLeafTasks } from "@/lib/project-governance";
 import { getEffectiveHourlyRate } from "@/lib/resource-capacity";
@@ -220,50 +221,71 @@ export async function ensureWeeklyEvmSnapshot(
   const monday = normalizeWeekStart(now);
   const weekKey = formatUtcDateKey(monday);
   const nextMonday = new Date(monday.getTime() + 7 * 86400000);
+  const label = formatAutoWeeklySnapshotLabel(monday);
 
-  const existing = await prisma.evmSnapshot.findFirst({
-    where: {
-      projectId,
-      OR: [
-        { weekKey },
-        {
-          snapshotDate: {
-            gte: monday,
-            lt: nextMonday,
-          },
+  const snapshotWhere = {
+    projectId,
+    OR: [
+      { weekKey },
+      {
+        snapshotDate: {
+          gte: monday,
+          lt: nextMonday,
         },
-      ],
-    },
-    select: { id: true },
-  });
-  if (existing) return null;
+      },
+    ],
+  };
+  const createData = {
+    projectId,
+    snapshotDate: now,
+    label,
+    weekKey,
+    isAuto: true,
+    bac: bundle.evm.bac,
+    pv: bundle.evm.pv,
+    ev: bundle.evm.ev,
+    ac: bundle.evm.ac,
+    cpi: bundle.evm.cpi,
+    spi: bundle.evm.spi,
+    eac: bundle.evm.eac,
+    vac: bundle.evm.vac,
+    notes: "系统按周自动固化的 EVM 绩效快照（无需手工操作）",
+    createdById: null,
+  };
+  const snapshotInclude = {
+    createdBy: { select: { id: true, name: true, email: true } },
+  } as const;
 
-  const isoYear = getISOWeekYear(monday);
-  const isoWeek = getISOWeek(monday);
-  const label = `${isoYear}-W${String(isoWeek).padStart(2, "0")} 自动周快照`;
+  const txRunner = (
+    prisma as unknown as {
+      $transaction?: <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>;
+    }
+  ).$transaction;
 
-  const created = await prisma.evmSnapshot.create({
-    data: {
-      projectId,
-      snapshotDate: now,
-      label,
-      weekKey,
-      isAuto: true,
-      bac: bundle.evm.bac,
-      pv: bundle.evm.pv,
-      ev: bundle.evm.ev,
-      ac: bundle.evm.ac,
-      cpi: bundle.evm.cpi,
-      spi: bundle.evm.spi,
-      eac: bundle.evm.eac,
-      vac: bundle.evm.vac,
-      notes: "系统按周自动固化的 EVM 绩效快照（无需手工操作）",
-      createdById: null,
-    },
-    include: { createdBy: { select: { id: true, name: true, email: true } } },
-  });
+  const created = typeof txRunner === "function"
+    ? await txRunner(async (tx) => {
+        // 事务级建议锁：同项目同周串行化自动快照写入，兼容无 $executeRaw 的测试桩
+        if (typeof tx.$executeRaw === "function") {
+          const lockKey = `evm_auto_snap:${projectId}:${weekKey}`;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+        }
+        const existing = await tx.evmSnapshot.findFirst({
+          where: snapshotWhere,
+          select: { id: true },
+        });
+        if (existing) return null;
+        return tx.evmSnapshot.create({ data: createData, include: snapshotInclude });
+      })
+    : await (async () => {
+        const existing = await prisma.evmSnapshot.findFirst({
+          where: snapshotWhere,
+          select: { id: true },
+        });
+        if (existing) return null;
+        return prisma.evmSnapshot.create({ data: createData, include: snapshotInclude });
+      })();
 
-  return serializeEvmSnapshot(created);
+  return created ? serializeEvmSnapshot(created) : null;
 }
 
 export async function loadProjectFinanceBundle(
@@ -407,7 +429,7 @@ export async function loadProjectFinanceBundle(
   const bundle: ProjectFinanceBundle = {
     budgetLines: budgetLinesRaw.map(serializeBudgetLine),
     costEntries: costEntriesRaw.map(serializeCostEntry),
-    evmSnapshots: evmSnapshotsRaw.map(serializeEvmSnapshot),
+    evmSnapshots: dedupeWeeklyAutoSnapshots(evmSnapshotsRaw.map(serializeEvmSnapshot)),
     evm,
   };
 
@@ -415,7 +437,7 @@ export async function loadProjectFinanceBundle(
     try {
       const created = await ensureWeeklyEvmSnapshot(workspaceId, projectId, bundle);
       if (created) {
-        bundle.evmSnapshots = [...bundle.evmSnapshots, created];
+        bundle.evmSnapshots = dedupeWeeklyAutoSnapshots([...bundle.evmSnapshots, created]);
       }
     } catch (err) {
       console.error("Auto weekly EVM snapshot error:", err);
@@ -612,6 +634,7 @@ export async function loadWorkspacePpmOverview(
       criticalRaidCount,
       totalEstimatedHours,
       isOnHold: p.status === "ON_HOLD",
+      hasActiveBaseline: Boolean(activeBaseline),
       needsKillReview: kill.needsKillReview,
       killReviewReasons: kill.killReviewReasons,
     };

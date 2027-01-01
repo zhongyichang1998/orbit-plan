@@ -944,6 +944,7 @@ async function main() {
       name: "V1.0 立项基线",
       description: "项目启动评审通过后锁定的初始排期与工期基线。",
       isActive: true,
+      bacSnapshot: 850000,
       createdById: pmoUser.id,
     },
     create: {
@@ -952,6 +953,7 @@ async function main() {
       name: "V1.0 立项基线",
       description: "项目启动评审通过后锁定的初始排期与工期基线。",
       isActive: true,
+      bacSnapshot: 850000,
       createdById: pmoUser.id,
     },
   });

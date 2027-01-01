@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export default async function PortfoliosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; demandId?: string }>;
+  searchParams: Promise<{ tab?: string; demandId?: string; filter?: string }>;
 }) {
   const auth = await getAuthContext();
   if (!auth) redirect("/login");
@@ -24,7 +24,7 @@ export default async function PortfoliosPage({
     redirect("/my-day");
   }
 
-  const { tab, demandId } = await searchParams;
+  const { tab, demandId, filter } = await searchParams;
   const initialTab =
     demandId || tab === "demands" ? "demands" : tab === "manage" ? "manage" : "cockpit";
   const workspaceId = auth.activeWorkspace.id;
@@ -107,6 +107,7 @@ export default async function PortfoliosPage({
       canCreateDemand={auth.permissions.canEditTask}
       canManagePortfolio={auth.permissions.canManagePortfolio}
       initialTab={initialTab}
+      initialKillOnly={filter === "kill"}
     />
   );
 }

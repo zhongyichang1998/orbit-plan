@@ -10,6 +10,7 @@ import type {
 import type { DashboardPerspective } from "@/lib/dashboard-role";
 
 export interface DashboardViewProps {
+  todayUtcKey: string;
   workspaceName: string;
   workspaceRole: WorkspaceRole;
   canManagePortfolio: boolean;

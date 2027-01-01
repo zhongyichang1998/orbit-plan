@@ -51,6 +51,24 @@ export function formatUtcMonthDay(iso: string, sep = "/"): string {
 }
 
 /**
+ * 纯 UTC 逾期天数：仅当目标日期键早于 todayUtcKey 时返回正整数，否则返回 0。
+ * 不依赖本地时区或当前时刻，便于 SSR 透传 todayUtcKey 避免水合差异。
+ */
+export function computeUtcOverdueDays(
+  targetIso: string | null | undefined,
+  todayUtcKey: string
+): number {
+  if (!targetIso) return 0;
+  const target = toUtcParts(targetIso);
+  const today = toUtcParts(todayUtcKey);
+  const targetMs = Date.UTC(target.year, target.month - 1, target.day);
+  const todayMs = Date.UTC(today.year, today.month - 1, today.day);
+  if (!Number.isFinite(targetMs) || !Number.isFinite(todayMs)) return 0;
+  if (targetMs >= todayMs) return 0;
+  return Math.round((todayMs - targetMs) / 86400000);
+}
+
+/**
  * 本地化月日（恒按 UTC 分量）：
  * 中文 long "M月d日" / short "M/d"，英文 long/short 均为 "MMM d"。
  */

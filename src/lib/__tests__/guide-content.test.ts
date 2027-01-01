@@ -216,10 +216,19 @@ describe("guide-data 结构化手册内容完整性", () => {
     }
   });
 
-  it("权限矩阵覆盖 5 个角色列 × 9 项核心操作，只读角色不可执行任何写操作", () => {
+  it("6 级角色权限矩阵（5 列）× 9 项核心操作，只读角色不可执行任何写操作", () => {
     const roleKeys = GUIDE_MATRIX_ROLES.map((role) => role.key);
     expect(roleKeys).toEqual(["owner", "pmo", "pm", "member", "viewer"]);
     expect(GUIDE_MATRIX_ROWS).toHaveLength(9);
+    const matrixSource = fs.readFileSync(
+      path.join(GUIDE_COMPONENTS_DIR, "guide-lifecycle-and-matrix.tsx"),
+      "utf8"
+    );
+    expect(matrixSource).toContain("6 级角色权限与治理红线矩阵");
+    expect(matrixSource).toContain("管理员与所有者同列展示");
+    expect(matrixSource).toContain("展开查看 6 级角色（5 列）× 9 项治理权限矩阵");
+    expect(matrixSource).toContain("收起 6 级角色（5 列）× 9 项治理权限矩阵");
+    expect(matrixSource).not.toContain("5 角色权限与治理红线矩阵");
     const cellValues = Object.keys(GUIDE_MATRIX_CELL_LABELS);
     for (const row of GUIDE_MATRIX_ROWS) {
       expect(row.action.trim().length).toBeGreaterThan(0);

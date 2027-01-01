@@ -136,7 +136,7 @@ export function InvestorDashboardView(props: DashboardViewProps) {
           <div className="mt-4 min-h-0 flex-1 space-y-2">
             {decision.killList.length === 0 ? (
               <div className="rounded-xl border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-3 py-4 text-xs text-[var(--status-success)]">
-                当前无 CPI（含待批）低于 0.75 或健康度严重偏差的项目
+                当前无触发止损红线（CPI/SPI &lt; 0.75 或未关闭严重级 RAID）的在途项目
               </div>
             ) : decision.killList.slice(0, 4).map((item) => (
               <Link
@@ -148,18 +148,29 @@ export function InvestorDashboardView(props: DashboardViewProps) {
                   <span className="truncate text-[13px] font-medium text-[var(--foreground)]">{item.name}</span>
                   <span className="shrink-0 font-mono text-xs font-bold text-[var(--status-danger)]">CPI {item.cpiWithPending.toFixed(2)}</span>
                 </div>
-                <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--subtle-foreground)]">
+                <div
+                  className="mt-0.5 line-clamp-2 font-mono text-[11px] text-[var(--subtle-foreground)]"
+                  title={`${item.code} · ${item.reasons.join("；")}`}
+                >
                   {item.code} · {item.reasons.join("；")}
                 </div>
               </Link>
             ))}
             {hiddenKillCount > 0 ? (
-              <Link href="/portfolios" className="block rounded-xl border border-dashed border-[var(--status-danger-border)] px-3 py-2 text-xs font-medium text-[var(--status-danger)] transition-colors hover:bg-[var(--status-danger-bg)]">
+              <Link href="/portfolios?filter=kill" className="block rounded-xl border border-dashed border-[var(--status-danger-border)] px-3 py-2 text-xs font-medium text-[var(--status-danger)] transition-colors hover:bg-[var(--status-danger-bg)]">
                 另有 {hiddenKillCount} 项需止损复核，前往组合看板查看全部 →
               </Link>
             ) : null}
           </div>
-          <Link href="/portfolios" className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--primary)] hover:underline">
+          {decision.severeDeviationCount > 0 ? (
+            <Link
+              href="/portfolios"
+              className="mt-3 block text-[11px] leading-relaxed text-[var(--muted-foreground)] transition-colors hover:text-[var(--primary)]"
+            >
+              另有 {decision.severeDeviationCount} 个项目存在严重偏差预警（未达止损红线）→ 组合看板
+            </Link>
+          ) : null}
+          <Link href="/portfolios?filter=kill" className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--primary)] hover:underline">
             复核止损清单 <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </Card>
