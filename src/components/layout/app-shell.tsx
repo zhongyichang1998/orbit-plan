@@ -16,6 +16,7 @@ import {
   type NavItem,
 } from "@/lib/navigation";
 import { CommandPalette, type CommandNavItem } from "@/components/ui/command-palette";
+import { ClientPortal } from "@/components/ui/client-portal";
 import { ShortcutModal } from "@/components/ui/shortcut-modal";
 import { useOrbitTheme } from "@/components/ui/theme-switcher";
 import { useShellShortcuts } from "@/components/layout/use-shell-shortcuts";
@@ -259,20 +260,22 @@ export function AppShell({
           </main>
         </div>
 
-        <CommandPalette
-          open={paletteOpen}
-          onClose={() => setPaletteOpen(false)}
-          navItems={commandNavItems}
-          workspaces={auth.workspaces}
-          activeWorkspaceId={auth.activeWorkspace.id}
-          onNavigate={(href) => {
-            triggerRouteBar();
-            router.push(href);
-          }}
-          onSwitchWorkspace={handleSwitchWorkspaceFromPalette}
-          onCreateWorkspace={() => setCreateOpen(true)}
-          onOpenShortcuts={() => setShortcutOpen(true)}
-        />
+        <ClientPortal>
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            navItems={commandNavItems}
+            workspaces={auth.workspaces}
+            activeWorkspaceId={auth.activeWorkspace.id}
+            onNavigate={(href) => {
+              triggerRouteBar();
+              router.push(href);
+            }}
+            onSwitchWorkspace={handleSwitchWorkspaceFromPalette}
+            onCreateWorkspace={() => setCreateOpen(true)}
+            onOpenShortcuts={() => setShortcutOpen(true)}
+          />
+        </ClientPortal>
 
         <ShortcutModal open={shortcutOpen} onClose={() => setShortcutOpen(false)} />
 
