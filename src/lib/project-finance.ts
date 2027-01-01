@@ -256,34 +256,33 @@ export async function ensureWeeklyEvmSnapshot(
     createdBy: { select: { id: true, name: true, email: true } },
   } as const;
 
-  const txRunner = (
-    prisma as unknown as {
-      $transaction?: <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>;
-    }
-  ).$transaction;
+  const txClient = prisma as unknown as {
+    $transaction?: <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>;
+  };
 
-  const created = typeof txRunner === "function"
-    ? await txRunner(async (tx) => {
-        // 事务级建议锁：同项目同周串行化自动快照写入，兼容无 $executeRaw 的测试桩
-        if (typeof tx.$executeRaw === "function") {
-          const lockKey = `evm_auto_snap:${projectId}:${weekKey}`;
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-        }
-        const existing = await tx.evmSnapshot.findFirst({
-          where: snapshotWhere,
-          select: { id: true },
-        });
-        if (existing) return null;
-        return tx.evmSnapshot.create({ data: createData, include: snapshotInclude });
-      })
-    : await (async () => {
-        const existing = await prisma.evmSnapshot.findFirst({
-          where: snapshotWhere,
-          select: { id: true },
-        });
-        if (existing) return null;
-        return prisma.evmSnapshot.create({ data: createData, include: snapshotInclude });
-      })();
+  const created =
+    typeof txClient.$transaction === "function"
+      ? await txClient.$transaction(async (tx) => {
+          // 事务级建议锁：同项目同周串行化自动快照写入，兼容无 $executeRaw 的测试桩
+          if (typeof tx.$executeRaw === "function") {
+            const lockKey = `evm_auto_snap:${projectId}:${weekKey}`;
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+          }
+          const existing = await tx.evmSnapshot.findFirst({
+            where: snapshotWhere,
+            select: { id: true },
+          });
+          if (existing) return null;
+          return tx.evmSnapshot.create({ data: createData, include: snapshotInclude });
+        })
+      : await (async () => {
+          const existing = await prisma.evmSnapshot.findFirst({
+            where: snapshotWhere,
+            select: { id: true },
+          });
+          if (existing) return null;
+          return prisma.evmSnapshot.create({ data: createData, include: snapshotInclude });
+        })();
 
   return created ? serializeEvmSnapshot(created) : null;
 }
