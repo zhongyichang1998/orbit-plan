@@ -12,6 +12,7 @@ import {
   type WbsTaskDTO,
 } from "@/types/domain";
 import type { WbsStructureOperation } from "@/lib/wbs-structure";
+import { computeUtcOverdueDays, formatUtcDateKey } from "@/lib/date-key";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
@@ -70,6 +71,14 @@ export function WbsRow({
 }: WbsRowProps) {
   const isPhase = task.type === "PHASE";
   const isMilestone = task.type === "MILESTONE";
+  const [todayUtcKey, setTodayUtcKey] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setTodayUtcKey(formatUtcDateKey(new Date().toISOString()));
+  }, []);
+  const milestoneOverdueDays =
+    isMilestone && task.status !== "DONE" && task.endDate && todayUtcKey
+      ? computeUtcOverdueDays(task.endDate, todayUtcKey)
+      : 0;
   const taskRisks = crossProjectRisks.filter((r) => r.successorTaskId === task.id);
   const topRisk = taskRisks.find((r) => r.severity === "BLOCKED") ??
     taskRisks.find((r) => r.severity === "WARNING") ??
@@ -118,6 +127,12 @@ export function WbsRow({
           >
             {task.title}
           </button>
+
+          {milestoneOverdueDays > 0 ? (
+            <span className="shrink-0 rounded border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-danger)]">
+              已逾期
+            </span>
+          ) : null}
 
           {isCritical && !isPhase ? (
             <span className="shrink-0 rounded border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-danger)]">

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { AlertTriangle, ArrowRight, Clock, Diamond, FolderKanban, ListChecks } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatUtcMonthDayLocalized } from "@/lib/date-key";
+import { computeUtcOverdueDays, formatUtcMonthDayLocalized } from "@/lib/date-key";
 import {
   IMPACT_STYLES, PROJECT_STATUS_STYLES, RAG_DOT_STYLES, TASK_STATUS_STYLES,
 } from "@/types/domain";
@@ -130,29 +130,39 @@ function PmView(props: PmMemberProps) {
           <Card className="p-[var(--density-pad)]">
             <CardHeader className="p-0 pb-3">
               <CardTitle>{t("milestonesTitle")}</CardTitle>
-              <CardDescription>我负责 / 参与项目的待达成里程碑</CardDescription>
+              <CardDescription>我负责 / 参与项目的即将到期与逾期未达成里程碑</CardDescription>
             </CardHeader>
             {myMilestones.length === 0 ? (
               <EmptyState compact title="我的项目暂无待达成里程碑" />
             ) : (
               <div className="space-y-2">
-                {myMilestones.slice(0, 5).map((ms) => (
-                  <Link
-                    key={ms.id}
-                    href={`/projects/${ms.projectId}?taskId=${ms.id}`}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--muted)]/75"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate text-[13px] font-medium text-[var(--foreground)]">{ms.title}</div>
-                      <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--subtle-foreground)]">
-                        {ms.project?.name} · {ms.wbsCode}
+                {myMilestones.slice(0, 5).map((ms) => {
+                  const overdueDays = ms.status !== "DONE" ? computeUtcOverdueDays(ms.endDate, props.todayUtcKey) : 0;
+                  return (
+                    <Link
+                      key={ms.id}
+                      href={`/projects/${ms.projectId}?taskId=${ms.id}`}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--muted)]/75"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-[13px] font-medium text-[var(--foreground)]">{ms.title}</div>
+                        <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--subtle-foreground)]">
+                          {ms.project?.name} · {ms.wbsCode}
+                        </div>
                       </div>
-                    </div>
-                    <span className="shrink-0 font-mono text-xs text-[var(--muted-foreground)]">
-                      {ms.endDate ? formatUtcMonthDayLocalized(ms.endDate, locale, "short") : t("tbd")}
-                    </span>
-                  </Link>
-                ))}
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        {overdueDays > 0 ? (
+                          <span className="rounded-full border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-danger)]">
+                            已逾期 {overdueDays} 天
+                          </span>
+                        ) : null}
+                        <span className="font-mono text-xs text-[var(--muted-foreground)]">
+                          {ms.endDate ? formatUtcMonthDayLocalized(ms.endDate, locale, "short") : t("tbd")}
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </Card>

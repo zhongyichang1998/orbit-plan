@@ -98,8 +98,8 @@ export function GuideMatrixSection() {
     <section className="space-y-5">
       <GuideSectionHeader
         index="04 / 权限与治理"
-        title="5 角色权限与治理红线矩阵"
-        description="横看角色边界，纵看治理动作，与线上权限判定保持一致。"
+        title="6 级角色权限与治理红线矩阵"
+        description="横看 6 级角色边界（管理员与所有者同列展示），纵看治理动作，与线上权限判定保持一致。"
       />
 
       <div className="no-print print:hidden">
@@ -111,7 +111,9 @@ export function GuideMatrixSection() {
           className="flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-left text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]"
         >
           <span>
-            {open ? "收起 5 角色 × 9 项治理权限矩阵" : "展开查看 5 角色 × 9 项治理权限矩阵"}
+            {open
+              ? "收起 6 级角色（5 列）× 9 项治理权限矩阵"
+              : "展开查看 6 级角色（5 列）× 9 项治理权限矩阵"}
           </span>
           <ChevronDown
             className={cn(

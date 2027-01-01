@@ -42,8 +42,9 @@ function isInFlight(pf: ProjectFinancialSummaryDTO): boolean {
   return pf.project.status === "ACTIVE" || pf.project.status === "ON_HOLD";
 }
 
-function isKillReviewCandidate(pf: ProjectFinancialSummaryDTO): boolean {
-  return Boolean(pf.needsKillReview) || isCritical(pf);
+function lacksActiveBaseline(pf: ProjectFinancialSummaryDTO): boolean {
+  if (pf.hasActiveBaseline !== undefined) return !pf.hasActiveBaseline;
+  return pf.evm.baselineBac == null && pf.evm.pvBasis !== "BASELINE";
 }
 
 export interface InvestorKillListItem {
@@ -54,7 +55,7 @@ export interface InvestorKillListItem {
 export interface InvestorDecisionSummary {
   pendingDemandCount: number; pendingDemandBudget: number; totalBac: number; totalAc: number;
   totalAcWithPending: number; pendingAcDelta: number; overallCpi: number;
-  overallHealth: EvmHealth; killList: InvestorKillListItem[];
+  overallHealth: EvmHealth; killList: InvestorKillListItem[]; severeDeviationCount: number;
 }
 
 export function isPendingDemandStatus(status: DemandStatus): boolean {
@@ -70,16 +71,20 @@ export function summarizeInvestorDecisions(input: {
   const pending = input.pendingDemands.filter((d) => isPendingDemandStatus(d.status));
   const active = input.projectFinancials.filter(isActiveFinancial);
   const totalAcWithPending = active.reduce((sum, pf) => sum + (pf.evm.acWithPending ?? pf.evm.ac), 0);
-  const killList: InvestorKillListItem[] = active.filter((pf) => isInFlight(pf) && isKillReviewCandidate(pf)).map((pf) => {
-    const cpiWithPending = effectiveCpiWithPending(pf);
-    const reasons: string[] = [...(pf.killReviewReasons ?? [])];
-    if (cpiWithPending < KILL_CPI_THRESHOLD) reasons.push(`含待批 CPI ${cpiWithPending.toFixed(2)} < ${KILL_CPI_THRESHOLD}`);
-    if (pf.evm.health === "CRITICAL" || pf.evm.healthWithPending === "CRITICAL") reasons.push("健康度严重偏差");
-    return {
-      projectId: pf.project.id, code: pf.project.code, name: pf.project.name, cpiWithPending,
-      health: pf.evm.health, healthWithPending: pf.evm.healthWithPending, reasons,
-    };
-  }).sort((a, b) => a.cpiWithPending - b.cpiWithPending);
+  const killList: InvestorKillListItem[] = active
+    .filter((pf) => isInFlight(pf) && Boolean(pf.needsKillReview))
+    .map((pf) => {
+      const cpiWithPending = effectiveCpiWithPending(pf);
+      return {
+        projectId: pf.project.id, code: pf.project.code, name: pf.project.name, cpiWithPending,
+        health: pf.evm.health, healthWithPending: pf.evm.healthWithPending,
+        reasons: [...(pf.killReviewReasons ?? [])],
+      };
+    })
+    .sort((a, b) => a.cpiWithPending - b.cpiWithPending);
+  const severeDeviationCount = active.filter(
+    (pf) => isInFlight(pf) && !pf.needsKillReview && isCritical(pf)
+  ).length;
 
   return {
     pendingDemandCount: input.summary.pendingDemandCount ?? pending.length,
@@ -91,6 +96,7 @@ export function summarizeInvestorDecisions(input: {
     overallCpi: input.summary.overallCpi,
     overallHealth: input.summary.overallHealth,
     killList,
+    severeDeviationCount,
   };
 }
 
@@ -113,8 +119,8 @@ export function summarizePmoRedlines(input: {
     missingEstimateProjects: active
       .filter((pf) => (pf.evm.unestimatedLeafCount ?? 0) > 0)
       .map((pf) => ({ projectId: pf.project.id, code: pf.project.code, name: pf.project.name, unestimatedLeafCount: pf.evm.unestimatedLeafCount ?? 0 })),
-    missingBaselineProjects: active
-      .filter((pf) => pf.evm.baselineBac == null)
+    missingBaselineProjects: input.projectFinancials
+      .filter((pf) => isActiveFinancial(pf) && pf.project.status !== "COMPLETED" && lacksActiveBaseline(pf))
       .map((pf) => ({ projectId: pf.project.id, code: pf.project.code, name: pf.project.name })),
     overBudgetPortfolios: input.portfolios
       .filter((rollup) => rollup.isOverBudgetCap)

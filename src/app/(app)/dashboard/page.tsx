@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { buildApprovalsProjectFilter } from "@/lib/project-access";
+import { formatUtcDateKey } from "@/lib/date-key";
 import { loadWorkspacePpmOverview } from "@/lib/project-finance";
 import { buildWeekBuckets, computeCapacityHeatmap } from "@/lib/resource-capacity";
 import { isPendingDemandStatus } from "@/lib/dashboard-role";
@@ -193,6 +194,7 @@ export default async function DashboardPage() {
 
   return (
     <DashboardOverview
+      todayUtcKey={formatUtcDateKey(new Date().toISOString())}
       workspaceName={auth.activeWorkspace.name}
       workspaceRole={auth.activeWorkspace.role}
       canManagePortfolio={auth.permissions.canManagePortfolio}

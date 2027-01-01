@@ -95,7 +95,7 @@ export function evaluateKillCriteria(
     reasons.push(`SPI ${evm.spi.toFixed(2)} < 0.75（进度严重滞后）`);
   }
   if (criticalRaidCount > 0) {
-    reasons.push(`存在 ${criticalRaidCount} 项未关闭严重(CRITICAL)风险/问题`);
+    reasons.push(`存在 ${criticalRaidCount} 项未关闭严重级风险/问题`);
   }
   return {
     needsKillReview: reasons.length > 0,

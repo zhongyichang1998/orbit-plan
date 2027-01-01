@@ -5,6 +5,7 @@ import {
   BUDGET_CATEGORY_LABELS,
   EVM_HEALTH_LABELS,
   EVM_HEALTH_STYLES,
+  PROJECT_STATUS_LABELS,
   type BudgetCategory,
   type EvmMetricsDTO,
   type ProjectStatus,
@@ -51,6 +52,7 @@ export function FinanceGovernanceBanners({
   canManagePortfolio: boolean;
   capWarnings: string[];
 }) {
+  const statusLabel = PROJECT_STATUS_LABELS[projectStatus] ?? projectStatus;
   const terminal = projectStatus === "COMPLETED" || projectStatus === "ARCHIVED" || projectStatus === "CANCELLED";
   const costWarning = !isPersonal && !terminal && projectStatus !== "ACTIVE";
   return (
@@ -61,7 +63,7 @@ export function FinanceGovernanceBanners({
           <span>
             {isPersonal
               ? "项目已处于终态，预算科目已永久锁定，不可新增、修改或删除；个人空间费用记录仍可维护。"
-              : `项目已处于终态（${projectStatus}），预算与费用已只读锁定，禁止新增、修改或删除。`}
+              : `项目已处于终态（${statusLabel}），预算与费用已只读锁定，禁止新增、修改或删除。`}
           </span>
         </div>
       ) : costWarning ? (
@@ -69,8 +71,8 @@ export function FinanceGovernanceBanners({
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
             {projectStatus === "PLANNING"
-              ? "项目处于规划阶段（PLANNING）：预算科目可编辑，但禁止录入或修改实际费用，需进入进行中（ACTIVE）后方可入账。"
-              : `项目当前状态（${projectStatus}）禁止录入或修改实际费用；预算科目${canManagePortfolio ? "仅 PMO 及以上角色可调整（当前具备调整权限并留痕）" : "仅 PMO 及以上角色可调整"}。`}
+              ? `项目处于规划阶段（${PROJECT_STATUS_LABELS.PLANNING}）：预算科目可编辑，但禁止录入或修改实际费用，需进入进行中（${PROJECT_STATUS_LABELS.ACTIVE}）后方可入账。`
+              : `项目当前状态（${statusLabel}）禁止录入或修改实际费用；预算科目${canManagePortfolio ? "仅 PMO 及以上角色可调整（当前具备调整权限并留痕）" : "仅 PMO 及以上角色可调整"}。`}
           </span>
         </div>
       ) : null}
@@ -144,7 +146,7 @@ export function EvmSummaryCards({ evm }: { evm: EvmMetricsDTO }) {
                       : "bg-[var(--muted)] text-[var(--muted-foreground)]"
                   )}
                 >
-                  PV口径:{PV_BASIS_LABELS[evm.pvBasis] ?? evm.pvBasis}
+                  计划进度来源：{PV_BASIS_LABELS[evm.pvBasis] ?? evm.pvBasis}
                 </span>
               ) : null}
             </div>
@@ -301,19 +303,28 @@ export function FinanceCategoryBreakdown({ evm }: { evm: EvmMetricsDTO }) {
         {evm.byCategory.length === 0 ? (
           <EmptyState compact title="暂无分类数据" />
         ) : (
-          evm.byCategory.map((cat) => (
-            <div key={cat.category} className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="font-medium text-[var(--foreground)]">
-                  {BUDGET_CATEGORY_LABELS[cat.category as BudgetCategory] ?? cat.category}
-                </span>
-                <span className={cn("tabular-nums", cat.burnPct > 100 ? "font-semibold text-[var(--status-danger)]" : "text-[var(--muted-foreground)]")}>
-                  {formatWan(cat.actual)} / {formatWan(cat.planned)} ({cat.burnPct}%)
-                </span>
+          evm.byCategory.map((cat) => {
+            const noBudgetOverspend = cat.planned <= 0 && cat.actual > 0;
+            const overspend = noBudgetOverspend || cat.burnPct > 100;
+            return (
+              <div key={cat.category} className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="font-medium text-[var(--foreground)]">
+                    {BUDGET_CATEGORY_LABELS[cat.category as BudgetCategory] ?? cat.category}
+                  </span>
+                  <span className={cn("tabular-nums", overspend ? "font-semibold text-[var(--status-danger)]" : "text-[var(--muted-foreground)]")}>
+                    {noBudgetOverspend
+                      ? `${formatWan(cat.actual)} / 无预算（超支）`
+                      : `${formatWan(cat.actual)} / ${formatWan(cat.planned)} (${cat.burnPct}%)`}
+                  </span>
+                </div>
+                <Progress
+                  value={noBudgetOverspend ? 100 : Math.min(100, cat.burnPct)}
+                  barClassName={overspend ? "bg-[var(--status-danger)]" : undefined}
+                />
               </div>
-              <Progress value={Math.min(100, cat.burnPct)} />
-            </div>
-          ))
+            );
+          })
         )}
       </CardContent>
     </Card>
