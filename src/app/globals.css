@@ -412,15 +412,15 @@ html.theme-transitioning *::after {
 }
 
 .orbit-page-enter {
-  animation: orbit-page-enter 300ms var(--ease-spring) both;
+  animation: orbit-page-enter 300ms var(--ease-spring) backwards;
 }
 
 .orbit-panel-in {
-  animation: orbit-panel-in 220ms var(--ease-spring) both;
+  animation: orbit-panel-in 220ms var(--ease-spring) backwards;
 }
 
 .orbit-fade-up {
-  animation: orbit-page-enter 400ms var(--ease-spring) both;
+  animation: orbit-page-enter 400ms var(--ease-spring) backwards;
 }
 
 .orbit-backdrop-in {
@@ -432,7 +432,7 @@ html.theme-transitioning *::after {
 }
 
 .orbit-dialog-in {
-  animation: orbit-dialog-in 230ms var(--ease-spring) both;
+  animation: orbit-dialog-in 230ms var(--ease-spring) backwards;
 }
 
 .orbit-dialog-out {
@@ -440,7 +440,7 @@ html.theme-transitioning *::after {
 }
 
 .orbit-drawer-in {
-  animation: orbit-drawer-in 260ms var(--ease-spring) both;
+  animation: orbit-drawer-in 260ms var(--ease-spring) backwards;
 }
 
 .orbit-drawer-out {
@@ -448,12 +448,12 @@ html.theme-transitioning *::after {
 }
 
 .orbit-dropdown-in {
-  animation: orbit-dropdown-in 180ms var(--ease-spring) both;
+  animation: orbit-dropdown-in 180ms var(--ease-spring) backwards;
   transform-origin: top center;
 }
 
 .orbit-check-pop {
-  animation: orbit-check-pop 300ms var(--ease-bounce) both;
+  animation: orbit-check-pop 300ms var(--ease-bounce) backwards;
 }
 
 .orbit-float-slow {
@@ -493,7 +493,7 @@ html.theme-transitioning *::after {
 
 /* Staggered card entrance (up to 8 direct children) */
 .orbit-stagger > * {
-  animation: orbit-page-enter 340ms var(--ease-spring) both;
+  animation: orbit-page-enter 340ms var(--ease-spring) backwards;
 }
 .orbit-stagger > *:nth-child(1) { animation-delay: 0ms; }
 .orbit-stagger > *:nth-child(2) { animation-delay: 40ms; }

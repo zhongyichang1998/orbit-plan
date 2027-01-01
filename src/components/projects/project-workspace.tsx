@@ -20,7 +20,8 @@ import { WbsTemplateImportDialog } from "@/components/projects/wbs-template-impo
 import { useProjectWbsActions } from "@/components/projects/use-project-wbs-actions";
 import { ProjectFocusBar } from "@/components/projects/project-focus-bar";
 import { ProjectOverrideDialog } from "@/components/projects/project-override-dialog";
-import { useProjectFocusKeys } from "@/components/projects/use-project-focus-keys";
+import { useProjectFocusKeys, isPlanFullscreenTab, resolveFullscreenEntryTab } from "@/components/projects/use-project-focus-keys";
+import { ClientPortal } from "@/components/ui/client-portal";
 import { useProjectOverride } from "@/components/projects/use-project-override";
 import { toast } from "sonner";
 
@@ -159,9 +160,14 @@ export function ProjectWorkspace({
   const overlayOpen = Boolean(selectedTaskId || createOpen || templateImportOpen || baselineModalOpen ||
     editDrawerOpen || resumeModalOpen || closureDialogOpen || reopenDialogOpen || splitTarget || overrideDialog);
   useProjectFocusKeys({
-    enabled: isFullscreen, onToggle: () => setIsFullscreen((prev) => !prev),
+    enabled: isFullscreen, canEnter: isPlanFullscreenTab(activeTab),
+    onToggle: () => setIsFullscreen((prev) => !prev),
     onExit: () => setIsFullscreen(false), exitBlocked: () => overlayOpen,
   });
+  const handleEnterFullscreen = () => {
+    if (!isPlanFullscreenTab(activeTab)) setActiveTab(resolveFullscreenEntryTab(activeTab));
+    setIsFullscreen(true);
+  };
   const {
     applyServerTaskResult, handleUpdateTask, handleUpdateStatus, handleUpdateDates,
     handleStructureMove, handleDeleteTask, handleInlineCreateTask,
@@ -262,15 +268,17 @@ export function ProjectWorkspace({
   return (
     <>
       {isFullscreen ? (
-        <div className="fixed inset-0 z-40 flex flex-col bg-[var(--background)]">
-          <ProjectFocusBar
-            project={project} activeTab={activeTab} onTabChange={setActiveTab} canEditTask={canEditTask}
-            showCriticalPath={showCriticalPath} onToggleCriticalPath={() => setShowCriticalPath((prev) => !prev)}
-            onOpenTemplateImport={() => setTemplateImportOpen(true)} onOpenCreateTask={() => openCreateModal("")}
-            onExitFullscreen={() => setIsFullscreen(false)}
-          />
-          <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-4">{tabs}</div>
-        </div>
+        <ClientPortal>
+          <div className="fixed inset-0 z-40 flex flex-col bg-[var(--background)]">
+            <ProjectFocusBar
+              project={project} activeTab={activeTab} onTabChange={setActiveTab} canEditTask={canEditTask}
+              showCriticalPath={showCriticalPath} onToggleCriticalPath={() => setShowCriticalPath((prev) => !prev)}
+              onOpenTemplateImport={() => setTemplateImportOpen(true)} onOpenCreateTask={() => openCreateModal("")}
+              onExitFullscreen={() => setIsFullscreen(false)}
+            />
+            <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-4">{tabs}</div>
+          </div>
+        </ClientPortal>
       ) : (
         <div className="space-y-5">
           <ProjectWorkspaceHeader
@@ -281,7 +289,7 @@ export function ProjectWorkspace({
             enforceDemandIntake={enforceDemandIntake} isPersonal={isPersonal} feedback={feedback} lastSplitProject={lastSplitProject}
             onClearFeedback={() => setFeedback(null)} onUpdateProject={(payload) => void handleUpdateProject(payload)}
             onOpenEditDrawer={() => setEditDrawerOpen(true)} onOpenCreateTask={() => openCreateModal("")}
-            onEnterFullscreen={() => setIsFullscreen(true)} onDeleteProject={() => void handleDeleteProject()}
+            onEnterFullscreen={handleEnterFullscreen} onDeleteProject={() => void handleDeleteProject()}
           />
           {tabs}
         </div>
