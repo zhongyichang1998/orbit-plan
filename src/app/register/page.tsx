@@ -60,7 +60,7 @@ export default function RegisterPage() {
             星轨 · OrbitPlan
           </div>
           <div className="text-xs text-[var(--subtle-foreground)]">
-            注册后自动创建专属个人空间
+            向晓科技 · 注册后自动创建专属个人空间
           </div>
         </div>
       </Link>
@@ -79,7 +79,7 @@ export default function RegisterPage() {
               <Input
                 id="reg-name"
                 type="text"
-                placeholder="例如：林明"
+                placeholder="例如：孙晓戈"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
