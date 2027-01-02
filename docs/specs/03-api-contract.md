@@ -1,7 +1,7 @@
-# OrbitPlan REST API 契约规约（v1.3）
+# OrbitPlan REST API 契约规约（v1.4）
 
-> 基线来源：`src/app/api/**` 全量 **70 个路由文件**（基线提交 `28a3115`，PR #10–#35 已合入）  
-> 文档内容：全局约定 + 现有 70 个路由完整契约表 + v1.1、v1.2 与 v1.3（PR #30–#35）Delta 契约汇总。
+> 基线来源：`src/app/api/**` 全量 **75 个路由文件**（基线提交 `cd05aa3`，PR #10–#43 已合入）  
+> 文档内容：全局约定 + 现有 75 个路由完整契约表 + v1.1、v1.2、v1.3 与 v1.3.1 / v1.4（PR #37–#43）Delta 契约汇总。
 
 ---
 
@@ -9,7 +9,8 @@
 
 ### 1.1 认证与鉴权层次
 - **会话凭证**：Cookie `orbit_session`（`HttpOnly`、`SameSite=Lax`、HTTPS 下 `Secure`、有效期 30 天，DB 存 SHA-256 `tokenHash`）。
-- **统一入口**：除 `/api/health`、`/api/v1/auth/login`、`/api/v1/auth/register`、`/api/v1/auth/logout` 外，全部强制调用 `requireApiAuth()`，未登录统一返回 `401`；服务端组件内通过 `React.cache()` 请求内去重。
+- **统一入口**：除 `/api/health`、`/api/v1/auth/login`、`/api/v1/auth/register`、`/api/v1/auth/logout` 及定时任务 `/api/v1/cron/reset-demo` 外，全部强制调用 `requireApiAuth()`，未登录统一返回 `401`；服务端组件内通过 `React.cache()` 请求内去重。
+- **定时任务凭证**：`GET /api/v1/cron/reset-demo` 不走 Cookie 会话，而是强制校验 `Authorization: Bearer <CRON_SECRET>`（`timingSafeEqual` 定长比对）；未配置 `CRON_SECRET` 时直接返回 `503` 防止无鉴权裸跑。
 - **空间角色权限快捷标记**（定义于 `src/lib/permissions.ts`）：
   - `canEditTask`：`MEMBER+`（>=20）
   - `canCreateProject` / `canApproveTimesheet`：`PROJECT_MANAGER+`（>=30）
@@ -26,13 +27,13 @@
 | HTTP 状态码 | 含义与触发场景 |
 | :---: | :--- |
 | `200` / `201` | 成功读取或更新 / 成功创建资源 |
-| `400` | Zod 参数校验失败、非法状态转移、环路依赖、交付物门禁、结项阻塞门禁、里程碑挂子项、双口径反西瓜校验未通过（含 `ANTI_WATERMELON_OVERRIDE_REQUIRED`）等 |
-| `401` | 未登录或凭证无效/过期 |
-| `403` | RBAC 权限不足、非项目成员越权/禁报工、严禁自审、立项门禁、预算/财务/任务终态锁、交付物防解绑/删门禁、行级关账期锁、基线/变更 PMO 门禁、导出数据集越权 |
+| `400` | Zod 参数校验失败、非法状态转移、环路依赖、交付物门禁、结项阻塞门禁、里程碑挂子项、AI 自定义 WBS 严格校验失败、个人空间调用经营简报、双口径反西瓜校验未通过（含 `ANTI_WATERMELON_OVERRIDE_REQUIRED`）等 |
+| `401` | 未登录、凭证无效/过期，或 Cron 令牌缺失/错误 |
+| `403` | RBAC 权限不足、非项目成员越权/禁报工、严禁自审、立项门禁、预算/财务/任务终态锁、交付物防解绑/删门禁、行级关账期锁、基线/变更 PMO 门禁、导出数据集越权、非演示空间/非 `OWNER` 触发重置 |
 | `404` | 资源不存在或属于其他租户空间（防 ID 枚举） |
 | `409` | 唯一编号冲突、重复依赖、`autoLaborCosting` 防重算、`BUDGET_CAP_EXCEEDED` 预算帽特批拦截、非空项目禁硬删、已提交/已批/已实施/已引用 `CHANGE` 变更单禁删 |
 | `429` | 触发 Postgres 原子共享速率限制（附 `Retry-After`） |
-| `500` / `503` | 服务端异常 / `/api/health` 数据库不可达 |
+| `500` / `503` | 服务端异常 / `/api/health` 数据库不可达或 `/api/v1/cron/reset-demo` 未配置 `CRON_SECRET` |
 
 **预算帽特批拦截响应（`409 Conflict`）**：
 ```json
@@ -65,7 +66,7 @@
 
 ---
 
-## 2. 现有 70 个 API 路由契约表
+## 2. 现有 75 个 API 路由契约表
 
 ### 2.1 健康检查与认证会话（8 路由）
 
@@ -80,13 +81,14 @@
 | `GET` | `/api/v1/auth/sessions` | 登录 | 返回本人活跃会话列表并标识 `isCurrent` | `200`, `401` |
 | `DELETE` | `/api/v1/auth/sessions/[sessionId]` | 登录（仅本人） | 精准吊销指定会话（删当前会话同步清 Cookie；越权/不存在 `404`） | `200`, `401`, `404` |
 
-### 2.2 工作空间、成员与节假日（7 路由）
+### 2.2 工作空间、成员、节假日与沙箱重置（8 路由）
 
 | Method | Path | 权限 | 核心 Query / Body 参数与副作用 | 状态码 |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` / `POST` | `/api/v1/workspaces` | 登录 | 创建工作空间 `{ name, description?, switchToNew? }` | `200`, `201`, `400` |
 | `POST` | `/api/v1/workspaces/switch` | 登录 | `{ workspaceId }` → 更新 `Session.activeWorkspaceId` | `200`, `400`, `403` |
 | `PATCH` | `/api/v1/workspaces/[workspaceId]` | `canManageWorkspace` | `{ name?, description?, enforceDemandIntake?, financialClosedThrough? }`；写 `WORKSPACE_UPDATED` | `200`, `400`, `403` |
+| `POST` | `/api/v1/workspaces/[workspaceId]/reset-demo` | 仅当前空间 `OWNER` + 白名单 slug，共享限流 2 次/5m | **（PR #40）** 事务清空并重播两个演示沙箱（含解除 `financialClosedThrough` 与账号标志复位），不删 `Workspace / User / Session`；非演示空间一律 `403`；`no-store` | `200`, `401`, `403`, `429`, `500` |
 | `GET` / `POST` | `/api/v1/workspaces/[workspaceId]/members` | `canManageWorkspace` | 新增/邀请 `{ email, name, password?, role }`；写 `MEMBER_ADDED` | `200`, `201`, `400`, `403`, `409` |
 | `PATCH` / `DELETE` | `/api/v1/workspaces/[workspaceId]/members/[memberId]` | `canManageWorkspace`（动 `OWNER` 须 `OWNER`） | 禁止移除或降级末位 `OWNER` | `200`, `400`, `403`, `404` |
 | `GET` / `POST` | `/api/v1/workspaces/holidays` | `GET` 登录；`POST` `PMO+` / `ADMIN+` | Upsert `{ date, name, isWorkday }` | `200`, `201`, `400`, `403` |
@@ -107,20 +109,21 @@
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/[projectId]` | `GET` 登录；`PATCH` `canManageProject`；`DELETE` `PMO+`/`ADMIN+`（PR #23 收紧） | `PATCH` 遵循 `PROJECT_STATUS_TRANSITIONS`、`→ COMPLETED` 强检阻塞项 + `closureSummary`、`COMPLETED → ACTIVE` 限 PMO+ 必填 `reopenReason`、`ON_HOLD` 恢复顺延同步 `!autoScheduleDates` 项目 `endDate`（PR #31）；**非同值直改 `ragStatus = "GREEN"` 过双口径反西瓜门禁（缺 `ragOverrideReason` 返回 `400 ANTI_WATERMELON_OVERRIDE_REQUIRED`，PR #32）**；`DELETE` 有 7 类业务引用返回 `409` | `200`, `400`, `403`, `404`, `409` |
 | `GET` / `POST` / `DELETE` | `/api/v1/projects/[projectId]/members` | `GET` 登录；`POST`/`DELETE` `canManageProject` | `{ userId, role }`（`DELETE` Query `userId`）管理 `ProjectMember` | `200`, `201`, `400`, `404` |
 
-### 2.5 WBS 任务、依赖、模板、结构调整、拆分与导入（8 路由）
+### 2.5 WBS 任务、依赖、模板、AI 草案、结构调整、拆分与导入（9 路由）
 
 | Method | Path | 权限 | 核心参数与副作用 | 状态码 |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` / `POST` | `/api/v1/projects/[projectId]/tasks` | `GET` 登录；`POST` `canMutateProjectTasks` | `POST` 未传 `estimatedHours` 默认 **`null`**（PR #26）；拒绝 `MILESTONE` 作父节点（`400`）；**终态项目返回 `403`（PR #32）** | `200`, `201`, `400`, `403`, `404` |
 | `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/tasks/[taskId]` | `canMutateProjectTasks` | 含 `cascadeDependents`/`respectCalendar`、里程碑交付物/父级约束；改 `progress`/`status`/`estimatedHours` 返回 `warnings[]`；**终态项目 `403`** | `200`, `400`, `403`, `404` |
-| `POST` | `/api/v1/projects/[projectId]/tasks/apply-template` | `canMutateProjectTasks` | **（PR #24）** 预设模板或同空间源项目复制导入，拦截挂载至 `MILESTONE`；**终态项目 `403`** | `201`, `400`, `403`, `404` |
+| `POST` | `/api/v1/projects/[projectId]/tasks/apply-template` | `canMutateProjectTasks` | **（PR #24/#41）** 预设模板、同空间源项目复制或 `mode: "custom"`（AI 草案写入，经 `validateCustomWbsNodesStrict` 强校验：叶子 `≤2000h`、父 `≤120000h`、深 `≤3`、节点 `1..60`），拦截挂载至 `MILESTONE`；**终态项目 `403`** | `201`, `400`, `403`, `404` |
+| `POST` | `/api/v1/projects/[projectId]/ai/wbs-draft` | `canMutateProjectTasks`，共享限流 10 次/5m | **（PR #41）** 零落库纯预览 `{ goal, style?, baseStartDate?, durationWeeks?, teamSize? }`；双引擎（`llm` / `rules`）透明回显，强制 `Cache-Control: no-store` | `200`, `400`, `401`, `403`, `404`, `429`, `500` |
 | `POST` | `/api/v1/projects/[projectId]/tasks/[taskId]/structure` | `canMutateProjectTasks` | **（PR #24）** 行内结构操作（`indent`/`outdent`/`moveUp`/`moveDown`）；**终态项目 `403`** | `200`, `400`, `403`, `404` |
 | `POST` | `/api/v1/projects/[projectId]/tasks/[taskId]/split` | `canManageProject` + 终态锁 | 拆分新项目并保留原项目 `TimesheetEntry`（`taskId: null`）；写 `PROJECT_SPLIT`；**终态项目 `403`（PR #32）** | `201`, `400`, `403`, `404`, `409` |
 | `POST` | `/api/v1/projects/[projectId]/tasks/import` | `canMutateProjectTasks` | 两阶段校验预览/事务导入；**终态项目 `403`** | `201`, `400`, `403`, `404` |
 | `GET` / `POST` | `/api/v1/projects/[projectId]/dependencies` | `GET` 登录；`POST` `canMutateProjectTasks` | 同 `Program` 跨项目里程碑依赖（`isCrossProject`），防环路/重复；**终态项目 `403`** | `200`, `201`, `400`, `403`, `404`, `409` |
 | `DELETE` | `/api/v1/projects/[projectId]/dependencies/[dependencyId]` | `canMutateProjectTasks` | 删除依赖关系；**终态项目 `403`** | `200`, `403`, `404` |
 
-### 2.6 项目治理（基线、RAID、交付物、周报，8 路由）
+### 2.6 项目治理（基线、RAID、交付物、周报与 AI 周报草稿，9 路由）
 
 | Method | Path | 权限 | 核心参数与副作用 | 状态码 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -131,6 +134,7 @@
 | `GET` / `POST` | `/api/v1/projects/[projectId]/deliverables` | `GET` 登录；`POST` `canMutateProjectTasks` | 交付物清单维护（空串 `taskId` 归一 `null`）；**终态项目 `403`（PR #32）** | `200`, `201`, `400`, `403`, `404` |
 | `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/deliverables/[deliverableId]` | `canMutateProjectTasks`（审批/改 `taskId`/改已批/删已关联或 `SUBMITTED`/`APPROVED` 须 `canManageProject`） | **（PR #32 加固）** 空串 `taskId` 归一 `null`；写 `DELIVERABLE_UPDATED` / `DELIVERABLE_DELETED` 审计；**终态项目 `403`** | `200`, `400`, `403`, `404` |
 | `GET` / `POST` | `/api/v1/projects/[projectId]/reports` | `GET` 登录；`POST` `canManageProject` | **（PR #26 升级）** 双口径反西瓜（`health` **或** `healthWithPending === "CRITICAL"` 设 `GREEN` 无理由 `400`）；快照增加已批/待批人工、含待批 CPI 与缺估算叶子数 | `200`, `201`, `400`, `404` |
+| `POST` | `/api/v1/projects/[projectId]/ai/status-report-draft` | `canManageProject`，共享限流 10 次/5m | **（PR #42）** 零落库纯预览 `{ periodLabel?, focusNote? }`；服务端实时聚合 EVM/基线/RAID 事实，反西瓜单调钳制严禁洗绿，字段硬截断对齐 `createReportSchema`；`no-store` | `200`, `400`, `401`, `403`, `404`, `429`, `500` |
 | `PATCH` / `DELETE` | `/api/v1/projects/[projectId]/reports/[reportId]` | `canManageProject` | **（PR #28 对齐）** `PATCH` 同步补齐 `healthWithPending`/`cpiWithPending` 反西瓜校验与 `REPORT_UPDATED`；`DELETE` 写 `REPORT_DELETED` | `200`, `400`, `404` |
 
 ### 2.7 项目财务与 EVM（7 路由）
@@ -192,6 +196,13 @@
 | `GET` | `/api/v1/exports` | **（PR #32 收紧）** `audit-logs`/`portfolios`/`demands`/`ppm-pack` 限 `PMO+`；`finance`/`project-pack` 限 `canManageProject`；`timesheets` 按本人/负责项目逐行过滤 | 10 类 `dataset`，`csv`（防公式注入）/ `xls`；非 PMO 审批人「周总工时」仅汇总可见明细行防侧信道；财务导出按 `CAPEX`/`OPEX` 工时拆行（零值跳过） | `200`, `400`, `403`, `404` |
 | `GET` | `/api/v1/search` | 登录（严格空间隔离） | `q`（1..80）, `types?`, `limit?`（默认 20，上限 50） | `200`, `400`, `401` |
 
+### 2.12 定时任务与企业级 AI 副驾驶（2 路由）
+
+| Method | Path | 权限 / 限流 | 核心参数与副作用 | 状态码 |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/cron/reset-demo` | `Authorization: Bearer <CRON_SECRET>`（`timingSafeEqual`） | **（PR #40）** Vercel Cron 每日 `0 19 * * *`（北京时间 03:00）调用，事务清空并重播两个演示沙箱；未配置密钥返回 `503`；`Cache-Control: no-store` | `200`, `401`, `500`, `503` |
+| `POST` | `/api/v1/ai/executive-brief` | 仅 `ENTERPRISE` + `canManagePortfolio`，共享限流 10 次/5m | **（PR #42）** 零落库纯预览 `{ perspective: "investor" \| "pmo" }`；实时聚合 PPM/需求/变更/工时/资源/RAID/里程碑事实，固定三段结构 + `markdown` 导出；双引擎透明降级；`no-store` | `200`, `400`, `401`, `403`, `429`, `500` |
+
 ---
 
 ## 3. v1.1 Delta API 契约（`GAP-01 ~ GAP-06` — ✅ 已交付）
@@ -221,3 +232,17 @@
 | **#32** | 治理侧门 / 终态锁 / 导出 RBAC | `PATCH /projects/[projectId]` 非同值切 `GREEN` 校验 `ragOverrideReason`（缺理由 `400 ANTI_WATERMELON_OVERRIDE_REQUIRED`）；`deliverables` 禁非管理者解绑/换绑/改已批/删已关联或 `SUBMITTED`/`APPROVED`（`403` + 空串归一 `null` + 审计）；`raid` 禁删 `SUBMITTED`/`APPROVED`/`IMPLEMENTED` `CHANGE` 或被引用项（`409` + 事务复检 + `RAID_DELETED`）；终态项目锁定 10 个任务/依赖/交付物路由文件（`403`，`RAID` 豁免）；`/api/v1/exports` 收紧全数据集 RBAC、防总工时侧信道、财务工时按 `CAPEX`/`OPEX` 拆行 |
 | **#33** | 全屏模式 / UTC 日期 / 前端闭环 | WBS/甘特/看板 `F` 键全屏（`z-40`、`Esc` 防误关）；`src/lib/date-key.ts` 全局替换 14 组件纯日期格式化；`ProjectOverrideDialog` 对接 `409`/`400`；`buildTimesheetSaveEntries` 纯函数原样回传冻结行，矩阵按单元格冻结；休假冲突徽标、财务 Tab 即时刷新、`/my-tasks?taskId=` |
 | **#34** | 角色分组导航与差异化工作台 | `(app)/layout.tsx` 并行注入 `pendingDemands`/`pendingChanges`/`pendingTimesheets` 角标；`navigation.ts` 驱动 6 级角色分组降噪导航；`dashboard-role.ts` 驱动投资人/PMO/PM/成员 4 套差异化工作台视角，止损卡统一 `decision.killList.length`（`ACTIVE`/`ON_HOLD` + `needsKillReview`） |
+
+---
+
+## 6. `v1.3.1 + v1.4` Delta API 与产品契约汇总（PR #37 ~ PR #43 — ✅ 已交付）
+
+| PR | 变更范围 | 核心契约变化 |
+| :---: | :--- | :--- |
+| **#37** | Portal 全局浮层与快捷键 | 新增 `ClientPortal` 包裹 `Dialog`/`Drawer`/`CommandPalette`/全屏层；8 处进场动画改 `backwards`；`WorkspaceSwitcher` 外点关闭修复；全屏 `F` 键限 `wbs/kanban/gantt` 且模态打开时屏蔽 |
+| **#38** | 基线标记 / 快照去重 / 止损聚焦 | `ProjectFinancialSummaryDTO` 新增 `hasActiveBaseline`；`ensureWeeklyEvmSnapshot` 使用纯 UTC ISO 周键 + `txClient.$transaction` 成员调用 + `pg_advisory_xact_lock` 去重；`/portfolios` 支持 `?filter=kill` 聚焦视图 |
+| **#39** | 向晓科技官网与品牌换代 | `/` 重构为向晓科技官网（匿名 0 查库、登录不强跳）；`/guide` 在 `SITE_CONFIG.showPublicGuide = false` 时 `redirect("/#resources")`；演示账号显示名全面更新（邮箱与密码不变） |
+| **#40** | 演示沙箱自动/手动重置 | 新增 `GET /api/v1/cron/reset-demo`（`CRON_SECRET` 定长比对，未配 `503`）与 `POST /api/v1/workspaces/[workspaceId]/reset-demo`（`OWNER` + 白名单 slug + 2 次/5m 限流）；`DEMO_WORKSPACE_SLUGS` 收口至客户端安全的 `demo-accounts.ts`；重置事务复位 `financialClosedThrough` 与账号标志并保留登录态 |
+| **#41** | AI 双引擎底座 + AI WBS | 新增 `src/lib/ai/client.ts`（默认 DeepSeek OpenAI 兼容端点，无 Key/超时/校验失败无感降级规则引擎）与 `POST /api/v1/projects/[projectId]/ai/wbs-draft`（零落库 `no-store`）；扩展 `POST .../tasks/apply-template` 支持 `mode: "custom"` + `validateCustomWbsNodesStrict`（叶子 `≤2000h`、父 `≤120000h`、深 `≤3`、总数 `1..60`） |
+| **#42** | AI 周报草稿 + AI 经营/治理简报 | 新增 `POST /api/v1/projects/[projectId]/ai/status-report-draft`（实时查库事实 + 反西瓜单调钳制 + 长度截断对齐 + 零写库）与 `POST /api/v1/ai/executive-brief`（仅 `ENTERPRISE` `400` + `canManagePortfolio` `403` + 三段固定结构与 `markdown` 导出 + 10 次/5m 共享限流） |
+| **#43** | `v1.4` QA/E2E 回归 | 同步 `e2e/helpers.ts` 演示账号展示名与注释，新增 `e2e/06-v1.4-website-sandbox-ai.spec.ts`（6 用例）及 `docs/specs/qa-reports/v1.4-e2e-report.md` |

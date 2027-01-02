@@ -1,7 +1,7 @@
 # OrbitPlan DB Schema 与领域数据不变量规约
 
-> 基线来源：[schema.prisma](file:///home/antigravity/zhongyichang1998/orbit-plan/prisma/schema.prisma)（**35 个模型、21 个枚举、12 个迁移**，基线提交 `28a3115`；v1.2.1 / v1.3 全程 **0 新增迁移**）  
-> 生产状态：Neon PostgreSQL `neondb`（`aws-ap-southeast-1`）已完成 **12 / 12** 迁移同步（`Database schema is up to date!`）  
+> 基线来源：[schema.prisma](file:///home/antigravity/zhongyichang1998/orbit-plan/prisma/schema.prisma)（**35 个模型、21 个枚举、12 个迁移**，基线提交 `cd05aa3`；`v1.2.1 / v1.3 / v1.3.1 / v1.4` 全程 **0 新增迁移**）  
+> 生产状态：Neon PostgreSQL `neondb`（`aws-ap-southeast-1`）已完成 **12 / 12** 迁移同步（`Database schema is up to date!`），并已完成历史 **11 条**重复 `isAuto = true` 周 EVM 快照事务清理与向晓科技演示账号展示名同步  
 > 约束声明：本文档只做规约定义，本角色**不直接修改** `prisma/schema.prisma`。
 
 ---
@@ -249,7 +249,7 @@ stateDiagram-v2
 
 ---
 
-## 5. 16 条领域数据不变量（`INV-01 ~ INV-16`）
+## 5. 19 条领域数据不变量（`INV-01 ~ INV-19`）
 
 | 编号 | 规则说明 | 归属模块 |
 | :--- | :--- | :--- |
@@ -269,6 +269,9 @@ stateDiagram-v2
 | **`INV-14`** | **止损释放、重激活清理与 WBS 拆分历史保底**：`CANCELLED` 时释放未花预算与未来资源分配；从 `CANCELLED` 重激活清空止损字段并在 `AuditLog` 留存原快照（`CANCELLED → ARCHIVED` 保留止损字段）；WBS 子树拆分新项目时，原项目关联 `TimesheetEntry` 保留在原项目并置 `taskId = null`。 | `src/lib/project-lifecycle.ts`, `.../tasks/[taskId]/split` |
 | **`INV-15`** | **基线冻结预算与变更审批/禁删不变量（PR #32 加固）**：创建基线同时固化 `BaselineTaskSnapshot.isLeaf` 与 `BaselineBudgetSnapshot` / `bacSnapshot`；企业空间下重设、停用或删除生效基线均限 `PMO+`（`403`），重设须关联 `APPROVED`/`IMPLEMENTED` 的 `CHANGE` 或填写 `>= 5` 字 `rebaselineReason`；预算关联 `CHANGE` 须已批准；`CHANGE` 审批仅真实状态迁移写审批人/时间/审计，禁止同状态重放伪造审批，非 PMO 不可改审批意见或已批影响评估；**处于 `SUBMITTED`/`APPROVED`/`IMPLEMENTED` 的 `CHANGE` 或被任何预算行/基线引用的 RAID 严禁物理删除（`409`，事务内复检引用），允许删除的 RAID 补写 `RAID_DELETED` 审计**。 | `src/lib/change-control.ts`, `.../baselines/**`, `.../raid/**` |
 | **`INV-16`** | **Postgres 原子共享限流（GAP-09 新增）**：`checkRateLimitShared` 通过单条 `INSERT ... ON CONFLICT ("key") DO UPDATE ... RETURNING` 完成固定窗口重置/递增并将计数封顶在 `limit + 1`；每 50 次调用机会式非阻塞清理过期桶；`RATE_LIMIT_STORE === "memory"`、`$queryRaw` 不可用或数据库瞬断时降级回退进程内限流不抛 500。 | `src/lib/rate-limit.ts` |
+| **`INV-17`** | **周 EVM 自动快照纯 UTC 周键与事务锁去重（v1.3.1 / PR #38 新增）**：`src/lib/evm-snapshot-utils.ts` 统一按纯 UTC ISO 周生成 `weekKey` 并提供读层去重 `dedupeWeeklyAutoSnapshots`；`ensureWeeklyEvmSnapshot` 在 `txClient.$transaction` 成员调用内先执行 `pg_advisory_xact_lock` 再查重写入（避免并发重复写入与 `this` 绑定丢失）；仅对 `ACTIVE` 项目自动写入。 | `src/lib/evm-snapshot-utils.ts`, `src/lib/project-finance.ts` |
+| **`INV-18`** | **演示沙箱白名单重置隔离与状态复位（v1.4-2 / PR #40 新增）**：`DEMO_WORKSPACE_SLUGS`（`demo-personal`、`orbit-tech-demo`）单一事实源位于客户端安全的 `src/lib/demo-accounts.ts`；`resetDemoSandboxes` 在事务内加 `pg_advisory_xact_lock`（`timeout: 45000ms`），严格按 `workspaceId IN demoWsIds` 清空 17 张业务子表，同步复位 `Workspace.financialClosedThrough = null` 与 4 位演示账号 `avatarUrl = null`、`mustChangePassword = false` 后调用 `seedDemoSandboxes(tx)`；不删除 `Workspace / User / Session`，确保登录态有效且绝不触碰任何真实注册空间。 | `src/lib/demo-accounts.ts`, `src/lib/demo-reset.ts`, `src/lib/demo-seed-core.ts` |
+| **`INV-19`** | **AI 副驾驶零落库预览、WBS 写入契约与周报反西瓜钳制（v1.4-3 / PR #41–#42 新增）**：三个 AI 预览接口（`ai/wbs-draft`、`ai/status-report-draft`、`ai/executive-brief`）严禁写任何业务表且响应头强制 `Cache-Control: no-store`；`sanitizeAiWbsTree`（里程碑先于递归处理不占配额、单叶工时封顶 `2000h`）与 `validateCustomWbsNodesStrict` 口径完全一致（叶子 `≤2000h`、父节点 `≤120000h`、深度 `≤3`、总数 `1..60`、里程碑禁子节点且起止同日）；AI 周报 `clampRecommendedRag` 逐维取更严者且双口径任一 `CRITICAL` 强制 `overall = "RED"`，字段长度硬截断对齐 `createReportSchema`（`summary <= 2000`、分项 `<= 4000`、`periodLabel <= 80`）。 | `src/lib/ai/*`, `.../tasks/apply-template/route.ts` |
 
 ---
 

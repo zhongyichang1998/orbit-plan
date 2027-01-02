@@ -1,18 +1,19 @@
-# OrbitPlan 分角色端到端验收清单（`AC-01 ~ AC-72`）
+# OrbitPlan 分角色端到端验收清单（`AC-01 ~ AC-80`）
 
-> 基线提交：`28a3115`（PR #10–#35 已合入 `main`）  
+> 基线提交：`cd05aa3`（PR #10–#43 已合入 `main`）  
 > 验收状态：  
 > - **v1.1 基线（`AC-01 ~ AC-50`）**：**`50 / 50 PASS`（QA Phase B 签核 GO — 0 P0 / 0 P1 / 0 P2）**  
 > - **v1.2 增量（`AC-51 ~ AC-62`）**：**`12 / 12` 已合入并通过 CI（`v1.2.0` Release 已发布）**  
-> - **v1.2.1 + v1.3 增量（`AC-63 ~ AC-72`）**：**`10 / 10` 已合入并通过 GitHub Actions CI 自动化校验（`48` 个测试文件 / `388` 项单测与路由门禁全绿，Neon `12/12` 迁移同步，生产 `https://www.orbitplan.live` 与 `/guide` 已上线）**  
-> 历史报告：[phase-a-api-report.md](file:///home/antigravity/zhongyichang1998/orbit-plan/docs/specs/qa-reports/phase-a-api-report.md)（PR #13） · [final-signoff-report.md](file:///home/antigravity/zhongyichang1998/orbit-plan/docs/specs/qa-reports/final-signoff-report.md)（PR #17）  
-> 标签说明：`[基线]` 原基线回归通过；`[Delta]` v1.1 `GAP-01 ~ GAP-07`；`[v1.2]` PR #22–#28；`[v1.3]` PR #30–#35。
+> - **v1.2.1 + v1.3 增量（`AC-63 ~ AC-72`）**：**`10 / 10` 已合入并通过 CI（`v1.3.0` Release 已发布）**  
+> - **v1.3.1 + v1.4 增量（`AC-73 ~ AC-80`）**：**`8 / 8` 已合入并通过 GitHub Actions CI（`55` 测试文件 / `513` 单测全绿，`6` 个 E2E spec / `22` 用例，Neon `12/12` 迁移同步，生产 `https://www.orbitplan.live` 与 `CRON_SECRET` 已上线验证）**  
+> 历史报告：[phase-a-api-report.md](file:///home/antigravity/zhongyichang1998/orbit-plan/docs/specs/qa-reports/phase-a-api-report.md)（PR #13） · [final-signoff-report.md](file:///home/antigravity/zhongyichang1998/orbit-plan/docs/specs/qa-reports/final-signoff-report.md)（PR #17） · [v1.4-e2e-report.md](file:///home/antigravity/zhongyichang1998/orbit-plan/docs/specs/qa-reports/v1.4-e2e-report.md)（PR #43）  
+> 标签说明：`[基线]` 原基线回归通过；`[Delta]` v1.1 `GAP-01 ~ GAP-07`；`[v1.2]` PR #22–#28；`[v1.3]` PR #30–#35；`[v1.3.1]` PR #37–#38；`[v1.4]` PR #39–#43。
 
-### 预置测试账号（`npm run db:seed`，密码 `Orbit1234!`）
-- `OWNER`：`demo@orbitplan.local`（个人 + 企业空间 `OWNER`，演示称呼「投资人 / 经营决策层」）
-- `PMO`：`pmo@orbitplan.local`（企业空间 `PMO`，「PMO 总监」）
-- `PM`：`pm@orbitplan.local`（企业空间 `PROJECT_MANAGER`，「项目经理」）
-- `MEMBER`：`dev@orbitplan.local`（企业空间 `MEMBER`，「研发工程师」）
+### 预置测试账号（`npm run db:seed`，密码 `Orbit1234!`，向晓科技演示沙箱）
+- `OWNER`：`demo@orbitplan.local`（**孙晓戈 · 总经理**，`孙晓戈的个人空间` + `向晓科技（演示企业）` `OWNER`）
+- `PMO`：`pmo@orbitplan.local`（**钟益昌 · PMO总监**，`向晓科技（演示企业）` `PMO`）
+- `PM`：`pm@orbitplan.local`（**张博源 · 项目经理**，`向晓科技（演示企业）` `PROJECT_MANAGER`）
+- `MEMBER`：`dev@orbitplan.local`（**张乾 · 研发工程师**，`向晓科技（演示企业）` `MEMBER`）
 
 ---
 
@@ -121,10 +122,21 @@
 - [x] **`AC-71` `[v1.3-3 / PR #34]` 角色分组导航、实时角标与 4 套差异化驾驶舱**：`(app)/layout.tsx` 注入 `pendingDemands`/`pendingChanges`/`pendingTimesheets` 角标；`app-shell.tsx`（994→287）与 `dashboard-overview.tsx`（651→107）彻底拆分；`/dashboard` 分化为投资人（「投不投/投多少/是否接着投」，止损卡与清单单一事实源）/ PMO 治理中枢 / PM / 成员 4 套视角与高权限切换。
 - [x] **`AC-72` `[v1.2.1 / v1.3-4 / PR #30/#35]` 公开极简产品手册 `/guide`**：免登录推广页重构为投资人 / PMO 总监 / 项目经理三层心智；全目录严格 4 档字号（回归单测锁死，白名单放行 `text-[var(`）；去视觉套娃与裸露 URL 参数；权限矩阵默认收起、A4 打印全展开 PDF；校准「6 级角色权限」与 `PMO 总监`；支持 `/login?demo=owner|pmo|pm|dev` 预填。
 
+## L. `v1.3.1 + v1.4` 浮层加固、向晓科技官网、沙箱自动重置与 AI 副驾驶（`AC-73 ~ AC-80`）
+
+- [x] **`AC-73` `[v1.3.1 / PR #37]` Portal 全局浮层与全屏快捷键防误触**：`ClientPortal` 包裹 `Dialog`/`Drawer`/`CommandPalette`/全屏层，消除 `backdrop-blur` 与 `.orbit-page-enter` 包含块错位；8 处进场动画改 `backwards`；`WorkspaceSwitcher` 改 `pointerdown + Escape`；全屏 `F` 键限 `wbs/kanban/gantt` 页签且任一模态打开时屏蔽。
+- [x] **`AC-74` `[v1.3.1 / PR #38]` 基线缺口修复、周 EVM 快照去重与止损单源聚焦**：`ProjectFinancialSummaryDTO.hasActiveBaseline` 消除误报；周 EVM 自动快照统一纯 UTC ISO 周键并通过 `txClient.$transaction` + `pg_advisory_xact_lock` 去重（已清理线上 11 条历史重复快照）；投资人决策三止损清单与组合看板统一以 `needsKillReview` 为单源，并支持 `/portfolios?filter=kill` 聚焦视图。
+- [x] **`AC-75` `[v1.4-1 / PR #39]` 向晓科技官网 `/`、演示人名换代与旧手册隐藏**：官网采用瓷白/曜石双主题、匿名 0 查库、登录后访问 `/` 不强跳且统一展示「进入工作台」；3 视角交互预览可切换、联系邮箱 `zhongyichang98@gmail.com`、桌面端占位预留；演示账号换代为孙晓戈 / 钟益昌 / 张博源 / 张乾（代码与 Neon 同步）；`/guide` 暂通过 `SITE_CONFIG.showPublicGuide = false` 重定向至 `/#resources`。
+- [x] **`AC-76` `[v1.4-2 / PR #40]` 演示沙箱每日自动重置与 `OWNER` 一键重置**：共享幂等播种引擎 `src/lib/demo-seed-core.ts` 统一 CLI 与 Serverless 口径；`GET /api/v1/cron/reset-demo`（`0 19 * * *` = 北京时间 03:00）未配 `CRON_SECRET` 返回 `503`、密钥错误 `401`（生产实测已生效返回 `401`）；`POST /api/v1/workspaces/[workspaceId]/reset-demo` 四重校验 + 2 次/5m 限流，事务清 17 张子表并复位 `financialClosedThrough` / `avatarUrl` / `mustChangePassword` 且保留登录态。
+- [x] **`AC-77` `[v1.4-3a / PR #41]` 双引擎 AI 底座与 AI 自然语言生成 WBS**：`src/lib/ai/client.ts` 默认对接 DeepSeek OpenAI 兼容端点，无 Key / 超时 / 校验失败无感降级规则引擎；`POST .../ai/wbs-draft` 零落库预览 + `POST .../tasks/apply-template`（`mode: "custom"`）严格校验落库；叶子 `≤2000h`、父 `≤120000h`、深度 `≤3`、总数 `1..60`、里程碑禁子节点且不占 60 配额；WBS 工具栏与全屏顶栏双入口可用。
+- [x] **`AC-78` `[v1.4-3b / PR #42]` 零幻觉 AI 项目周报润色草稿**：周报弹窗保留「快速客观草稿」并新增 `AI 智能润色草稿`；`POST .../ai/status-report-draft` 实时查库计算 EVM/基线/RAID 事实，经 `clampRecommendedRag` 单调钳制严防洗绿，字段硬截断与 `createReportSchema` 对齐，零写库。
+- [x] **`AC-79` `[v1.4-3b / PR #42]` 总经理 / PMO AI 经营与治理简报抽屉**：`POST /api/v1/ai/executive-brief` 仅 `ENTERPRISE`（个人空间 `400`）+ `canManagePortfolio`（`PM`/`MEMBER`/`VIEWER` `403`）可调；固定三段决策/治理结构、实时事实锚点、双引擎透明降级与一键复制 Markdown。
+- [x] **`AC-80` `[v1.4-4a / PR #43]` `v1.4` E2E 回归用例与人名对齐**：`e2e/helpers.ts` 同步向晓科技最新演示账号展示名（与 `demo-seed-core.ts` 逐字一致）；新增 `e2e/06-v1.4-website-sandbox-ai.spec.ts`（6 用例，共 6 spec / 22 用例）与 [v1.4-e2e-report.md](file:///home/antigravity/zhongyichang1998/orbit-plan/docs/specs/qa-reports/v1.4-e2e-report.md)（全程零写库残留）。
+
 ---
 
 ## 发版 QA 签核与验证门禁
 
-1. ✅ **GitHub Actions CI（`main @ 28a3115`）**：[Run #52982536008](https://github.com/zhongyichang1998/orbit-plan/actions/runs/52982536008) 全步骤（`prisma validate` → `generate` → `migrate deploy` → `typecheck` → `lint` → `test` → `build`）`completed / success`。
+1. ✅ **GitHub Actions CI（`main @ cd05aa3`）**：[Run #53277304150](https://github.com/zhongyichang1998/orbit-plan/actions/runs/53277304150) 全步骤（`prisma validate` → `generate` → `migrate deploy` → `typecheck` → `lint` → `test` → `build`）`completed / success`。
 2. ✅ **v1.1 全量 QA 签核（`AC-01 ~ AC-50`）**：API 门禁与 Playwright 多角色 E2E（16 用例）留存于 [final-signoff-report.md](file:///home/antigravity/zhongyichang1998/orbit-plan/docs/specs/qa-reports/final-signoff-report.md)（**GO**，0 P0 / 0 P1 / 0 P2）。
-3. ✅ **v1.3 自动化与生产核验（`AC-51 ~ AC-72`）**：本地与 CI `npm test` **48 个测试文件 / 388 项用例 100% 通过**；Neon 生产库 **12 / 12** 迁移已同步（v1.3 零新增迁移）；生产域名 `https://www.orbitplan.live` 与 `https://www.orbitplan.live/guide` 已自动部署。*(可选后续：在 v1.4 前补跑一轮真机/Playwright E2E 回归覆盖全屏模式、跨期周保存与 4 套角色工作台。)*
+3. ✅ **v1.3.1 + v1.4 自动化与生产冒烟核验（`AC-51 ~ AC-80`）**：本地与 CI `npm test` **55 个测试文件 / 513 项用例 100% 通过**；Playwright 用例清单共 **6 个 spec / 22 项用例**（本地无库未跑真机，详见 [v1.4-e2e-report.md](file:///home/antigravity/zhongyichang1998/orbit-plan/docs/specs/qa-reports/v1.4-e2e-report.md)）；Neon 生产库 **12 / 12** 迁移已同步（v1.2.1 ~ v1.4 零新增迁移）；生产环境 `https://www.orbitplan.live` 已完成 `v1.4-1` 官网、`v1.4-2` 沙箱维护隔离与 `CRON_SECRET`（无凭证 `401` 生效）、`v1.4-3` AI 三大场景全链路无破坏冒烟（全部通过，0 控制台错误）。

@@ -1,12 +1,12 @@
 # 多对话协同与运行配合规约（OrbitPlan）
 
-> 基线提交：`28a3115`（PR #10–#35 已合入 `main`，v1.1 达成 QA 签核 **GO**，`v1.2.0` 已发 Release，v1.3 代码全量收官，48 测试文件 / 388 单测全绿，运行于 https://www.orbitplan.live ）  
-> 文档状态：v1.4（v1.3 收口基线与多工具常青协同规约）  
+> 基线提交：`cd05aa3`（PR #10–#43 已合入 `main`，`v1.2.0` / `v1.3.0` / `v1.3.1` 已发 Release，v1.4 代码与 QA 回归全量收官，55 测试文件 / 513 单测全绿，6 个 E2E spec / 22 用例，运行于 https://www.orbitplan.live ）  
+> 文档状态：v1.5（v1.4 收口基线与多工具常青协同规约）  
 > 适用对象：`01-总控`（Antigravity）、`DS-施工开发`（DeepSeek）、`豆包-产品与PR初审`（豆包）及本地 Gemini 辅助；保留 v1.1 五角色历史映射
 
 ---
 
-## 1. 现状诊断（v1.3 收口快照）
+## 1. 现状诊断（v1.4 收口快照）
 
 ### 1.1 运行环境与同步机制约束
 - 各代理运行在**相互隔离的会话 / 远程 Linux VM** 中，不共享磁盘、进程、本地分支或对话上下文。
@@ -14,8 +14,8 @@
 - **`01-总控`（Antigravity）** 承担需求规约、迭代派发、终审与发版门禁职责：所有 PR 合并与生产 Neon 迁移均在此核查实时远端状态与 CI 后执行。
 
 ### 1.2 原 4 大协同风险处置状态
-1. **缺少 `docs/specs/` 唯一事实源（SSOT）** → ✅ **已解决**：PR #10 确立基线，PR #20 刷新至 v1.1，PR #29 刷新至 v1.2，本轮收口刷新至 v1.3 交付状态。
-2. **超大文件高概率冲突** → ✅ **已持续拆分（含 v1.1 + v1.2 + v1.3）**：
+1. **缺少 `docs/specs/` 唯一事实源（SSOT）** → ✅ **已解决**：PR #10 确立基线，PR #20 刷新至 v1.1，PR #29 刷新至 v1.2，PR #36 刷新至 v1.3，本轮收口刷新至 v1.4 交付状态。
+2. **超大文件高概率冲突** → ✅ **已持续拆分（含 v1.1 + v1.2 + v1.3 + v1.4）**：
    - **v1.1 前端 5 个超大客户端组件（PR #14）**：
      - `src/components/ppm/portfolios-client.tsx`（2,394 → **480** 行）
      - `src/components/resources/resources-client.tsx`（2,168 → **425** 行）
@@ -40,6 +40,11 @@
      - `src/components/dashboard/dashboard-overview.tsx`（651 → **107** 行，拆出 `investor-dashboard-view` 245 / `pmo-dashboard-view` 267 / `pm-member-dashboard-view` 292 / `dashboard-types` 68 + `src/lib/dashboard-role.ts` 130）
      - `src/components/projects/` 新增专注全屏与特批弹窗子模块（`project-focus-bar` **124**、`project-override-dialog` **104**、`use-project-focus-keys` **63**、`use-project-override` **96** 行）
      - `src/components/guide/*` 全员 **≤ 226** 行（`guide-role-section` 226、`guide-workspace` 193、`guide-data` 193、`guide-lifecycle-and-matrix` 184、`guide-demo-and-faq` 179、`guide-section-header` 21）
+   - **v1.3.1 + v1.4 拆分与新增模块（PR #38、#39、#40、#41、#42）**：
+     - `src/components/ppm/portfolios-client.tsx`（485 → **355** 行，拆出 `portfolio-cockpit-tab` 200 / `portfolio-header-bar` 83 / `use-demand-action` 69）
+     - `src/components/projects/report-create-dialog.tsx`（333 → **278** 行，拆出 `report-draft-helpers` 125）
+     - 向晓科技官网 `src/components/home/*`（5 模块全员 **≤ 277** 行：`home-hero-preview` 277、`home-about-and-footer` 220、`home-demo-and-downloads` 199、`home-capabilities-bento` 103、`home-navbar` 85）
+     - AI 副驾驶模块 `src/lib/ai/*`（`executive-brief` 334、`wbs-generator` 320、`report-drafter` 296、`client` 159、`types` 158、`wbs-rules` 132）与前端浮层 `ai-wbs-dialog.tsx`（**289** 行）、`ai-executive-brief-drawer.tsx`（**236** 行）
    - *后续常青规则*：所有新建/实质修改的客户端组件与 API 路由严格控制在 **350–400 行以内**；`gantt-chart-view.tsx`（898 行）、`task-drawer.tsx`（693 行）、`timesheets-client.tsx`、`projects-client.tsx`（585 行）等存量较大型文件在下次实质改造时按同规则当场拆分。
 3. **旧 VM 基线过期** → ⚠️ **常青约束**：各代理开工前必须执行 `git fetch origin && git checkout main && git rebase origin/main && npm ci && npx prisma generate`。
 4. **含迁移 PR 零中断发布顺序** → ✅ **已固化**：凡新增 `prisma/migrations/**` 的 PR，经总控终审确认后必须**先对 Neon 生产库执行 `npx prisma migrate deploy`（确认 `up to date`），再合并 PR**，避免 Vercel 新代码上线瞬间缺表/缺列。
@@ -56,12 +61,12 @@
 
 ---
 
-## 3. 活跃 3 角色多工具矩阵（v1.3 现行）
+## 3. 活跃 3 角色多工具矩阵（v1.4 现行）
 
 | 角色 / 工具 | 分支前缀 | 主责范围 | 禁止直接修改 / 操作 |
 | :--- | :--- | :--- | :--- |
 | **`01-总控`（Antigravity）** | `docs/spec-*` | `docs/specs/**`、`AGENTS.md`、迭代任务单、PR 终审与合并、Neon `prisma migrate deploy` | 不写业务代码与依赖；未经用户确认不执行 GitHub 写操作 |
-| **`DS-施工开发`（豆包 DeepSeek）** | `feat/*` / `fix/*` | `prisma/**`、`src/lib/**`、`src/app/api/**`、`src/types/domain.ts`、`src/components/**`、`src/app/(app)/**`、公开页 `src/app/{page,login/page,register/page,guide/page}.tsx` 与 `src/app/globals.css`（按迭代单授权）及对应单测 | 不改 `package*.json`（除非确需加依赖并兼容 npm 10）、不改 `docs/specs/**`、`AGENTS.md`、`.github/**`、`e2e/**`、`messages/**` |
+| **`DS-施工开发`（豆包 DeepSeek）** | `feat/*` / `fix/*` | `prisma/**`、`src/lib/**`、`src/app/api/**`、`src/types/domain.ts`、`src/components/**`、`src/app/(app)/**`、公开页 `src/app/{page,login/page,register/page,guide/page}.tsx`、`src/app/globals.css`、`src/app/layout.tsx` 及 `vercel.json` 区域/Cron 配置（按迭代单授权）及对应单测 | 不改 `package*.json`（除非确需加依赖并兼容 npm 10）、不改 `docs/specs/**`、`AGENTS.md`、`.github/**`、`e2e/**`、`messages/**` |
 | **`豆包-产品与PR初审`（豆包）** | 只读审查 | PR diff 六项清单初审（范围红线 / 权限与状态机防绕过 / 前后端契约与 SSR / 迁移 SQL / UI 语义变量与文案 / 测试与 CI） | 严禁改代码、push 或合 PR；严禁打印任何密钥或连接串 |
 | **本地 Gemini（按需辅助）** | 无 | `Gemini in Chrome` 侧边栏操作已登录网页/Preview；`Gemini for macOS` 负责本地 CLI 与截图核对 | 不接收生产密钥/数据库连接串 |
 
@@ -69,7 +74,7 @@
 
 ---
 
-## 4. 交付台账（v1.1 + v1.2 + v1.3）
+## 4. 交付台账（v1.1 + v1.2 + v1.3 + v1.4）
 
 ### 4.1 v1.1 交付台账（PR #10 ~ PR #19，QA 签核 GO）
 
@@ -111,6 +116,19 @@
 | **#33** | `v1.3-2` | `DS-施工开发` | `feat/v1.3-2-wbs-fullscreen-utc-dates-and-ux-gaps` | 专家痛点 1：WBS/甘特/看板 `F` 键全屏专注模式（`z-40`、`Esc` 防误关）；`formatUtcDateKey` 全局根治 14 组件负时区回退与 React `#418`；超帽重激活 `409` / 洗绿 `400` 统一弹窗；财务 Tab 保存即时刷新、`/my-tasks?taskId=`；跨期周单元格关账（`buildTimesheetSaveEntries` 原样回传冻结行）、休假冲突徽标与 EVM `LIVE_BAC` 口径修复 | ✅ 已合入 |
 | **#34** | `v1.3-3` | `DS-施工开发` | `feat/v1.3-3-role-differentiated-nav-and-dashboard` | 专家痛点 2 & 3：侧栏实时待办角标（`pendingDemands`/`pendingChanges`/`pendingTimesheets`）、6 级角色分组降噪导航、`app-shell.tsx`（994→287）与 `dashboard-overview.tsx`（651→107）彻底拆分；`/dashboard` 分化为投资人（「投不投/投多少/是否接着投」）/ PMO 治理中枢 / PM / 成员 4 套视角与高权限切换 | ✅ 已合入 |
 | **#35** | `v1.3-4` | `DS-施工开发` | `feat/v1.3-4-guide-investor-clarity-and-minimal-typography` | `/guide` 重构为「投资人 / 经营决策层 → PMO 总监 → 项目经理 PM」三层心智；全目录严格 4 档字号并加自动化回归测试锁死；去视觉套娃与裸露 URL 参数；权限矩阵默认收起、打印自动全展开；校准「6 级角色权限」与 `PMO 总监` 等文案 | ✅ 已合入 |
+
+### 4.4 v1.3.1 + v1.4 交付台账（PR #36 ~ PR #43，0 数据库迁移）
+
+| PR | 迭代切片 | 负责角色 | 分支 | 核心交付 | 状态 |
+| :---: | :--- | :--- | :--- | :--- | :---: |
+| **#36** | v1.3 收口 | `01-总控` | `docs/spec-v1.3-closeout` | 同步 `AGENTS.md` 与 `docs/specs/00..04*.md` 至 v1.3 基线并发布 `v1.3.0` Release | ✅ 已合入 |
+| **#37** | `v1.3.1` PR-1 | `DS-施工开发` | `fix/v1.3.1-portal-overlay-and-focus-keys` | 新增 `ClientPortal` 包裹 `Dialog`/`Drawer`/`CommandPalette`/全屏层；8 处进场动画改 `backwards`；`WorkspaceSwitcher` 外点关闭修复；全屏 `F` 键限计划页签且有弹窗时屏蔽 | ✅ 已合入 |
+| **#38** | `v1.3.1` PR-2 | `DS-施工开发` | `fix/v1.3.1-pmo-baseline-evm-and-dashboard-polish` | 补 `hasActiveBaseline` 修复缺基线误报；周 EVM 自动快照纯 UTC 周键与 `pg_advisory_xact_lock` 去重（同步清理线上 11 条历史重复快照）；止损清单单源聚焦与 `/portfolios?filter=kill`（`portfolios-client` 485→355）；发布 `v1.3.1` Release | ✅ 已合入 |
+| **#39** | `v1.4-1` | `DS-施工开发` | `feat/v1.4-official-website-and-xiangxiao-brand` | 向晓科技苹果风官网 `/`（匿名 0 查库、登录不强跳、瓷白/曜石双主题、3 视角预览、桌面端下载占位、`zhongyichang98@gmail.com`）、全量演示人名换代（孙晓戈/钟益昌/张博源/张乾，已同步 Neon）、隐藏旧 `/guide`（→ `/#resources`） | ✅ 已合入 |
+| **#40** | `v1.4-2` | `DS-施工开发` | `feat/v1.4-2-demo-sandbox-auto-reset` | 抽出共享幂等播种引擎 `src/lib/demo-seed-core.ts`；新增每日 `0 19 * * *`（北京时间 03:00）Vercel Cron 自动重置（`CRON_SECRET` 已在 Vercel Production 生效返回 `401`）与 `OWNER` 一键重置（含复位 `financialClosedThrough` / `avatarUrl` / `mustChangePassword`、白名单单一事实源迁至 `demo-accounts.ts`） | ✅ 已合入 |
+| **#41** | `v1.4-3a` | `DS-施工开发` | `feat/v1.4-3a-ai-engine-and-wbs-generator` | OpenAI 兼容双引擎 AI 客户端（`src/lib/ai/client.ts`，默认 DeepSeek 端点，无 Key/超时/校验失败无感降级规则引擎）；新增 `ai/wbs-draft` 预览与 `apply-template` `mode: "custom"` 严格校验落库（叶子 ≤2000h / 父 ≤120000h 口径对齐、里程碑禁子节点且不占 60 配额） | ✅ 已合入 |
+| **#42** | `v1.4-3b` | `DS-施工开发` | `feat/v1.4-3b-ai-status-report-and-executive-brief` | 零幻觉 AI 项目周报润色草稿（实时 EVM/RAID/基线事实 + 反西瓜单调钳制 + 长度截断 + 零写库）；总经理/PMO AI 经营/治理简报抽屉（`ENTERPRISE` + `canManagePortfolio` 双隔离、固定三段决策/治理结构、实时事实锚点与一键复制 Markdown） | ✅ 已合入 |
+| **#43** | `v1.4-4a` | `04-QA` | `test/qa-v1.4-e2e-regression` | 同步 `e2e/helpers.ts` 向晓科技最新人名与注释；新增 `e2e/06-v1.4-website-sandbox-ai.spec.ts`（6 用例）及 `docs/specs/qa-reports/v1.4-e2e-report.md` | ✅ 已合入 |
 
 ---
 
