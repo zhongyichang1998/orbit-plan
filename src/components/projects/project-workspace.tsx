@@ -34,7 +34,7 @@ interface ProjectWorkspaceProps {
   initialDeliverables: DeliverableDTO[];
   initialReports: StatusReportDTO[];
   effortSummary: TaskEffortSummaryDTO;
-  financeBundle: ProjectFinanceBundle;
+  financeBundle: ProjectFinanceBundle | null;
   programMilestones?: CrossProjectTaskRefDTO[];
   workspaceHolidays?: WorkspaceHolidayDTO[];
   userTimeOffs?: UserTimeOffDTO[];
@@ -69,7 +69,7 @@ export function ProjectWorkspace({
   const [deliverables, setDeliverables] = React.useState<DeliverableDTO[]>(initialDeliverables);
   const [reports, setReports] = React.useState<StatusReportDTO[]>(initialReports);
   const [effortSummary, setEffortSummary] = React.useState<TaskEffortSummaryDTO>(initialEffortSummary);
-  const [financeBundle, setFinanceBundle] = React.useState<ProjectFinanceBundle>(initialFinanceBundle);
+  const [financeBundle, setFinanceBundle] = React.useState<ProjectFinanceBundle | null>(initialFinanceBundle);
   const analyticsDirtyRef = React.useRef(false);
   const [projectMembers, setProjectMembers] = React.useState<ProjectMemberDTO[]>(initialProjectMembers);
   const [editDrawerOpen, setEditDrawerOpen] = React.useState(false);
@@ -311,7 +311,7 @@ export function ProjectWorkspace({
       />
       <ProjectWorkspaceDialogs
         project={project} tasks={tasks} members={members} currentUserId={currentUserId}
-        baselines={baselines} raidItems={raidItems} currentBac={financeBundle.evm.bac}
+        baselines={baselines} raidItems={raidItems} currentBac={financeBundle?.evm.bac ?? 0}
         canManagePortfolio={canManagePortfolio} isPersonal={isPersonal}
         baselineModalOpen={baselineModalOpen} onCloseBaselineModal={() => setBaselineModalOpen(false)}
         onBaselineSaved={(nextBaselines, selectedId) => {

@@ -44,10 +44,14 @@ export default async function PortfoliosPage({
   const initialTab = canManagePortfolio ? requestedTab : "demands";
   const workspaceId = auth.activeWorkspace.id;
   const redactRates = shouldRedactResourceRates(auth);
+  const restrictToOwnDemands =
+    auth.activeWorkspace.type === "ENTERPRISE" && !canManagePortfolio;
 
   const [
     overview,
     ownDemandsRaw,
+    demandPortfolioOptions,
+    demandProgramOptions,
     membersRaw,
     jobRolesRaw,
     profilesRaw,
@@ -59,10 +63,24 @@ export default async function PortfoliosPage({
     canManagePortfolio
       ? Promise.resolve([])
       : prisma.demandRequest.findMany({
-          where: { workspaceId, requesterId: auth.user.id },
+          where: { workspaceId, ...(restrictToOwnDemands ? { requesterId: auth.user.id } : {}) },
           include: demandInclude,
           orderBy: [{ weightedScore: "desc" }, { createdAt: "desc" }],
         }),
+    !canManagePortfolio && auth.permissions.canEditTask
+      ? prisma.portfolio.findMany({
+          where: { workspaceId },
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
+        })
+      : Promise.resolve([]),
+    !canManagePortfolio && auth.permissions.canEditTask
+      ? prisma.program.findMany({
+          where: { workspaceId },
+          select: { id: true, name: true, portfolioId: true },
+          orderBy: { name: "asc" },
+        })
+      : Promise.resolve([]),
     prisma.workspaceMember.findMany({
       where: { workspaceId },
       include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
@@ -147,6 +165,8 @@ export default async function PortfoliosPage({
       currentUserId={auth.user.id}
       canCreateDemand={auth.permissions.canEditTask}
       canManagePortfolio={canManagePortfolio}
+      demandPortfolioOptions={demandPortfolioOptions}
+      demandProgramOptions={demandProgramOptions}
       initialTab={initialTab}
       initialKillOnly={canManagePortfolio && filter === "kill"}
     />

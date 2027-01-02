@@ -6,6 +6,7 @@ import { loadProjectFinanceBundle } from "@/lib/project-finance";
 import { canManageProject } from "@/lib/project-access";
 import { evaluateReportRagOverride } from "@/lib/project-governance";
 import { parseOptionalDate, serializeStatusReport } from "@/lib/serializers";
+import { redactStatusReportForNonManager } from "@/lib/ppm-redaction";
 import {
   emitGovernanceEvent,
   getRequestAuditMeta,
@@ -37,12 +38,9 @@ export async function GET(
   if (response) return response;
 
   const { projectId } = await context.params;
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, workspaceId: auth.activeWorkspace.id },
-    select: { id: true },
-  });
-  if (!project) {
-    return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });
+  const manageAccess = await canManageProject(auth, projectId);
+  if (!manageAccess.ok && manageAccess.status === 404) {
+    return NextResponse.json({ error: manageAccess.error }, { status: 404 });
   }
 
   const reports = await prisma.statusReport.findMany({
@@ -50,8 +48,12 @@ export async function GET(
     include: { author: { select: { id: true, name: true, email: true } } },
     orderBy: [{ reportDate: "desc" }, { createdAt: "desc" }],
   });
+  const serialized = reports.map(serializeStatusReport);
 
-  return NextResponse.json({ reports: reports.map(serializeStatusReport) });
+  // 企业空间非项目管理者仍可读周报，但成本/待批 CPI 快照与 SSR 同源脱敏
+  return NextResponse.json({
+    reports: manageAccess.ok ? serialized : serialized.map(redactStatusReportForNonManager),
+  });
 }
 
 export async function POST(

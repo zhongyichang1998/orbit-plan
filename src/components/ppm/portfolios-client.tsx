@@ -37,6 +37,8 @@ interface PortfoliosClientProps {
   currentUserId: string;
   canCreateDemand: boolean;
   canManagePortfolio: boolean;
+  demandPortfolioOptions?: Array<Pick<PortfolioDTO, "id" | "name">>;
+  demandProgramOptions?: Array<Pick<ProgramDTO, "id" | "name" | "portfolioId">>;
   initialTab?: PpmTab;
   initialKillOnly?: boolean;
 }
@@ -53,6 +55,8 @@ export function PortfoliosClient({
   currentUserId,
   canCreateDemand,
   canManagePortfolio,
+  demandPortfolioOptions,
+  demandProgramOptions,
   initialTab = "cockpit",
   initialKillOnly = false,
 }: PortfoliosClientProps) {
@@ -311,8 +315,8 @@ export function PortfoliosClient({
       <DemandFormDialog
         open={demandModalOpen}
         editingDemand={editingDemand}
-        portfolios={portfolios}
-        programs={programs}
+        portfolios={canManagePortfolio ? portfolios : (demandPortfolioOptions ?? [])}
+        programs={canManagePortfolio ? programs : (demandProgramOptions ?? [])}
         jobRoles={jobRoles}
         forecastByRoleId={forecastByRoleId}
         onClose={() => {

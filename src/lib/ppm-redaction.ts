@@ -1,8 +1,8 @@
-import type { BaselineBudgetSnapshotDTO, DemandRequestDTO, EvmMetricsDTO, ExecutiveSummaryDTO } from "@/types/domain";
-import type { ProjectFinanceBundle } from "@/lib/project-finance";
+import type { BaselineBudgetSnapshotDTO, DemandRequestDTO, ExecutiveSummaryDTO, StatusReportDTO } from "@/types/domain";
 
 type ReviewerScoreFields = Pick<DemandRequestDTO, "reviewerStrategicScore" | "reviewerValueScore" | "reviewerUrgencyScore" | "reviewerRiskScore" | "reviewerWeightedScore">;
 type BaselineBudgetFields = { bacSnapshot?: number | null; budgetSnapshots?: BaselineBudgetSnapshotDTO[] };
+type StatusReportCostFields = Pick<StatusReportDTO, "approvedLaborCostSnapshot" | "pendingLaborCostSnapshot" | "cpiWithPendingSnapshot">;
 
 /** 非 PMO 视图脱敏需求评审校准分（API 与 SSR 共用同一真相）。 */
 export function redactDemandForNonPmo<T extends ReviewerScoreFields>(demand: T): T {
@@ -18,6 +18,16 @@ export function redactBaselineBudgetForNonManager<T extends BaselineBudgetFields
   return { ...baseline, bacSnapshot: null, budgetSnapshots: [] };
 }
 
+/** 非项目管理者隐藏周报成本/待批 CPI 快照（API 与 SSR 共用同一真相）。 */
+export function redactStatusReportForNonManager<T extends StatusReportCostFields>(report: T): T {
+  return {
+    ...report,
+    approvedLaborCostSnapshot: null,
+    pendingLaborCostSnapshot: null,
+    cpiWithPendingSnapshot: null,
+  };
+}
+
 export function createEmptyExecutiveSummary(): ExecutiveSummaryDTO {
   return {
     portfolioCount: 0, programCount: 0, projectCount: 0, activeProjectCount: 0, avgProgress: 0,
@@ -27,17 +37,4 @@ export function createEmptyExecutiveSummary(): ExecutiveSummaryDTO {
     ragCounts: { GREEN: 0, AMBER: 0, RED: 0 }, pendingDemandCount: 0, highRaidCount: 0,
     portfolios: [], unassignedProjects: [],
   };
-}
-
-function createZeroEvmMetrics(): EvmMetricsDTO {
-  return {
-    bac: 0, capexPlanned: 0, opexPlanned: 0, capexActual: 0, opexActual: 0,
-    approvedLaborCost: 0, pendingLaborCost: 0, manualCostTotal: 0, schedulePlannedPct: 0,
-    pv: 0, ev: 0, ac: 0, cv: 0, sv: 0, cpi: 0, spi: 0, eac: 0, etc: 0, vac: 0, tcpi: null,
-    budgetBurnPct: 0, health: "HEALTHY", byCategory: [],
-  };
-}
-
-export function createRedactedFinanceBundle(): ProjectFinanceBundle {
-  return { budgetLines: [], costEntries: [], evmSnapshots: [], evm: createZeroEvmMetrics() };
 }

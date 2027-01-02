@@ -131,7 +131,11 @@ export async function convertDemandToProject(params: {
         }
 
         // 事务内复检预算帽
-        const freshWarnings = await computeBudgetCapWarnings(workspaceId, { ...capInput, additionalBac: freshDemand.estimatedBudget });
+        const freshWarnings = await computeBudgetCapWarnings(
+          workspaceId,
+          { ...capInput, additionalBac: freshDemand.estimatedBudget },
+          tx
+        );
         const freshGate = evaluateBudgetCapGate(freshWarnings, payload.budgetCapOverrideReason);
         if (!freshGate.ok) {
           const { status, error, code, budgetCapWarnings } = freshGate;

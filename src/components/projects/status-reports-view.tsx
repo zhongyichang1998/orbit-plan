@@ -22,7 +22,8 @@ interface StatusReportsViewProps {
   tasks: WbsTaskDTO[];
   raidItems: RaidItemDTO[];
   reports: StatusReportDTO[];
-  evm: EvmMetricsDTO;
+  evm: EvmMetricsDTO | null;
+  canViewFinance?: boolean;
   baselineComparison: BaselineComparisonResult | null;
   canCreate: boolean;
   onReportsChange: (reports: StatusReportDTO[], syncedRag?: RagStatus) => void;
@@ -33,7 +34,7 @@ function formatMoney(amount: number): string {
 }
 
 export function StatusReportsView({
-  project, tasks, raidItems, reports, evm, baselineComparison, canCreate, onReportsChange,
+  project, tasks, raidItems, reports, evm, canViewFinance = Boolean(evm), baselineComparison, canCreate, onReportsChange,
 }: StatusReportsViewProps) {
   const [selectedId, setSelectedId] = React.useState<string | null>(reports[0]?.id ?? null);
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -42,16 +43,24 @@ export function StatusReportsView({
   const activeReport = reports.find((r) => r.id === selectedId) ?? reports[0] ?? null;
   const hasPublishedSnapshot =
     activeReport != null &&
-    (activeReport.approvedLaborCostSnapshot != null ||
-      activeReport.pendingLaborCostSnapshot != null ||
-      activeReport.cpiWithPendingSnapshot != null ||
-      activeReport.unestimatedLeafCountSnapshot != null);
+    (canViewFinance
+      ? activeReport.approvedLaborCostSnapshot != null ||
+        activeReport.pendingLaborCostSnapshot != null ||
+        activeReport.cpiWithPendingSnapshot != null ||
+        activeReport.unestimatedLeafCountSnapshot != null
+      : activeReport.unestimatedLeafCountSnapshot != null);
   const snapshotItems = activeReport
     ? [
-        { label: "已批人工", value: activeReport.approvedLaborCostSnapshot != null ? formatMoney(activeReport.approvedLaborCostSnapshot) : "—" },
-        { label: "待批人工", value: activeReport.pendingLaborCostSnapshot != null ? formatMoney(activeReport.pendingLaborCostSnapshot) : "—" },
-        { label: "含待批 CPI", value: activeReport.cpiWithPendingSnapshot != null ? activeReport.cpiWithPendingSnapshot.toFixed(2) : "—" },
-        { label: "缺估算叶子任务数", value: activeReport.unestimatedLeafCountSnapshot != null ? `${activeReport.unestimatedLeafCountSnapshot} 项` : "—" },
+        ...(canViewFinance
+          ? [
+              { label: "已批人工", value: activeReport.approvedLaborCostSnapshot != null ? formatMoney(activeReport.approvedLaborCostSnapshot) : "—" },
+              { label: "待批人工", value: activeReport.pendingLaborCostSnapshot != null ? formatMoney(activeReport.pendingLaborCostSnapshot) : "—" },
+              { label: "含待批 CPI", value: activeReport.cpiWithPendingSnapshot != null ? activeReport.cpiWithPendingSnapshot.toFixed(2) : "—" },
+            ]
+          : []),
+        ...(canViewFinance || activeReport.unestimatedLeafCountSnapshot != null
+          ? [{ label: "缺估算叶子任务数", value: activeReport.unestimatedLeafCountSnapshot != null ? `${activeReport.unestimatedLeafCountSnapshot} 项` : "—" }]
+          : []),
       ]
     : [];
 
@@ -74,22 +83,30 @@ export function StatusReportsView({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
           <span>客观 EVM 快照：</span>
-          <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums", EVM_HEALTH_STYLES[evm.health])}>
-            CPI {evm.cpi.toFixed(2)} · SPI {evm.spi.toFixed(2)} · 燃烧率 {evm.budgetBurnPct}%（{EVM_HEALTH_LABELS[evm.health]}）
-          </span>
-          {evm.pendingLaborCost > 0 && evm.cpiWithPending != null ? (
-            <span
-              className={cn(
-                "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums",
-                evm.healthWithPending === "CRITICAL"
-                  ? EVM_HEALTH_STYLES.CRITICAL
-                  : "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
-              )}
-              title="将待审批工时计入实际成本后的 CPI 口径"
-            >
-              含待批工时 CPI {evm.cpiWithPending.toFixed(2)}（待批人工 {formatMoney(evm.pendingLaborCost)}）
+          {canViewFinance && evm ? (
+            <>
+              <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums", EVM_HEALTH_STYLES[evm.health])}>
+                CPI {evm.cpi.toFixed(2)} · SPI {evm.spi.toFixed(2)} · 燃烧率 {evm.budgetBurnPct}%（{EVM_HEALTH_LABELS[evm.health]}）
+              </span>
+              {evm.pendingLaborCost > 0 && evm.cpiWithPending != null ? (
+                <span
+                  className={cn(
+                    "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums",
+                    evm.healthWithPending === "CRITICAL"
+                      ? EVM_HEALTH_STYLES.CRITICAL
+                      : "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
+                  )}
+                  title="将待审批工时计入实际成本后的 CPI 口径"
+                >
+                  含待批工时 CPI {evm.cpiWithPending.toFixed(2)}（待批人工 {formatMoney(evm.pendingLaborCost)}）
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <span className="inline-flex rounded-full border border-[var(--border)] bg-[var(--muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)]">
+              财务指标仅项目管理者可见
             </span>
-          ) : null}
+          )}
         </div>
         {canCreate ? (
           <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
@@ -265,34 +282,38 @@ export function StatusReportsView({
         </div>
       )}
 
-      <ReportCreateDialog
-        project={project}
-        tasks={tasks}
-        raidItems={raidItems}
-        evm={evm}
-        baselineComparison={baselineComparison}
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onCreated={(created, projectRagStatus) => {
-          onReportsChange([created, ...reports], projectRagStatus);
-          setSelectedId(created.id);
-          setCreateOpen(false);
-        }}
-      />
+      {canCreate && evm ? (
+        <>
+          <ReportCreateDialog
+            project={project}
+            tasks={tasks}
+            raidItems={raidItems}
+            evm={evm}
+            baselineComparison={baselineComparison}
+            open={createOpen}
+            onClose={() => setCreateOpen(false)}
+            onCreated={(created, projectRagStatus) => {
+              onReportsChange([created, ...reports], projectRagStatus);
+              setSelectedId(created.id);
+              setCreateOpen(false);
+            }}
+          />
 
-      <ReportEditDialog
-        projectId={project.id}
-        report={editingReport}
-        evm={evm}
-        onClose={() => setEditingReport(null)}
-        onSaved={(updated, projectRagStatus, synced) => {
-          onReportsChange(
-            reports.map((r) => (r.id === updated.id ? updated : r)),
-            synced ? projectRagStatus : undefined
-          );
-          setEditingReport(null);
-        }}
-      />
+          <ReportEditDialog
+            projectId={project.id}
+            report={editingReport}
+            evm={evm}
+            onClose={() => setEditingReport(null)}
+            onSaved={(updated, projectRagStatus, synced) => {
+              onReportsChange(
+                reports.map((r) => (r.id === updated.id ? updated : r)),
+                synced ? projectRagStatus : undefined
+              );
+              setEditingReport(null);
+            }}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

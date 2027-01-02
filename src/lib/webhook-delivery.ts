@@ -49,6 +49,8 @@ export async function dispatchWorkspaceWebhooks(
     await Promise.allSettled(
       matched.map(async (endpoint) => {
         const started = Date.now();
+        // 保存期（POST/PATCH /api/v1/webhooks）仅做静态 URL/IP 校验，兼容 dryRun 与测试占位域名；
+        // 真实外发期强制 DNS 校验并禁用重定向（接受 Node 原生 fetch 二次解析的已知边界）。
         const urlCheck = await validateWebhookUrlWithDns(endpoint.url, { allowLocal });
         if (!urlCheck.ok) {
           await prisma.webhookDelivery.create({

@@ -759,6 +759,10 @@ describe("V14-P0-04 / P0-05 / P1-06 并发事务建议锁", () => {
     expect((await res.json()).error).toBe("该需求已转立项或状态已变更，请刷新后重试");
     expect(state.locks).toContain("demand_convert:ws-ent:d-1");
     expect(state.provisionProjectFromDemand).toHaveBeenCalledTimes(1);
+    const capCalls = state.computeBudgetCapWarnings.mock.calls;
+    expect(capCalls).toHaveLength(2);
+    expect(capCalls[0][2]).toBeUndefined();
+    expect(capCalls[1][2]).toBe(state.txMock);
     expect(state.models.demandRequest.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "d-1", status: "APPROVED", convertedProjectId: null },
