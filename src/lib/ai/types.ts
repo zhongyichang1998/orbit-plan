@@ -3,7 +3,7 @@
  * 本文件严禁引入 Prisma、node:crypto、服务端 SDK 或任何密钥读取逻辑，
  * 以便客户端弹窗与服务端引擎共享同一套类型与枚举。
  */
-import type { Priority, TaskType } from "@/types/domain";
+import type { EvmHealth, Priority, RagStatus, TaskType } from "@/types/domain";
 
 /** AI 引擎来源：大模型增强 / 内置确定性规则引擎。 */
 export type AiEngineSource = "llm" | "rules";
@@ -73,3 +73,86 @@ export const AI_ENGINE_LABELS: Record<AiEngineSource, string> = {
   llm: "AI 模型增强",
   rules: "内置规则引擎",
 };
+
+/** 经营 / 治理简报视角（v1.4-3b）。 */
+export type AiBriefPerspective = "investor" | "pmo";
+
+/** 周报实时事实锚点（全部由服务端查库计算，模型不可篡改）。 */
+export interface AiReportFactsSummary {
+  progress: number;
+  cpi: number;
+  spi: number;
+  cpiWithPending: number | null;
+  budgetBurnPct: number;
+  evmHealth: EvmHealth;
+  evmHealthWithPending: EvmHealth | null;
+  pendingLaborCost: number;
+  unestimatedLeafCount: number;
+  newlyCompletedCount: number;
+  delayedTaskCount: number;
+  maxDelayDays: number;
+  openHighRaidCount: number;
+  criticalRaidCount: number;
+}
+
+export interface AiStatusReportDraftResponse {
+  ok: true;
+  engine: AiEngineSource;
+  model: string | null;
+  fallbackReason: string | null;
+  periodLabel: string;
+  recommendedRag: { overall: RagStatus; schedule: RagStatus; scope: RagStatus; risk: RagStatus };
+  summary: string;
+  accomplishments: string;
+  nextWeekPlan: string;
+  blockers: string;
+  facts: AiReportFactsSummary;
+}
+
+export interface AiBriefSection {
+  key: string;
+  title: string;
+  badge: string;
+  summary: string;
+  bullets: string[];
+}
+
+/** 企业 PPM 实时事实锚点（与驾驶舱卡片同源口径）。 */
+export interface AiExecutiveBriefFacts {
+  workspaceName: string;
+  todayUtcKey: string;
+  activeProjectCount: number;
+  pendingDemandCount: number;
+  pendingDemandBudget: number;
+  totalBac: number;
+  totalAc: number;
+  totalAcWithPending: number;
+  pendingAcDelta: number;
+  overallCpi: number;
+  overallHealth: EvmHealth;
+  killListCount: number;
+  severeDeviationCount: number;
+  pendingChangeCount: number;
+  pendingTimesheetCount: number;
+  missingEstimateProjectCount: number;
+  missingBaselineProjectCount: number;
+  overBudgetPortfolioCount: number;
+  avgUtilizationPct: number;
+  overloadedResourceCount: number;
+  openHighRaidCount: number;
+  overdueMilestoneCount: number;
+}
+
+export interface AiExecutiveBriefResponse {
+  ok: true;
+  perspective: AiBriefPerspective;
+  engine: AiEngineSource;
+  model: string | null;
+  fallbackReason: string | null;
+  generatedAt: string;
+  headline: string;
+  sections: AiBriefSection[];
+  actionItems: string[];
+  facts: AiExecutiveBriefFacts;
+  markdown: string;
+}

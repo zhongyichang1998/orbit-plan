@@ -197,6 +197,7 @@ export default async function DashboardPage() {
       todayUtcKey={formatUtcDateKey(new Date().toISOString())}
       workspaceName={auth.activeWorkspace.name}
       workspaceRole={auth.activeWorkspace.role}
+      workspaceType={auth.activeWorkspace.type}
       canManagePortfolio={auth.permissions.canManagePortfolio}
       projects={projects}
       upcomingMilestones={upcomingMilestones}
