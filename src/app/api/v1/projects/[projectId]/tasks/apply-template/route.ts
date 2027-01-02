@@ -12,18 +12,28 @@ import {
   buildProjectPlanCloneTree,
   createImportedWbsTree,
   type SourceWbsTaskRow,
+  type WbsImportTreeNode,
 } from "@/lib/wbs-template-import";
+import { convertAiDraftToImportNodes, validateCustomWbsNodesStrict } from "@/lib/ai/wbs-generator";
 import type { Priority, TaskType } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
+const AI_CUSTOM_SOURCE_LABELS: Record<"ai_llm" | "ai_rules" | "custom", string> = {
+  ai_llm: "AI 模型增强",
+  ai_rules: "内置规则引擎",
+  custom: "自定义树",
+};
+
 const applyTemplateSchema = z.object({
-  mode: z.enum(["builtin", "project"]),
+  mode: z.enum(["builtin", "project", "custom"]),
   templateKey: z.enum(["AGILE", "WATERFALL", "STANDARD_5_PHASE"]).optional(),
   sourceProjectId: z.string().min(1).optional(),
   baseStartDate: z.string().nullable().optional(),
   appendMode: z.enum(["append", "child"]).optional().default("append"),
   parentId: z.string().nullable().optional(),
+  customNodes: z.unknown().optional(),
+  customSource: z.enum(["ai_llm", "ai_rules", "custom"]).optional(),
 });
 
 export async function POST(
@@ -63,6 +73,9 @@ export async function POST(
     if (parsed.data.mode === "project" && !parsed.data.sourceProjectId) {
       return NextResponse.json({ error: "请指定源项目 sourceProjectId" }, { status: 400 });
     }
+    if (parsed.data.mode === "custom" && parsed.data.customNodes === undefined) {
+      return NextResponse.json({ error: "自定义 WBS 模式必须提供 customNodes" }, { status: 400 });
+    }
     if (
       parsed.data.baseStartDate &&
       parseOptionalDate(parsed.data.baseStartDate) === undefined
@@ -97,9 +110,16 @@ export async function POST(
     const baseStartDate =
       parsedBase instanceof Date ? parsedBase : (project.startDate ?? new Date());
 
-    let nodes;
+    let nodes: WbsImportTreeNode[];
     let sourceProjectStartDate: string | null = null;
-    if (parsed.data.mode === "project") {
+    if (parsed.data.mode === "custom") {
+      // 严格校验：结构不合法一律 400，不允许静默吞错后落库半成品树
+      const strict = validateCustomWbsNodesStrict(parsed.data.customNodes);
+      if (!strict.ok) {
+        return NextResponse.json({ error: strict.error }, { status: 400 });
+      }
+      nodes = convertAiDraftToImportNodes(strict.nodes);
+    } else if (parsed.data.mode === "project") {
       const sourceProject = await prisma.project.findFirst({
         where: {
           id: parsed.data.sourceProjectId!,
@@ -157,13 +177,19 @@ export async function POST(
       return { createdCount, projectProgress, tasks };
     });
 
+    const customSource = parsed.data.customSource ?? "custom";
     const sourceMeta =
       parsed.data.mode === "builtin"
         ? { templateKey: parsed.data.templateKey ?? null }
-        : {
-            sourceProjectId: parsed.data.sourceProjectId ?? null,
-            sourceProjectStartDate,
-          };
+        : parsed.data.mode === "project"
+          ? { sourceProjectId: parsed.data.sourceProjectId ?? null, sourceProjectStartDate }
+          : { customSource };
+    const importSummary =
+      parsed.data.mode === "builtin"
+        ? `向项目「${project.name}」导入内置模板 ${parsed.data.templateKey}，创建 ${txResult.createdCount} 个 WBS 节点`
+        : parsed.data.mode === "project"
+          ? `从已有项目复制 WBS 计划到「${project.name}」，创建 ${txResult.createdCount} 个节点`
+          : `使用 AI 生成计划（${AI_CUSTOM_SOURCE_LABELS[customSource]}）向项目「${project.name}」写入 ${txResult.createdCount} 个 WBS 节点`;
     const reqMeta = getRequestAuditMeta(req);
     await emitGovernanceEvent({
       audit: {
@@ -173,10 +199,7 @@ export async function POST(
         entityType: "TASK",
         entityId: project.id,
         entityLabel: project.code,
-        summary:
-          parsed.data.mode === "builtin"
-            ? `向项目「${project.name}」导入内置模板 ${parsed.data.templateKey}，创建 ${txResult.createdCount} 个 WBS 节点`
-            : `从已有项目复制 WBS 计划到「${project.name}」，创建 ${txResult.createdCount} 个节点`,
+        summary: importSummary,
         metadata: {
           projectCode: project.code,
           mode: parsed.data.mode,

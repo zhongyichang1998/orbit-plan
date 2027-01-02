@@ -50,6 +50,7 @@ interface ProjectWorkspaceTabsProps {
   onQuickAddChild: (parentId: string) => void;
   onInlineCreateTask: (parentId: string | null, title: string, estimatedHours: number) => Promise<boolean>;
   onOpenTemplateImport: () => void;
+  onOpenAiWbs?: () => void;
   onUpdateTask: (taskId: string, payload: Record<string, unknown>) => Promise<void>;
   onUpdateStatus: (taskId: string, status: WbsTaskDTO["status"]) => Promise<void>;
   onStructureMove: (taskId: string, operation: WbsStructureOperation) => Promise<void>;
@@ -68,7 +69,7 @@ export function ProjectWorkspaceTabs({
   canEditProject, canManagePortfolio, isPersonal, baselines, selectedBaselineId, raidItems, members, currentUserId,
   deliverables, financeBundle, reports, onToggleCriticalPath, onToggleAutoCascade, onToggleWorkingCalendar,
   onSelectBaseline, onOpenSaveBaseline, onToggleCollapse, onSelectTaskById, onQuickAddChild, onInlineCreateTask,
-  onOpenTemplateImport, onUpdateTask, onUpdateStatus, onStructureMove, onDeleteTask, onUpdateDates,
+  onOpenTemplateImport, onOpenAiWbs, onUpdateTask, onUpdateStatus, onStructureMove, onDeleteTask, onUpdateDates,
   onRaidItemsChange, onDeliverablesChange, onReportsChange,
 }: ProjectWorkspaceTabsProps) {
   const baselineByTaskId = baselineComparison?.byTaskId ?? null;
@@ -95,6 +96,7 @@ export function ProjectWorkspaceTabs({
           onStructure={onStructureMove}
           onDeleteTask={onDeleteTask}
           onOpenTemplateImport={onOpenTemplateImport}
+          onOpenAiWbs={onOpenAiWbs}
         />
       ) : activeTab === "kanban" ? (
         <KanbanBoardView
