@@ -93,10 +93,10 @@ async function main() {
   // 1. Seed Users
   const demoUser = await prisma.user.upsert({
     where: { email: "demo@orbitplan.local" },
-    update: { name: "张明 · 演示账号", locale: "zh-CN", passwordHash: defaultPasswordHash },
+    update: { name: "孙晓戈 · 总经理", locale: "zh-CN", passwordHash: defaultPasswordHash },
     create: {
       email: "demo@orbitplan.local",
-      name: "张明 · 演示账号",
+      name: "孙晓戈 · 总经理",
       locale: "zh-CN",
       passwordHash: defaultPasswordHash,
     },
@@ -104,10 +104,10 @@ async function main() {
 
   const pmoUser = await prisma.user.upsert({
     where: { email: "pmo@orbitplan.local" },
-    update: { name: "林悦 · PMO总监", locale: "zh-CN", passwordHash: defaultPasswordHash },
+    update: { name: "钟益昌 · PMO总监", locale: "zh-CN", passwordHash: defaultPasswordHash },
     create: {
       email: "pmo@orbitplan.local",
-      name: "林悦 · PMO总监",
+      name: "钟益昌 · PMO总监",
       locale: "zh-CN",
       passwordHash: defaultPasswordHash,
     },
@@ -115,10 +115,10 @@ async function main() {
 
   const pmUser = await prisma.user.upsert({
     where: { email: "pm@orbitplan.local" },
-    update: { name: "陈浩 · 项目经理", locale: "zh-CN", passwordHash: defaultPasswordHash },
+    update: { name: "张博源 · 项目经理", locale: "zh-CN", passwordHash: defaultPasswordHash },
     create: {
       email: "pm@orbitplan.local",
-      name: "陈浩 · 项目经理",
+      name: "张博源 · 项目经理",
       locale: "zh-CN",
       passwordHash: defaultPasswordHash,
     },
@@ -126,10 +126,10 @@ async function main() {
 
   const devUser = await prisma.user.upsert({
     where: { email: "dev@orbitplan.local" },
-    update: { name: "苏然 · 研发工程师", locale: "zh-CN", passwordHash: defaultPasswordHash },
+    update: { name: "张乾 · 研发工程师", locale: "zh-CN", passwordHash: defaultPasswordHash },
     create: {
       email: "dev@orbitplan.local",
-      name: "苏然 · 研发工程师",
+      name: "张乾 · 研发工程师",
       locale: "zh-CN",
       passwordHash: defaultPasswordHash,
     },
@@ -139,13 +139,13 @@ async function main() {
   const personalWs = await prisma.workspace.upsert({
     where: { slug: "demo-personal" },
     update: {
-      name: "张明的个人空间",
+      name: "孙晓戈的个人空间",
       type: WorkspaceType.PERSONAL,
       description: "用于个人日常待办、周计划与轻量化目标管理。",
       enforceDemandIntake: false,
     },
     create: {
-      name: "张明的个人空间",
+      name: "孙晓戈的个人空间",
       slug: "demo-personal",
       type: WorkspaceType.PERSONAL,
       description: "用于个人日常待办、周计划与轻量化目标管理。",
@@ -156,13 +156,13 @@ async function main() {
   const enterpriseWs = await prisma.workspace.upsert({
     where: { slug: "orbit-tech-demo" },
     update: {
-      name: "星轨科技（演示企业）",
+      name: "向晓科技（演示企业）",
       type: WorkspaceType.ENTERPRISE,
       description: "企业级项目管理（PM）与项目组合管理（PPM）演示工作空间。",
       enforceDemandIntake: true,
     },
     create: {
-      name: "星轨科技（演示企业）",
+      name: "向晓科技（演示企业）",
       slug: "orbit-tech-demo",
       type: WorkspaceType.ENTERPRISE,
       description: "企业级项目管理（PM）与项目组合管理（PPM）演示工作空间。",
@@ -2168,8 +2168,8 @@ async function main() {
       action: "TIMESHEET_APPROVED",
       entityType: "TIMESHEET",
       entityId: tsLastDemo.id,
-      entityLabel: "张明 · 上周工时",
-      summary: "批准张明上周 40h 工时填报，自动计入项目实际人力成本",
+      entityLabel: "孙晓戈 · 上周工时",
+      summary: "批准孙晓戈上周 40h 工时填报，自动计入项目实际人力成本",
       metadata: { totalHours: 40, billableHours: 40 },
       ipAddress: "10.20.1.12",
       createdAt: d(-2),
@@ -2208,7 +2208,7 @@ async function main() {
       entityType: "MEMBER",
       entityId: pmoUser.id,
       entityLabel: "pmo@orbitplan.local",
-      summary: "将林悦的工作空间权限设置为 PMO（组合与立项治理）",
+      summary: "将钟益昌的工作空间权限设置为 PMO（组合与立项治理）",
       metadata: { role: "PMO" },
       ipAddress: "10.20.1.5",
       createdAt: d(-10),
@@ -2231,7 +2231,7 @@ async function main() {
       recipientId: demoUser.id,
       actorId: devUser.id,
       type: NotificationType.TIMESHEET_SUBMITTED,
-      title: "苏然提交了本周工时单（42h）等待审批",
+      title: "张乾提交了本周工时单（42h）等待审批",
       body: "本周填报工时已超出标准产能 40h，请核对加班与项目归属后审批。",
       linkUrl: "/timesheets",
       entityType: "TIMESHEET",
@@ -2273,7 +2273,7 @@ async function main() {
       recipientId: demoUser.id,
       actorId: pmUser.id,
       type: NotificationType.REPORT_PUBLISHED,
-      title: "陈浩发布了 PRJ-2026-001 最新健康度周报",
+      title: "张博源发布了 PRJ-2026-001 最新健康度周报",
       body: "核心交易系统云原生重构本周整体维持绿灯，服务拆分按计划推进。",
       linkUrl: `/projects/${prj1.id}`,
       entityType: "PROJECT",
