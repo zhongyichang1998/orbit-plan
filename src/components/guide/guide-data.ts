@@ -50,7 +50,7 @@ export const GUIDE_ROLES: readonly GuideRole[] = [
     title: "只管三件事：投不投、投多少、是否接着投",
     subtitle: "先看投资结果与回报，30 秒掌握组合真相与止损信号。",
     demoKey: "owner",
-    demoLead: "张明（含个人 + 企业双空间）",
+    demoLead: "孙晓戈（含个人 + 企业双空间）",
     painPoints: [
       "汇报一片绿灯，临近交付突然爆雷",
       "待批工时没入账，真实成本看不清",
@@ -73,7 +73,7 @@ export const GUIDE_ROLES: readonly GuideRole[] = [
     title: "向经营层汇报真相，对项目群守住红线",
     subtitle: "一个治理收件箱管完审批，五条系统红线全程留痕。",
     demoKey: "pmo",
-    demoLead: "林悦",
+    demoLead: "钟益昌",
     painPoints: [
       "制度挂墙上，立项基线随意绕过",
       "变更没留痕，范围一扩再扩",
@@ -96,7 +96,7 @@ export const GUIDE_ROLES: readonly GuideRole[] = [
     title: "全屏编排计划，高效管住排期、工时与风险",
     subtitle: "全屏 WBS 专注排期，工时审批与客观周报一步到位。",
     demoKey: "pm",
-    demoLead: "陈浩",
+    demoLead: "张博源",
     painPoints: [
       "排计划慢，反复调层级版本满天飞",
       "改一个日期，下游全靠手工顺延",

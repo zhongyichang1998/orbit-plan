@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ThemeSwitcher } from "@/components/ui/theme-switcher";
 import { findDemoAccount, resolveDemoAccountParam } from "@/lib/demo-accounts";
+import { SITE_CONFIG } from "@/lib/site-config";
 
 function LoginForm() {
   const router = useRouter();
@@ -81,7 +82,7 @@ function LoginForm() {
             星轨 · OrbitPlan
           </div>
           <div className="text-xs text-[var(--subtle-foreground)]">
-            个人日常与企业 PPM 一体化平台
+            向晓科技 · 个人与企业 PPM 平台
           </div>
         </div>
       </Link>
@@ -166,7 +167,7 @@ function LoginForm() {
             <Sparkles className="h-3.5 w-3.5" />
             {demoAccount
               ? `以${demoAccount.name} · ${demoAccount.roleLabel} 演示账号直接登录`
-              : "使用演示账号体验（张明 · 个人+企业）"}
+              : "使用演示账号体验（孙晓戈 · 个人+企业）"}
           </Button>
 
           <div className="space-y-1.5 pt-1 text-center text-xs text-[var(--muted-foreground)]">
@@ -176,12 +177,20 @@ function LoginForm() {
                 立即免费注册
               </Link>
             </p>
-            <p>
-              初次了解星轨？{" "}
-              <Link href="/guide" className="font-medium text-[var(--primary)] hover:underline">
-                查看《产品使用手册》
-              </Link>
-            </p>
+            {SITE_CONFIG.showPublicGuide ? (
+              <p>
+                初次了解星轨？{" "}
+                <Link href="/guide" className="font-medium text-[var(--primary)] hover:underline">
+                  查看《产品使用手册》
+                </Link>
+              </p>
+            ) : (
+              <p>
+                <Link href="/" className="font-medium text-[var(--primary)] hover:underline">
+                  返回向晓科技官网
+                </Link>
+              </p>
+            )}
           </div>
         </CardContent>
       </Card>

@@ -19,14 +19,14 @@ export interface DemoAccount {
 export const DEMO_PASSWORD = "Orbit1234!";
 
 const DEMO_ACCOUNT_SEEDS: ReadonlyArray<Omit<DemoAccount, "password" | "loginHref">> = [
-  { key: "owner", name: "张明", roleLabel: "投资人 / 经营决策层", roleCode: "OWNER", email: "demo@orbitplan.local", hasPersonalSpace: true,
-    summary: "聚焦投资结果与回报：拍板投不投、看清投多少、及时止损是否接着投（含个人 + 企业双空间）。" },
-  { key: "pmo", name: "林悦", roleLabel: "PMO 总监", roleCode: "PMO", email: "pmo@orbitplan.local", hasPersonalSpace: false,
-    summary: "向经营决策层汇报经营真相，对下把关立项、基线、变更、资源与审计红线。" },
-  { key: "pm", name: "陈浩", roleLabel: "项目经理", roleCode: "PROJECT_MANAGER", email: "pm@orbitplan.local", hasPersonalSpace: false,
-    summary: "聚焦单项目交付：全屏 WBS 编排、模板导入、工时审批与客观周报。" },
-  { key: "dev", name: "苏然", roleLabel: "研发工程师", roleCode: "MEMBER", email: "dev@orbitplan.local", hasPersonalSpace: false,
-    summary: "一线项目成员：处理个人待办、关联企业任务并填报工时。" },
+  { key: "owner", name: "孙晓戈", roleLabel: "总经理", roleCode: "OWNER", email: "demo@orbitplan.local", hasPersonalSpace: true,
+    summary: "聚焦经营结果与投资回报：拍板投不投、看清投多少、及时止损是否接着投（含个人 + 企业双空间）。" },
+  { key: "pmo", name: "钟益昌", roleLabel: "PMO 总监", roleCode: "PMO", email: "pmo@orbitplan.local", hasPersonalSpace: false,
+    summary: "向经营决策层汇报经营真相，对下守住立项、基线、变更、资源与审计五道红线。" },
+  { key: "pm", name: "张博源", roleLabel: "项目经理", roleCode: "PROJECT_MANAGER", email: "pm@orbitplan.local", hasPersonalSpace: false,
+    summary: "聚焦单项目高效交付：全屏 WBS 编排、模板导入、工时审批与客观周报。" },
+  { key: "dev", name: "张乾", roleLabel: "研发工程师", roleCode: "MEMBER", email: "dev@orbitplan.local", hasPersonalSpace: false,
+    summary: "一线项目成员：处理个人待办、联动企业任务并按周填报工时。" },
 ];
 
 export const DEMO_ACCOUNTS: readonly DemoAccount[] = DEMO_ACCOUNT_SEEDS.map((seed) => ({

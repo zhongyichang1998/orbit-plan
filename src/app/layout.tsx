@@ -8,9 +8,9 @@ import { OrbitToaster } from "@/components/ui/toaster";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "星轨 · OrbitPlan — 个人与企业级项目管理及 PPM 平台",
+  title: "星轨 · OrbitPlan — 向晓科技企业级项目与组合管理平台",
   description:
-    "个人日常管理 + 企业级项目管理（PM）+ 项目组合管理（PPM）一体化系统，对标易趋与主流企业级 PPM。",
+    "向晓科技出品的个人与企业级项目组合管理（PPM）平台，贯通总经理投资决策、PMO 五道治理红线、全屏 WBS 排期与分片工时核算。",
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var r=document.documentElement;var ap=localStorage.getItem("orbitplan-appearance");if(ap!=="light"&&ap!=="dark"&&ap!=="system"){ap="light";}var resolved=ap==="system"?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):ap;var ac=localStorage.getItem("orbitplan-accent");if(ac!=="indigo"&&ac!=="teal"&&ac!=="copper"){var leg=localStorage.getItem("orbitplan-theme");ac=leg==="mint"||leg==="sage"?"teal":"indigo";}var dn=localStorage.getItem("orbitplan-density");if(dn!=="balanced"&&dn!=="compact"){dn="balanced";}r.setAttribute("data-appearance",resolved);r.setAttribute("data-accent",ac);r.setAttribute("data-density",dn);}catch(e){var r=document.documentElement;r.setAttribute("data-appearance","light");r.setAttribute("data-accent","indigo");r.setAttribute("data-density","balanced");}})();`;
