@@ -3,10 +3,10 @@ import { expect, type APIRequestContext, type Browser, type BrowserContext, type
 export const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000";
 
 export const USERS = {
-  owner: { email: "demo@orbitplan.local", password: "Orbit1234!", name: "张明 · 演示账号" },
-  pmo: { email: "pmo@orbitplan.local", password: "Orbit1234!", name: "林悦 · PMO总监" },
-  pm: { email: "pm@orbitplan.local", password: "Orbit1234!", name: "陈浩 · 项目经理" },
-  member: { email: "dev@orbitplan.local", password: "Orbit1234!", name: "苏然 · 研发工程师" },
+  owner: { email: "demo@orbitplan.local", password: "Orbit1234!", name: "孙晓戈 · 总经理" },
+  pmo: { email: "pmo@orbitplan.local", password: "Orbit1234!", name: "钟益昌 · PMO总监" },
+  pm: { email: "pm@orbitplan.local", password: "Orbit1234!", name: "张博源 · 项目经理" },
+  member: { email: "dev@orbitplan.local", password: "Orbit1234!", name: "张乾 · 研发工程师" },
 } as const;
 
 export type RoleKey = keyof typeof USERS;
