@@ -6,6 +6,7 @@ import type {
   RaidItemDTO,
   WbsTaskDTO,
   WorkspaceRole,
+  WorkspaceType,
 } from "@/types/domain";
 import type { DashboardPerspective } from "@/lib/dashboard-role";
 
@@ -13,6 +14,7 @@ export interface DashboardViewProps {
   todayUtcKey: string;
   workspaceName: string;
   workspaceRole: WorkspaceRole;
+  workspaceType?: WorkspaceType;
   canManagePortfolio: boolean;
   projects: ProjectDTO[];
   upcomingMilestones: WbsTaskDTO[];

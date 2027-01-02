@@ -1,36 +1,26 @@
 "use client";
 
 import * as React from "react";
-import { format, getISOWeek, startOfWeek, addDays } from "date-fns";
 import { AlertTriangle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import type { BaselineComparisonResult } from "@/lib/baseline";
 import {
-  EVM_HEALTH_LABELS, IMPACT_LABELS,
+  EVM_HEALTH_LABELS,
   type EvmMetricsDTO, type ProjectDTO, type RagStatus, type RaidItemDTO, type StatusReportDTO, type WbsTaskDTO,
 } from "@/types/domain";
+import { AI_ENGINE_LABELS, type AiEngineSource, type AiStatusReportDraftResponse } from "@/lib/ai/types";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { buildLocalStatusReportDraft, defaultPeriodLabel, formatMoney } from "./report-draft-helpers";
 
 interface ReportCreateDialogProps {
   project: ProjectDTO; tasks: WbsTaskDTO[]; raidItems: RaidItemDTO[]; evm: EvmMetricsDTO;
   baselineComparison: BaselineComparisonResult | null; open: boolean;
   onClose: () => void;
   onCreated: (report: StatusReportDTO, projectRagStatus: RagStatus | undefined) => void;
-}
-
-function formatMoney(amount: number): string {
-  return `¥${Math.round(amount).toLocaleString("zh-CN")}`;
-}
-
-function defaultPeriodLabel(): string {
-  const now = new Date();
-  const mon = startOfWeek(now, { weekStartsOn: 1 });
-  const sun = addDays(mon, 6);
-  return `${now.getFullYear()}年第${getISOWeek(now)}周（${format(mon, "M/d")}–${format(sun, "M/d")}）`;
 }
 
 export function ReportCreateDialog({
@@ -48,130 +38,85 @@ export function ReportCreateDialog({
   const [ragOverrideReason, setRagOverrideReason] = React.useState("");
   const [syncProjectRag, setSyncProjectRag] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
+  const [aiDrafting, setAiDrafting] = React.useState(false);
+  const [aiMeta, setAiMeta] = React.useState<{ engine: AiEngineSource; fallbackReason: string | null } | null>(null);
   const [feedback, setFeedback] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setAiMeta(null);
+      return;
+    }
     setPeriodLabel(defaultPeriodLabel());
     setOverallRag(project.ragStatus);
     setRagOverrideReason("");
     setFeedback(null);
+    setAiMeta(null);
   }, [open, project.ragStatus]);
 
+  const busy = saving || aiDrafting;
   const criticalByApproved = evm.health === "CRITICAL";
   const criticalByPending = evm.healthWithPending === "CRITICAL";
-  const needsWatermelonReason =
-    (criticalByApproved || criticalByPending) && overallRag === "GREEN";
+  const needsWatermelonReason = (criticalByApproved || criticalByPending) && overallRag === "GREEN";
+
+  const handleRequestClose = () => {
+    if (!busy) onClose();
+  };
 
   const generateDraft = () => {
-    const sevenDaysAgoMs = Date.now() - 7 * 86400000;
-    const newlyCompleted = tasks.filter(
-      (t) =>
-        t.type !== "PHASE" &&
-        t.status === "DONE" &&
-        new Date(t.updatedAt).getTime() >= sevenDaysAgoMs
-    );
-    const activeOrNext = tasks
-      .filter((t) => t.type !== "PHASE" && t.status !== "DONE")
-      .slice(0, 6);
-    const delayedTasks = tasks
-      .filter((t) => {
-        const v = baselineComparison?.byTaskId[t.id];
-        return t.type !== "PHASE" && v?.varianceStatus === "DELAYED";
-      })
-      .map((t) => {
-        const v = baselineComparison?.byTaskId[t.id];
-        return {
-          task: t,
-          endVarianceDays: v?.endVarianceDays ?? null,
-          progressVariance: v?.progressVariance ?? 0,
-        };
-      })
-      .sort(
-        (a, b) =>
-          (b.endVarianceDays ?? 0) - (a.endVarianceDays ?? 0) ||
-          a.progressVariance - b.progressVariance
-      );
+    const draft = buildLocalStatusReportDraft({ projectProgress: project.progress, tasks, raidItems, evm, baselineComparison });
+    setAccomplishments(draft.accomplishments);
+    setNextWeekPlan(draft.nextWeekPlan);
+    setBlockers(draft.blockers);
+    setScheduleRag(draft.scheduleRag);
+    setRiskRag(draft.riskRag);
+    setScopeRag(draft.scopeRag);
+    setOverallRag(draft.overallRag);
+    setSummary(draft.summary);
+    setAiMeta(null);
+  };
 
-    const openHighRaid = raidItems.filter(
-      (i) =>
-        (i.status === "OPEN" || i.status === "IN_PROGRESS") &&
-        (i.severity === "HIGH" || i.severity === "CRITICAL")
-    );
-
-    const accomLines: string[] =
-      newlyCompleted.length > 0
-        ? newlyCompleted.map((t) => `• [近7天完成] [${t.wbsCode}] ${t.title}`)
-        : ["• 近 7 天暂无新标记完成的任务（请核实当前任务状态与排期）"];
-    setAccomplishments(accomLines.join("\n"));
-
-    setNextWeekPlan(
-      activeOrNext.length > 0
-        ? activeOrNext.map((t) => `• [${t.wbsCode}] ${t.title}（当前 ${t.progress}%）`).join("\n")
-        : "• 跟进收尾与阶段评审"
-    );
-
-    const blockerLines: string[] = [];
-    if (delayedTasks.length > 0) {
-      blockerLines.push(
-        ...delayedTasks.map((d) =>
-          d.endVarianceDays !== null && d.endVarianceDays > 0
-            ? `• [基线延期 +${d.endVarianceDays}天] [${d.task.wbsCode}] ${d.task.title}`
-            : `• [基线进度落后 ${d.progressVariance}%] [${d.task.wbsCode}] ${d.task.title}`
-        )
-      );
+  const handleAiDraft = async () => {
+    if (busy) return;
+    setAiDrafting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/v1/projects/${project.id}/ai/status-report-draft`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ periodLabel: periodLabel.trim() || undefined }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = data.error ?? "AI 生成周报草稿失败";
+        setFeedback(msg);
+        toast.error(msg);
+        return;
+      }
+      const draft = data as AiStatusReportDraftResponse;
+      setPeriodLabel(draft.periodLabel);
+      setOverallRag(draft.recommendedRag.overall);
+      setScheduleRag(draft.recommendedRag.schedule);
+      setScopeRag(draft.recommendedRag.scope);
+      setRiskRag(draft.recommendedRag.risk);
+      setSummary(draft.summary);
+      setAccomplishments(draft.accomplishments);
+      setNextWeekPlan(draft.nextWeekPlan);
+      setBlockers(draft.blockers);
+      setAiMeta({ engine: draft.engine, fallbackReason: draft.fallbackReason });
+      toast.success("已生成 AI 智能润色草稿，请核对后发布");
+    } catch {
+      const msg = "网络异常，请稍后重试";
+      setFeedback(msg);
+      toast.error(msg);
+    } finally {
+      setAiDrafting(false);
     }
-    if (openHighRaid.length > 0) {
-      blockerLines.push(
-        ...openHighRaid.map((r) => `• [${IMPACT_LABELS[r.severity]}] ${r.code} ${r.title}`)
-      );
-    }
-    setBlockers(blockerLines.length > 0 ? blockerLines.join("\n") : "• 暂无基线延期或高优阻塞项");
-
-    const hasCriticalRaid = openHighRaid.some((r) => r.severity === "CRITICAL");
-    const derivedScheduleRag: RagStatus =
-      evm.spi < 0.85 || delayedTasks.some((d) => (d.endVarianceDays ?? 0) >= 5)
-        ? "RED"
-        : evm.spi < 0.95 || delayedTasks.length > 0
-          ? "AMBER"
-          : "GREEN";
-    const derivedRiskRag: RagStatus = hasCriticalRaid
-      ? "RED"
-      : openHighRaid.length > 0
-        ? "AMBER"
-        : "GREEN";
-    const criticalHealth = criticalByApproved || criticalByPending;
-    const watchHealth = evm.health === "WATCH" || evm.healthWithPending === "WATCH";
-    const derivedOverallRag: RagStatus =
-      criticalHealth || derivedScheduleRag === "RED" || derivedRiskRag === "RED"
-        ? "RED"
-        : watchHealth || derivedScheduleRag === "AMBER" || derivedRiskRag === "AMBER"
-          ? "AMBER"
-          : "GREEN";
-
-    setScheduleRag(derivedScheduleRag);
-    setRiskRag(derivedRiskRag);
-    setScopeRag(evm.cpi < 0.85 ? "RED" : evm.cpi < 0.95 ? "AMBER" : "GREEN");
-    setOverallRag(derivedOverallRag);
-
-    const baseSummary = `当前整体加权进度 ${project.progress}%，本周 EVM：CPI ${evm.cpi.toFixed(2)} / SPI ${evm.spi.toFixed(2)} / 预算燃烧率 ${evm.budgetBurnPct}%（${EVM_HEALTH_LABELS[evm.health]}）；近 7 天新完成 ${newlyCompleted.length} 项任务，基线延期 ${delayedTasks.length} 项，高优/严重 RAID ${openHighRaid.length} 项。`;
-    const qualityNotes: string[] = [];
-    if (evm.pendingLaborCost > 0) {
-      const pendingCpi = evm.cpiWithPending != null ? `，含待批工时 CPI ${evm.cpiWithPending.toFixed(2)}` : "";
-      qualityNotes.push(`待批人工 ${formatMoney(evm.pendingLaborCost)} 未计入已批 AC${pendingCpi}`);
-    }
-    if ((evm.unestimatedLeafCount ?? 0) > 0) {
-      qualityNotes.push(`尚有 ${evm.unestimatedLeafCount} 项叶子任务缺估算工时`);
-    }
-    setSummary(
-      qualityNotes.length > 0
-        ? `${baseSummary} 数据质量备注：${qualityNotes.join("；")}。`
-        : baseSummary
-    );
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (needsWatermelonReason && !ragOverrideReason.trim()) {
       setFeedback("当前客观或含待批工时口径为严重偏差，整体灯设为绿色时必须填写偏差解释");
       return;
@@ -223,31 +168,38 @@ export function ReportCreateDialog({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={handleRequestClose}
       title="发布项目周报"
       description="自动拉取近 7 天新完成任务、基线延期清单与本周 CPI/SPI/预算燃烧率"
       className="max-w-xl"
     >
       <form onSubmit={handleCreate} className="space-y-4">
+        {aiMeta ? (
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--card-solid)] px-3 py-2 text-xs text-[var(--muted-foreground)]">
+            已基于实时 EVM / RAID / 基线事实生成 · {AI_ENGINE_LABELS[aiMeta.engine]}
+            {aiMeta.fallbackReason ? `（${aiMeta.fallbackReason}）` : ""}
+          </div>
+        ) : null}
         {feedback ? (
           <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger)]">
             {feedback}
           </div>
         ) : null}
 
-        <div className="flex items-end gap-2">
-          <div className="flex-1 space-y-1.5">
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="min-w-[140px] flex-1 space-y-1.5">
             <label className="text-xs font-medium">报告周期</label>
-            <Input
-              value={periodLabel}
-              onChange={(e) => setPeriodLabel(e.target.value)}
-              required
-            />
+            <Input value={periodLabel} onChange={(e) => setPeriodLabel(e.target.value)} required />
           </div>
-          <Button type="button" variant="secondary" size="sm" className="h-9" onClick={generateDraft}>
-            <Sparkles className="h-3.5 w-3.5" />
-            自动生成客观草稿
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" className="h-9" onClick={generateDraft} disabled={busy}>
+              快速客观草稿
+            </Button>
+            <Button type="button" variant="secondary" size="sm" className="h-9" onClick={handleAiDraft} disabled={busy}>
+              <Sparkles className="h-3.5 w-3.5" />
+              {aiDrafting ? "润色中…" : "AI 智能润色草稿"}
+            </Button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -308,22 +260,15 @@ export function ReportCreateDialog({
         </div>
 
         <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-xs">
-          <input
-            type="checkbox"
-            checked={syncProjectRag}
-            onChange={(e) => setSyncProjectRag(e.target.checked)}
-          />
+          <input type="checkbox" checked={syncProjectRag} onChange={(e) => setSyncProjectRag(e.target.checked)} />
           发布时同步更新项目整体健康度灯（RAG）
         </label>
 
         <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={handleRequestClose} disabled={busy}>
             取消
           </Button>
-          <Button
-            type="submit"
-            disabled={saving || (needsWatermelonReason && !ragOverrideReason.trim())}
-          >
+          <Button type="submit" disabled={busy || (needsWatermelonReason && !ragOverrideReason.trim())}>
             {saving ? "发布中…" : "确认发布"}
           </Button>
         </div>
