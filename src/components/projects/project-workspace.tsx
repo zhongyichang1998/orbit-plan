@@ -74,6 +74,7 @@ export function ProjectWorkspace({
   const [projectMembers, setProjectMembers] = React.useState<ProjectMemberDTO[]>(initialProjectMembers);
   const [editDrawerOpen, setEditDrawerOpen] = React.useState(false);
   const [templateImportOpen, setTemplateImportOpen] = React.useState(false);
+  const [aiWbsOpen, setAiWbsOpen] = React.useState(false);
   const [activeTab, setActiveTab] = React.useState<WorkspaceTab>(initialTab ?? "wbs");
   const [collapsedIds, setCollapsedIds] = React.useState<Set<string>>(() => new Set());
   const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(initialTaskId);
@@ -157,7 +158,7 @@ export function ProjectWorkspace({
   }, [activeTab, refreshProjectAnalytics]);
   const { overrideDialog, overrideSubmitting, interceptOverride, submitOverride, closeOverride } =
     useProjectOverride({ projectId: project.id, onSuccess: applyProjectUpdate, onFeedback: setFeedback });
-  const overlayOpen = Boolean(selectedTaskId || createOpen || templateImportOpen || baselineModalOpen ||
+  const overlayOpen = Boolean(selectedTaskId || createOpen || templateImportOpen || aiWbsOpen || baselineModalOpen ||
     editDrawerOpen || resumeModalOpen || closureDialogOpen || reopenDialogOpen || splitTarget || overrideDialog);
   useProjectFocusKeys({
     enabled: isFullscreen, canEnter: isPlanFullscreenTab(activeTab),
@@ -250,7 +251,7 @@ export function ProjectWorkspace({
         onSelectTaskById={setSelectedTaskId}
         onQuickAddChild={openCreateModal}
         onInlineCreateTask={handleInlineCreateTask}
-        onOpenTemplateImport={() => setTemplateImportOpen(true)}
+        onOpenTemplateImport={() => setTemplateImportOpen(true)} onOpenAiWbs={() => setAiWbsOpen(true)}
         onUpdateTask={handleUpdateTask}
         onUpdateStatus={handleUpdateStatus}
         onStructureMove={handleStructureMove}
@@ -273,7 +274,7 @@ export function ProjectWorkspace({
             <ProjectFocusBar
               project={project} activeTab={activeTab} onTabChange={setActiveTab} canEditTask={canEditTask}
               showCriticalPath={showCriticalPath} onToggleCriticalPath={() => setShowCriticalPath((prev) => !prev)}
-              onOpenTemplateImport={() => setTemplateImportOpen(true)} onOpenCreateTask={() => openCreateModal("")}
+              onOpenTemplateImport={() => setTemplateImportOpen(true)} onOpenAiWbs={() => setAiWbsOpen(true)} onOpenCreateTask={() => openCreateModal("")}
               onExitFullscreen={() => setIsFullscreen(false)}
             />
             <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-4">{tabs}</div>
@@ -312,6 +313,7 @@ export function ProjectWorkspace({
           setBaselines(nextBaselines); setSelectedBaselineId(selectedId); analyticsDirtyRef.current = true;
         }}
         createOpen={createOpen} createParentId={createParentId} onCloseCreateModal={() => setCreateOpen(false)}
+        aiWbsOpen={aiWbsOpen} onCloseAiWbs={() => setAiWbsOpen(false)}
         resumeModalOpen={resumeModalOpen} resumeSuggestedDays={resumeSuggestedDays}
         onCloseResumeModal={() => setResumeModalOpen(false)}
         closureDialogOpen={closureDialogOpen}

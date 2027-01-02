@@ -4,6 +4,7 @@ import * as React from "react";
 import type {
   MemberDTO, ProjectBaselineDTO, ProjectDTO, RaidItemDTO, TaskDependencyDTO, WbsTaskDTO,
 } from "@/types/domain";
+import { AiWbsDialog } from "@/components/projects/ai-wbs-dialog";
 import { BaselineSaveDialog } from "@/components/projects/baseline-save-dialog";
 import { TaskCreateDialog } from "@/components/projects/task-create-dialog";
 import {
@@ -31,6 +32,8 @@ interface ProjectWorkspaceDialogsProps {
   createOpen: boolean;
   createParentId: string;
   onCloseCreateModal: () => void;
+  aiWbsOpen: boolean;
+  onCloseAiWbs: () => void;
   resumeModalOpen: boolean;
   resumeSuggestedDays: number;
   onCloseResumeModal: () => void;
@@ -57,6 +60,7 @@ interface ProjectWorkspaceDialogsProps {
 export function ProjectWorkspaceDialogs({
   project, tasks, members, currentUserId, baselines, raidItems, currentBac, canManagePortfolio, isPersonal,
   baselineModalOpen, onCloseBaselineModal, onBaselineSaved, createOpen, createParentId, onCloseCreateModal,
+  aiWbsOpen, onCloseAiWbs,
   resumeModalOpen, resumeSuggestedDays, onCloseResumeModal, closureDialogOpen, reopenDialogOpen,
   onCloseClosureDialog, onCloseReopenDialog, onProjectCompleted, onProjectReopened, onProjectResumed,
   splitTarget, onCloseSplitModal, onProjectSplit, onApplyServerTaskResult, onFeedback,
@@ -166,6 +170,11 @@ export function ProjectWorkspaceDialogs({
         isPersonal={isPersonal}
         onClose={onCloseBaselineModal}
         onSaved={onBaselineSaved}
+      />
+      <AiWbsDialog
+        open={aiWbsOpen} onClose={onCloseAiWbs} projectId={project.id} projectName={project.name}
+        projectDescription={project.description} projectStartDate={project.startDate} tasks={tasks}
+        onImported={onApplyServerTaskResult}
       />
       <TaskCreateDialog
         open={createOpen}

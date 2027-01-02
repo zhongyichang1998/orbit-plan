@@ -6,6 +6,7 @@ import {
   ListTree,
   Network,
   Plus,
+  Sparkles,
   X,
 } from "lucide-react";
 import type { ProjectDTO } from "@/types/domain";
@@ -21,6 +22,7 @@ interface ProjectFocusBarProps {
   onToggleCriticalPath: () => void;
   canEditTask: boolean;
   onOpenTemplateImport: () => void;
+  onOpenAiWbs?: () => void;
   onOpenCreateTask: () => void;
   onExitFullscreen: () => void;
 }
@@ -43,6 +45,7 @@ export function ProjectFocusBar({
   onToggleCriticalPath,
   canEditTask,
   onOpenTemplateImport,
+  onOpenAiWbs,
   onOpenCreateTask,
   onExitFullscreen,
 }: ProjectFocusBarProps) {
@@ -99,6 +102,12 @@ export function ProjectFocusBar({
             onClick={onOpenTemplateImport}
           >
             模板导入
+          </Button>
+        ) : null}
+        {canEditTask && onOpenAiWbs ? (
+          <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={onOpenAiWbs}>
+            <Sparkles className="h-3.5 w-3.5" />
+            AI 生成
           </Button>
         ) : null}
         {canEditTask ? (

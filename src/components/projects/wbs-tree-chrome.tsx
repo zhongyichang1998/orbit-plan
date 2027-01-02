@@ -2,16 +2,18 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CornerDownLeft, FileSpreadsheet, ListTree, X } from "lucide-react";
+import { CornerDownLeft, FileSpreadsheet, ListTree, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export function WbsTreeToolbar({
   canEdit,
   onOpenTemplateImport,
+  onOpenAiWbs,
 }: {
   canEdit: boolean;
   onOpenTemplateImport?: () => void;
+  onOpenAiWbs?: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5">
@@ -24,6 +26,12 @@ export function WbsTreeToolbar({
           <Button type="button" size="sm" className="h-8" onClick={onOpenTemplateImport}>
             <ListTree className="h-3.5 w-3.5" />
             导入模板
+          </Button>
+        ) : null}
+        {canEdit && onOpenAiWbs ? (
+          <Button type="button" size="sm" variant="outline" className="h-8" onClick={onOpenAiWbs}>
+            <Sparkles className="h-3.5 w-3.5" />
+            AI 生成 WBS
           </Button>
         ) : null}
         {canEdit ? (

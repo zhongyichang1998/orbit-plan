@@ -40,6 +40,7 @@ interface WbsTreeViewProps {
   onStructure?: (taskId: string, operation: WbsStructureOperation) => Promise<void> | void;
   onDeleteTask?: (taskId: string) => Promise<void> | void;
   onOpenTemplateImport?: () => void;
+  onOpenAiWbs?: () => void;
 }
 
 interface SavingRow {
@@ -69,6 +70,7 @@ export function WbsTreeView({
   onStructure,
   onDeleteTask,
   onOpenTemplateImport,
+  onOpenAiWbs,
 }: WbsTreeViewProps) {
   const [inlineParentId, setInlineParentId] = React.useState<string | null | undefined>(undefined);
   const [inlineTitle, setInlineTitle] = React.useState("");
@@ -153,7 +155,7 @@ export function WbsTreeView({
   if (tasks.length === 0) {
     return (
       <div className="space-y-3">
-        <WbsTreeToolbar canEdit={canEdit} onOpenTemplateImport={onOpenTemplateImport} />
+        <WbsTreeToolbar canEdit={canEdit} onOpenTemplateImport={onOpenTemplateImport} onOpenAiWbs={onOpenAiWbs} />
         <div className="space-y-3 rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] p-10 text-center text-sm text-[var(--muted-foreground)]">
           <p>当前项目尚无 WBS 节点，可导入计划模板，或直接输入标题快速创建。</p>
           {canEdit && onInlineCreateTask ? (
@@ -199,7 +201,7 @@ export function WbsTreeView({
 
   return (
     <div className="space-y-3">
-      <WbsTreeToolbar canEdit={canEdit} onOpenTemplateImport={onOpenTemplateImport} />
+      <WbsTreeToolbar canEdit={canEdit} onOpenTemplateImport={onOpenTemplateImport} onOpenAiWbs={onOpenAiWbs} />
       <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
         <table className="w-full min-w-[1120px] text-left text-sm">
           <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-xs text-[var(--muted-foreground)]">
