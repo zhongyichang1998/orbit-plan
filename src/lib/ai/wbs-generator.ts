@@ -26,8 +26,8 @@ export const aiWbsDraftInputSchema = z.object({
     .max(AI_WBS_LIMITS.MAX_GOAL_LENGTH, "项目目标最多 800 字"),
   style: z.enum(["STANDARD_5_PHASE", "AGILE", "WATERFALL", "LAUNCH_CAMPAIGN"]).default("STANDARD_5_PHASE"),
   baseStartDate: z.string().nullable().optional(),
-  durationWeeks: z.coerce.number().int().min(1).max(52).default(8),
-  teamSize: z.coerce.number().int().min(1).max(50).default(5),
+  durationWeeks: z.coerce.number().int("周期必须为整数").min(1, "周期最少 1 周").max(52, "周期最多 52 周").default(8),
+  teamSize: z.coerce.number().int("团队人数必须为整数").min(1, "团队人数最少 1 人").max(50, "团队人数最多 50 人").default(5),
 });
 
 export type AiWbsDraftInput = z.infer<typeof aiWbsDraftInputSchema>;
@@ -92,8 +92,7 @@ export function sanitizeAiWbsTree(rawNodes: unknown, baseStartDate: Date): AiWbs
       const startDay = resolveDay(rec.startDate, resolveDay(rec.endDate, inheritedStart));
       let endDay = resolveDay(rec.endDate, startDay);
       if (endDay.getTime() < startDay.getTime()) endDay = startDay;
-      const children = depth < AI_WBS_LIMITS.MAX_DEPTH ? walk(asArray(rec.children), depth + 1, startDay) : [];
-
+      // 里程碑先于子节点递归处理：即使模型误塞子节点，也不占用 60 节点总配额
       if (rawType === "MILESTONE") {
         out.push({
           title, description, type: "MILESTONE", priority, estimatedHours: 0,
@@ -101,6 +100,7 @@ export function sanitizeAiWbsTree(rawNodes: unknown, baseStartDate: Date): AiWbs
         });
         continue;
       }
+      const children = depth < AI_WBS_LIMITS.MAX_DEPTH ? walk(asArray(rec.children), depth + 1, startDay) : [];
       if (children.length === 0) {
         out.push({
           title, description, type: "TASK", priority, estimatedHours: normalizeHours(rec.estimatedHours),
@@ -179,7 +179,7 @@ const strictNodeSchema = z.lazy(() =>
         .number()
         .finite("估算工时必须为有限数值")
         .min(0, "估算工时不能为负数")
-        .max(2000, "估算工时最多 2000 小时"),
+        .max(120000, "节点估算工时超出允许范围"),
       startDate: dateKeySchema,
       endDate: dateKeySchema,
       children: z.array(strictNodeSchema),
@@ -188,6 +188,9 @@ const strictNodeSchema = z.lazy(() =>
       const fail = (message: string, path: string[]) =>
         ctx.addIssue({ code: z.ZodIssueCode.custom, message, path });
       if (node.endDate < node.startDate) fail("节点结束日期不能早于开始日期", ["endDate"]);
+      // 叶子任务按单任务上限精确卡口，父节点允许子节点之和（最大 60 × 2000）
+      const isLeafTask = node.children.length === 0 && node.type !== "MILESTONE";
+      if (isLeafTask && node.estimatedHours > 2000) fail("叶子任务估算工时最多 2000 小时", ["estimatedHours"]);
       if (node.type !== "MILESTONE") return;
       if (node.children.length > 0) fail("里程碑节点不能包含子节点", ["children"]);
       if (node.endDate !== node.startDate) fail("里程碑节点的开始与结束日期必须一致", ["endDate"]);

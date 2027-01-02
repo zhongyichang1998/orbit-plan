@@ -87,7 +87,7 @@ export function buildRuleBasedAiWbs(input: AiWbsRuleInput): AiWbsRuleOutput {
   const phases = BLUEPRINTS[input.style] ?? BLUEPRINTS.STANDARD_5_PHASE;
   const topics = extractGoalTopics(input.goal);
   const taskTotal = phases.reduce((sum, phase) => sum + phase.tasks.length, 0);
-  const perLeaf = Math.max(4, Math.round((input.durationWeeks * input.teamSize * 24) / taskTotal));
+  const perLeaf = Math.min(2000, Math.max(4, Math.round((input.durationWeeks * input.teamSize * 24) / taskTotal)));
   let cursor = 0;
   const fill = (template: string) =>
     template.replace(/\{topic\}/g, topics.length > 0 ? topics[cursor++ % topics.length] : UNKNOWN_TOPIC);

@@ -63,25 +63,19 @@ export function AiWbsDialog({
 
   React.useEffect(() => {
     if (!open) return;
-    setGoal("");
-    setStyle("STANDARD_5_PHASE");
-    setBaseDate(defaultBaseDate(projectStartDate));
-    setDurationWeeks("8");
-    setTeamSize("5");
-    setMountParentId("");
-    setDraft(null);
-    setError(null);
-    setGenerating(false);
-    setSubmitting(false);
+    setGoal(""); setStyle("STANDARD_5_PHASE"); setBaseDate(defaultBaseDate(projectStartDate));
+    setDurationWeeks("8"); setTeamSize("5"); setMountParentId("");
+    setDraft(null); setError(null); setGenerating(false); setSubmitting(false);
   }, [open, projectStartDate]);
 
   const mountableTasks = React.useMemo(() => tasks.filter((task) => task.type !== "MILESTONE"), [tasks]);
 
   const handleGenerate = async () => {
-    if (goal.trim().length < 4) {
-      setError("请至少输入 4 个字的项目目标");
-      return;
-    }
+    if (goal.trim().length < 4) return setError("请至少输入 4 个字的项目目标");
+    const weeks = Math.min(52, Math.max(1, Number.parseInt(durationWeeks || "8", 10) || 8));
+    const team = Math.min(50, Math.max(1, Number.parseInt(teamSize || "5", 10) || 5));
+    setDurationWeeks(String(weeks));
+    setTeamSize(String(team));
     setGenerating(true);
     setError(null);
     try {
@@ -92,8 +86,8 @@ export function AiWbsDialog({
           goal: goal.trim(),
           style,
           baseStartDate: baseDate ? `${baseDate}T00:00:00.000Z` : null,
-          durationWeeks: Number.parseInt(durationWeeks || "8", 10) || 8,
-          teamSize: Number.parseInt(teamSize || "5", 10) || 5,
+          durationWeeks: weeks,
+          teamSize: team,
         }),
       });
       const data = await res.json();
@@ -107,6 +101,11 @@ export function AiWbsDialog({
     } finally {
       setGenerating(false);
     }
+  };
+
+  const busy = generating || submitting;
+  const handleRequestClose = () => {
+    if (!busy) onClose();
   };
 
   const handleConfirm = async () => {
@@ -149,7 +148,7 @@ export function AiWbsDialog({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={handleRequestClose}
       title="AI 生成 WBS"
       description={`用一句中文目标描述生成可编辑的 WBS 草案，确认后一次性写入项目${
         projectDescription?.trim() ? `（项目背景：${projectDescription.trim().slice(0, 24)}）` : ""
@@ -277,7 +276,7 @@ export function AiWbsDialog({
         ) : null}
 
         <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
-          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={submitting}>
+          <Button type="button" variant="outline" size="sm" onClick={handleRequestClose} disabled={submitting}>
             取消
           </Button>
           <Button type="button" size="sm" onClick={() => void handleConfirm()} disabled={!draft || submitting}>

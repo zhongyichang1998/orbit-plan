@@ -72,6 +72,7 @@ import {
   type AiWbsRuleInput,
 } from "@/lib/ai/wbs-rules";
 import {
+  aiWbsDraftInputSchema,
   convertAiDraftToImportNodes,
   sanitizeAiWbsTree,
   summarizeAiWbsDraft,
@@ -654,5 +655,84 @@ describe("POST /api/v1/projects/[projectId]/tasks/apply-template (mode: custom)"
     });
     expect(event.audit.summary).toContain("AI 模型增强");
     expect(event.webhook).toMatchObject({ event: "wbs.imported", data: { source: "custom", importedCount: 3 } });
+  });
+});
+
+describe("工时上限口径对齐（复审修复回归）", () => {
+  it("规则引擎极限参数产出的草案 100% 通过严格写入校验，叶子工时不超过 2000", () => {
+    for (const [durationWeeks, teamSize] of [[26, 20], [52, 50]] as const) {
+      const result = buildRuleBasedAiWbs({
+        goal: "企业官网改版上线",
+        style: "STANDARD_5_PHASE",
+        baseStartDate: BASE_ANCHOR,
+        durationWeeks,
+        teamSize,
+      });
+      const nodes = sanitizeAiWbsTree(result.rawNodes, BASE_ANCHOR);
+      const validated = validateCustomWbsNodesStrict(nodes);
+      expect(validated.ok).toBe(true);
+      for (const node of flatten(nodes)) {
+        if (node.type === "TASK") expect(node.estimatedHours).toBeLessThanOrEqual(2000);
+      }
+    }
+  });
+
+  it("多叶子之和超过 2000h 的阶段节点可通过校验，单叶子 2500h 仍被严格拒绝", () => {
+    const nodes = sanitizeAiWbsTree(
+      [
+        {
+          title: "重型阶段",
+          type: "PHASE",
+          children: [1000, 1000, 1000].map((hours, index) => ({
+            title: `重型任务${index + 1}`,
+            type: "TASK",
+            estimatedHours: hours,
+          })),
+        },
+      ],
+      BASE_ANCHOR
+    );
+    expect(nodes[0].estimatedHours).toBe(3000);
+    expect(validateCustomWbsNodesStrict(nodes).ok).toBe(true);
+
+    const rejected = validateCustomWbsNodesStrict([
+      draftNode({ title: "超限叶子", estimatedHours: 2500 }),
+    ]);
+    expect(rejected).toEqual({ ok: false, error: "叶子任务估算工时最多 2000 小时" });
+  });
+
+  it("里程碑带大量假子节点时不抢占其余兄弟节点的 60 节点配额", () => {
+    const fakeChildren = Array.from({ length: 50 }, (_, i) => ({
+      title: `假子节点${i + 1}`,
+      type: "TASK",
+      estimatedHours: 8,
+    }));
+    const siblings = Array.from({ length: 59 }, (_, i) => ({
+      title: `任务 ${i + 1}`,
+      type: "TASK",
+      estimatedHours: 8,
+    }));
+    const nodes = sanitizeAiWbsTree(
+      [{ title: "混合里程碑", type: "MILESTONE", children: fakeChildren }, ...siblings],
+      BASE_ANCHOR
+    );
+    expect(nodes).toHaveLength(60);
+    expect(nodes[0].type).toBe("MILESTONE");
+    expect(nodes[0].children).toHaveLength(0);
+    expect(nodes.at(-1)?.title).toBe("任务 59");
+  });
+
+  it("越界参数返回中文校验文案而非英文 Zod 默认提示", () => {
+    const tooShort = aiWbsDraftInputSchema.safeParse({ goal: "官网改版上线", durationWeeks: 0 });
+    expect(tooShort.success).toBe(false);
+    if (!tooShort.success) expect(tooShort.error.issues[0]?.message).toBe("周期最少 1 周");
+
+    const tooLarge = aiWbsDraftInputSchema.safeParse({ goal: "官网改版上线", teamSize: 99 });
+    expect(tooLarge.success).toBe(false);
+    if (!tooLarge.success) expect(tooLarge.error.issues[0]?.message).toBe("团队人数最多 50 人");
+
+    const notInteger = aiWbsDraftInputSchema.safeParse({ goal: "官网改版上线", teamSize: 3.5 });
+    expect(notInteger.success).toBe(false);
+    if (!notInteger.success) expect(notInteger.error.issues[0]?.message).toBe("团队人数必须为整数");
   });
 });
