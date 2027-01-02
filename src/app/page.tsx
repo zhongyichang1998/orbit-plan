@@ -21,7 +21,7 @@ export default async function HomePage() {
     <div className="min-h-screen scroll-smooth bg-[var(--background)] text-[var(--foreground)]">
       <HomeNavbar workspaceHref={workspaceHref} signedInUserName={signedInUserName} />
       <main>
-        <HomeHeroPreview workspaceHref={workspaceHref} signedInUserName={signedInUserName} />
+        <HomeHeroPreview workspaceHref={workspaceHref} />
         <HomeCapabilitiesBento />
         <HomeDemoAndDownloads workspaceHref={workspaceHref} />
       </main>

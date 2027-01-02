@@ -1,13 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { DEMO_WORKSPACE_SLUGS, isDemoWorkspaceSlug } from "@/lib/demo-accounts";
 import { seedDemoSandboxes, type DemoSeedSummary } from "@/lib/demo-seed-core";
 
-/**
- * 演示沙箱白名单（单一事实源）。
- * 只有这两个 slug 的空间会被重置，任何真实注册空间都无法命中。
- */
-export const DEMO_WORKSPACE_SLUGS = ["demo-personal", "orbit-tech-demo"] as const;
+// 白名单唯一事实源位于 @/lib/demo-accounts（客户端与设置页复用同一份），此处仅做转发。
+export { DEMO_WORKSPACE_SLUGS, isDemoWorkspaceSlug };
+
 export const DEMO_USER_EMAILS = [
   "demo@orbitplan.local",
   "pmo@orbitplan.local",
@@ -16,16 +15,12 @@ export const DEMO_USER_EMAILS = [
 ] as const;
 
 export const DEMO_RESET_ADVISORY_LOCK_KEY = "orbitplan:demo_sandbox_reset";
-export const DEMO_RESET_TRANSACTION_OPTIONS = { timeout: 60000, maxWait: 10000 } as const;
+// 路由 maxDuration = 60s，事务留 15s 给回滚与响应
+export const DEMO_RESET_TRANSACTION_OPTIONS = { timeout: 45000, maxWait: 10000 } as const;
 
 export interface DemoResetResult extends DemoSeedSummary {
   ok: true;
   resetAt: string;
-}
-
-export function isDemoWorkspaceSlug(slug: string | null | undefined): boolean {
-  if (!slug) return false;
-  return (DEMO_WORKSPACE_SLUGS as readonly string[]).includes(slug);
 }
 
 export type CronSecretCheck =
@@ -99,6 +94,11 @@ export async function resetDemoSandboxes(db: PrismaClient = prisma): Promise<Dem
       await tx.jobRole.deleteMany({ where: scope });
       await tx.department.deleteMany({ where: scope });
       await tx.workspaceMember.deleteMany({ where: scope });
+      // 访客可能把演示空间设成财务关账锁，重置时一并解除，避免演示沙箱被永久锁死
+      await tx.workspace.updateMany({
+        where: { id: { in: demoWsIds } },
+        data: { financialClosedThrough: null },
+      });
     }
 
     const summary = await seedDemoSandboxes(tx);

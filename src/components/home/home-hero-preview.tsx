@@ -6,7 +6,6 @@ import { ArrowRight, CheckCircle2, ShieldCheck, Sparkles } from "lucide-react";
 
 interface HomeHeroPreviewProps {
   workspaceHref: string | null;
-  signedInUserName: string | null;
 }
 
 type PreviewViewKey = "owner" | "pmo" | "wbs";

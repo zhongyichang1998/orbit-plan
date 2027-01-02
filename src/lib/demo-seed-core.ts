@@ -104,7 +104,13 @@ export async function seedDemoSandboxes(db: DemoDbClient): Promise<DemoSeedSumma
   // 1. Seed Users
   const demoUser = await db.user.upsert({
     where: { email: "demo@orbitplan.local" },
-    update: { name: "孙晓戈 · 总经理", locale: "zh-CN", passwordHash: defaultPasswordHash },
+    update: {
+      name: "孙晓戈 · 总经理",
+      locale: "zh-CN",
+      passwordHash: defaultPasswordHash,
+      avatarUrl: null,
+      mustChangePassword: false,
+    },
     create: {
       email: "demo@orbitplan.local",
       name: "孙晓戈 · 总经理",
@@ -115,7 +121,13 @@ export async function seedDemoSandboxes(db: DemoDbClient): Promise<DemoSeedSumma
 
   const pmoUser = await db.user.upsert({
     where: { email: "pmo@orbitplan.local" },
-    update: { name: "钟益昌 · PMO总监", locale: "zh-CN", passwordHash: defaultPasswordHash },
+    update: {
+      name: "钟益昌 · PMO总监",
+      locale: "zh-CN",
+      passwordHash: defaultPasswordHash,
+      avatarUrl: null,
+      mustChangePassword: false,
+    },
     create: {
       email: "pmo@orbitplan.local",
       name: "钟益昌 · PMO总监",
@@ -126,7 +138,13 @@ export async function seedDemoSandboxes(db: DemoDbClient): Promise<DemoSeedSumma
 
   const pmUser = await db.user.upsert({
     where: { email: "pm@orbitplan.local" },
-    update: { name: "张博源 · 项目经理", locale: "zh-CN", passwordHash: defaultPasswordHash },
+    update: {
+      name: "张博源 · 项目经理",
+      locale: "zh-CN",
+      passwordHash: defaultPasswordHash,
+      avatarUrl: null,
+      mustChangePassword: false,
+    },
     create: {
       email: "pm@orbitplan.local",
       name: "张博源 · 项目经理",
@@ -137,7 +155,13 @@ export async function seedDemoSandboxes(db: DemoDbClient): Promise<DemoSeedSumma
 
   const devUser = await db.user.upsert({
     where: { email: "dev@orbitplan.local" },
-    update: { name: "张乾 · 研发工程师", locale: "zh-CN", passwordHash: defaultPasswordHash },
+    update: {
+      name: "张乾 · 研发工程师",
+      locale: "zh-CN",
+      passwordHash: defaultPasswordHash,
+      avatarUrl: null,
+      mustChangePassword: false,
+    },
     create: {
       email: "dev@orbitplan.local",
       name: "张乾 · 研发工程师",
@@ -154,6 +178,7 @@ export async function seedDemoSandboxes(db: DemoDbClient): Promise<DemoSeedSumma
       type: WorkspaceType.PERSONAL,
       description: "用于个人日常待办、周计划与轻量化目标管理。",
       enforceDemandIntake: false,
+      financialClosedThrough: null,
     },
     create: {
       name: "孙晓戈的个人空间",
@@ -161,6 +186,7 @@ export async function seedDemoSandboxes(db: DemoDbClient): Promise<DemoSeedSumma
       type: WorkspaceType.PERSONAL,
       description: "用于个人日常待办、周计划与轻量化目标管理。",
       enforceDemandIntake: false,
+      financialClosedThrough: null,
     },
   });
 
@@ -171,6 +197,7 @@ export async function seedDemoSandboxes(db: DemoDbClient): Promise<DemoSeedSumma
       type: WorkspaceType.ENTERPRISE,
       description: "企业级项目管理（PM）与项目组合管理（PPM）演示工作空间。",
       enforceDemandIntake: true,
+      financialClosedThrough: null,
     },
     create: {
       name: "向晓科技（演示企业）",
@@ -178,6 +205,7 @@ export async function seedDemoSandboxes(db: DemoDbClient): Promise<DemoSeedSumma
       type: WorkspaceType.ENTERPRISE,
       description: "企业级项目管理（PM）与项目组合管理（PPM）演示工作空间。",
       enforceDemandIntake: true,
+      financialClosedThrough: null,
     },
   });
 

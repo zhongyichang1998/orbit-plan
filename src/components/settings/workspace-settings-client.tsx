@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { RotateCcw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { ROLE_LABELS, type AuthContextDTO } from "@/types/domain";
+import { isDemoWorkspaceSlug } from "@/lib/demo-accounts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -15,10 +16,6 @@ import { Textarea } from "@/components/ui/textarea";
 interface WorkspaceSettingsClientProps {
   auth: AuthContextDTO;
 }
-
-// 与 src/lib/demo-reset.ts 的 DEMO_WORKSPACE_SLUGS 保持一致；
-// 客户端仅用于决定是否展示入口，真正的删除门禁在服务端路由做双重校验。
-const DEMO_SANDBOX_SLUGS = ["demo-personal", "orbit-tech-demo"] as const;
 
 export function WorkspaceSettingsClient({ auth }: WorkspaceSettingsClientProps) {
   const router = useRouter();
@@ -39,9 +36,7 @@ export function WorkspaceSettingsClient({ auth }: WorkspaceSettingsClientProps) 
 
   const canManage = auth.permissions.canManageWorkspace;
   const isEnterprise = auth.activeWorkspace.type === "ENTERPRISE";
-  const canResetDemoSandbox =
-    auth.role === "OWNER" &&
-    (DEMO_SANDBOX_SLUGS as readonly string[]).includes(auth.activeWorkspace.slug);
+  const canResetDemoSandbox = auth.role === "OWNER" && isDemoWorkspaceSlug(auth.activeWorkspace.slug);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -257,7 +252,7 @@ export function WorkspaceSettingsClient({ auth }: WorkspaceSettingsClientProps) 
       >
         <div className="space-y-4">
           <p className="text-sm text-[var(--muted-foreground)]">
-            将清空当前演示空间内所有试玩改动并重新播种初始数据（孙晓戈 / 钟益昌 / 张博源 /
+            将同时清空个人与企业两个演示沙箱内所有试玩改动并重新播种初始数据（孙晓戈 / 钟益昌 / 张博源 /
             张乾）。真实注册空间与你的登录态不受影响。是否继续？
           </p>
           <div className="flex justify-end gap-2">

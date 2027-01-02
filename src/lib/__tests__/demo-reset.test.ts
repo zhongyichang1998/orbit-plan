@@ -8,6 +8,7 @@ const state = vi.hoisted(() => {
   const sequence: string[] = [];
   const deleteCalls: Array<{ model: string; args: unknown }> = [];
   const rawCalls: Array<{ sql: string; values: unknown[] }> = [];
+  const workspaceUpdateCalls: unknown[] = [];
   const forbiddenDeleteMany = vi.fn();
   const workspaceFindMany = vi.fn();
   const workspaceFindUnique = vi.fn();
@@ -51,6 +52,15 @@ const state = vi.hoisted(() => {
   for (const model of forbiddenModels) {
     tx[model] = { deleteMany: forbiddenDeleteMany };
   }
+  // Workspace 允许 updateMany（解除关账锁），但绝不允许被 deleteMany
+  tx.workspace = {
+    deleteMany: forbiddenDeleteMany,
+    updateMany: async (args: unknown) => {
+      sequence.push("update:workspace");
+      workspaceUpdateCalls.push(args);
+      return { count: 2 };
+    },
+  };
   tx.$executeRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     sequence.push("lock");
     rawCalls.push({ sql: strings.join(" ? "), values });
@@ -79,6 +89,7 @@ const state = vi.hoisted(() => {
     sequence,
     deleteCalls,
     rawCalls,
+    workspaceUpdateCalls,
     forbiddenDeleteMany,
     workspaceFindMany,
     workspaceFindUnique,
@@ -160,6 +171,7 @@ beforeEach(() => {
   state.sequence.length = 0;
   state.deleteCalls.length = 0;
   state.rawCalls.length = 0;
+  state.workspaceUpdateCalls.length = 0;
   state.forbiddenDeleteMany.mockReset();
   state.workspaceFindMany
     .mockReset()
@@ -251,11 +263,35 @@ describe("resetDemoSandboxes 源码红线", () => {
   });
 });
 
+describe("播种引擎与设置页源码红线", () => {
+  const seedCoreSource = readSource("src/lib/demo-seed-core.ts");
+
+  it("demo-seed-core 不含自带客户端与全局 prisma 调用", () => {
+    expect(seedCoreSource).not.toContain("new PrismaClient");
+    expect(seedCoreSource).not.toContain("prisma.");
+  });
+
+  it("demo-seed-core 还原关账锁与演示账号脏状态（头像 / 强制改密）", () => {
+    // 两个演示空间 upsert 的 update + create 各一处 = 4 处
+    expect(seedCoreSource.match(/financialClosedThrough: null/g)).toHaveLength(4);
+    // 4 位演示账号 upsert 的 update 各一处
+    expect(seedCoreSource.match(/mustChangePassword: false/g)).toHaveLength(4);
+    expect(seedCoreSource.match(/avatarUrl: null/g)).toHaveLength(4);
+  });
+
+  it("设置页复用白名单单一事实源，不再重复定义 DEMO_SANDBOX_SLUGS", () => {
+    const settingsSource = readSource("src/components/settings/workspace-settings-client.tsx");
+    expect(settingsSource).toContain('import { isDemoWorkspaceSlug } from "@/lib/demo-accounts"');
+    expect(settingsSource).toContain("isDemoWorkspaceSlug(auth.activeWorkspace.slug)");
+    expect(settingsSource).not.toContain("DEMO_SANDBOX_SLUGS");
+  });
+});
+
 describe("resetDemoSandboxes 行为", () => {
   it("先加咨询锁再按外键顺序清空 17 张子表，全部限定演示空间 id", async () => {
     const result = await resetDemoSandboxes();
 
-    expect(state.sequence[0]).toBe('transaction:{"timeout":60000,"maxWait":10000}');
+    expect(state.sequence[0]).toBe('transaction:{"timeout":45000,"maxWait":10000}');
     expect(state.sequence[1]).toBe("lock");
     expect(state.rawCalls).toHaveLength(1);
     expect(state.rawCalls[0].sql).toContain("pg_advisory_xact_lock");
@@ -268,10 +304,16 @@ describe("resetDemoSandboxes 行为", () => {
     }
 
     const transactionEntry = state.sequence.find((entry) => entry.startsWith("transaction:"));
-    expect(transactionEntry).toBe('transaction:{"timeout":60000,"maxWait":10000}');
+    expect(transactionEntry).toBe('transaction:{"timeout":45000,"maxWait":10000}');
     expect(state.sequence.indexOf(transactionEntry as string)).toBeLessThan(
       state.sequence.indexOf("lock")
     );
+
+    // 访客可能设过财务关账锁，重置必须显式解除
+    expect(state.workspaceUpdateCalls).toEqual([
+      { where: { id: { in: DEMO_WS_IDS } }, data: { financialClosedThrough: null } },
+    ]);
+    expect(state.sequence[state.sequence.length - 1]).toBe("update:workspace");
 
     expect(state.seedSandboxes).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ ok: true, ...SEED_SUMMARY });
@@ -280,12 +322,13 @@ describe("resetDemoSandboxes 行为", () => {
     expect(state.forbiddenDeleteMany).not.toHaveBeenCalled();
   });
 
-  it("演示空间尚未创建时跳过清空，但仍幂等播种", async () => {
+  it("演示空间尚未创建时跳过清空与解除关账锁，但仍幂等播种", async () => {
     state.workspaceFindMany.mockResolvedValue([]);
 
     const result = await resetDemoSandboxes();
 
     expect(state.deleteCalls).toHaveLength(0);
+    expect(state.workspaceUpdateCalls).toHaveLength(0);
     expect(state.rawCalls).toHaveLength(1);
     expect(state.seedSandboxes).toHaveBeenCalledTimes(1);
     expect(result.ok).toBe(true);
