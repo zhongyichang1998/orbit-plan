@@ -82,25 +82,25 @@ describe("resolveDemoAccountParam（登录页 ?demo= 参数解析）", () => {
   it("支持 owner / pmo / pm / dev 四个角色 key", () => {
     expect(resolveDemoAccountParam("owner")).toMatchObject({
       key: "owner",
-      name: "张明",
+      name: "孙晓戈",
       email: "demo@orbitplan.local",
       roleCode: "OWNER",
     });
     expect(resolveDemoAccountParam("pmo")).toMatchObject({
       key: "pmo",
-      name: "林悦",
+      name: "钟益昌",
       email: "pmo@orbitplan.local",
       roleCode: "PMO",
     });
     expect(resolveDemoAccountParam("pm")).toMatchObject({
       key: "pm",
-      name: "陈浩",
+      name: "张博源",
       email: "pm@orbitplan.local",
       roleCode: "PROJECT_MANAGER",
     });
     expect(resolveDemoAccountParam("dev")).toMatchObject({
       key: "dev",
-      name: "苏然",
+      name: "张乾",
       email: "dev@orbitplan.local",
       roleCode: "MEMBER",
     });
@@ -139,18 +139,25 @@ describe("DEMO_ACCOUNTS（与 prisma/seed.ts 演示账号对齐）", () => {
     }
   });
 
-  it("角色称呼与 v1.3 三层心智对齐且与 seed 邮箱一致", () => {
+  it("角色称呼与 v1.4 向晓科技演示人设对齐且与 seed 邮箱一致", () => {
     const seedSource = fs.readFileSync(path.resolve(process.cwd(), "prisma/seed.ts"), "utf8");
     const byKey = Object.fromEntries(DEMO_ACCOUNTS.map((account) => [account.key, account]));
-    expect(byKey.owner.roleLabel).toBe("投资人 / 经营决策层");
+    expect(byKey.owner.name).toBe("孙晓戈");
+    expect(byKey.owner.roleLabel).toBe("总经理");
     expect(byKey.owner.summary).toBe(
-      "聚焦投资结果与回报：拍板投不投、看清投多少、及时止损是否接着投（含个人 + 企业双空间）。"
+      "聚焦经营结果与投资回报：拍板投不投、看清投多少、及时止损是否接着投（含个人 + 企业双空间）。"
     );
+    expect(byKey.pmo.name).toBe("钟益昌");
     expect(byKey.pmo.summary).toBe(
-      "向经营决策层汇报经营真相，对下把关立项、基线、变更、资源与审计红线。"
+      "向经营决策层汇报经营真相，对下守住立项、基线、变更、资源与审计五道红线。"
     );
+    expect(byKey.pm.name).toBe("张博源");
     expect(byKey.pm.summary).toBe(
-      "聚焦单项目交付：全屏 WBS 编排、模板导入、工时审批与客观周报。"
+      "聚焦单项目高效交付：全屏 WBS 编排、模板导入、工时审批与客观周报。"
+    );
+    expect(byKey.dev.name).toBe("张乾");
+    expect(byKey.dev.summary).toBe(
+      "一线项目成员：处理个人待办、联动企业任务并按周填报工时。"
     );
     for (const account of DEMO_ACCOUNTS) {
       expect(seedSource).toContain(`"${account.email}"`);
