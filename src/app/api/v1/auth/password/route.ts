@@ -5,6 +5,7 @@ import { requireApiAuth } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { checkRateLimitShared } from "@/lib/rate-limit";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { isDemoUserEmail } from "@/lib/demo-accounts";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,10 @@ const changePasswordSchema = z.object({
 export async function POST(req: NextRequest) {
   const { auth, response } = await requireApiAuth();
   if (response) return response;
+
+  if (isDemoUserEmail(auth.user.email) && process.env.ALLOW_DEMO_PASSWORD_CHANGE !== "1") {
+    return NextResponse.json({ error: "公开演示账号不支持修改密码" }, { status: 403 });
+  }
 
   try {
     const rate = await checkRateLimitShared(`password:${auth.user.id}`, {

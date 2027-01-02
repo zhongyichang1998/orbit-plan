@@ -8,6 +8,7 @@ import { recalculateProjectRollups, wouldCreateCycle } from "@/lib/wbs-rollup";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import { canMutateProjectTasks, ensureProjectMember } from "@/lib/project-access";
 import { applyTaskDependencyCascade } from "@/lib/wbs-task-cascade";
+import { lockAndRecheckWbsMutation, WbsMutationConflictError } from "@/lib/wbs-task-guards";
 import {
   evaluateTaskProgressEffortWarnings,
   getTaskTypeChangeError,
@@ -80,17 +81,10 @@ export async function PATCH(
 
     if (parsed.data.assigneeId) {
       const member = await prisma.workspaceMember.findUnique({
-        where: {
-          workspaceId_userId: {
-            workspaceId: auth.activeWorkspace.id,
-            userId: parsed.data.assigneeId,
-          },
-        },
+        where: { workspaceId_userId: { workspaceId: auth.activeWorkspace.id, userId: parsed.data.assigneeId } },
         select: { userId: true },
       });
-      if (!member) {
-        return NextResponse.json({ error: "所选负责人不是当前空间成员" }, { status: 400 });
-      }
+      if (!member) return NextResponse.json({ error: "所选负责人不是当前空间成员" }, { status: 400 });
     }
 
     const startDate = parseOptionalDate(parsed.data.startDate);
@@ -133,9 +127,7 @@ export async function PATCH(
       if (unapprovedDeliverables.length > 0) {
         const names = unapprovedDeliverables.map((d) => `「${d.name}」`).join("、");
         return NextResponse.json(
-          {
-            error: `里程碑存在未批准的关联交付物（${names}），须全部审批通过（APPROVED）后才可标记为已完成`,
-          },
+          { error: `里程碑存在未批准的关联交付物（${names}），须全部审批通过（APPROVED）后才可标记为已完成` },
           { status: 400 }
         );
       }
@@ -159,8 +151,7 @@ export async function PATCH(
       parsed.data.estimatedHours !== undefined
     ) {
       const effortAgg = await prisma.timesheetEntry.aggregate({
-        where: { taskId, timesheet: { status: { not: "REJECTED" } } },
-        _sum: { hours: true },
+        where: { taskId, timesheet: { status: { not: "REJECTED" } } }, _sum: { hours: true },
       });
       const loggedHours = effortAgg?._sum?.hours ?? 0;
       warnings = evaluateTaskProgressEffortWarnings({
@@ -173,7 +164,21 @@ export async function PATCH(
       });
     }
 
+    const needsWbsLock =
+      parsed.data.parentId !== undefined ||
+      (nextType === "MILESTONE" && (nextStatus === "DONE" || nextProgress === 100));
+
     const result = await prisma.$transaction(async (tx) => {
+      if (needsWbsLock) {
+        await lockAndRecheckWbsMutation(tx, {
+          projectId,
+          taskId,
+          parentId: parsed.data.parentId,
+          nextType,
+          nextStatus,
+          nextProgress,
+        });
+      }
       await tx.wbsTask.update({
         where: { id: taskId },
         data: {
@@ -185,12 +190,8 @@ export async function PATCH(
           ...(parsed.data.priority !== undefined ? { priority: parsed.data.priority } : {}),
           ...(parsed.data.assigneeId !== undefined ? { assigneeId: parsed.data.assigneeId } : {}),
           ...(startDate !== undefined ? { startDate: resolvedStart } : {}),
-          ...(startDate !== undefined || endDate !== undefined || nextType === "MILESTONE"
-            ? { endDate: resolvedEnd }
-            : {}),
-          ...(parsed.data.estimatedHours !== undefined
-            ? { estimatedHours: parsed.data.estimatedHours }
-            : {}),
+          ...(startDate !== undefined || endDate !== undefined || nextType === "MILESTONE" ? { endDate: resolvedEnd } : {}),
+          ...(parsed.data.estimatedHours !== undefined ? { estimatedHours: parsed.data.estimatedHours } : {}),
           ...(nextProgress !== undefined ? { progress: nextProgress } : {}),
           ...(parsed.data.sortOrder !== undefined ? { sortOrder: parsed.data.sortOrder } : {}),
         },
@@ -249,11 +250,7 @@ export async function PATCH(
             summary: justCompleted
               ? `完成任务「${updatedTask.wbsCode} ${updatedTask.title}」`
               : `更新任务「${updatedTask.wbsCode} ${updatedTask.title}」指派人`,
-            metadata: {
-              projectId,
-              status: updatedTask.status,
-              assigneeId: updatedTask.assigneeId,
-            },
+            metadata: { projectId, status: updatedTask.status, assigneeId: updatedTask.assigneeId },
             ...getRequestAuditMeta(req),
           },
           ...(assigneeChanged && updatedTask.assigneeId
@@ -295,6 +292,9 @@ export async function PATCH(
       warnings,
     });
   } catch (error) {
+    if (error instanceof WbsMutationConflictError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error("Update WBS task error:", error);
     return NextResponse.json({ error: "更新任务失败" }, { status: 500 });
   }
@@ -353,11 +353,7 @@ export async function DELETE(
       entityId: existing.id,
       entityLabel: existing.wbsCode,
       summary: `删除 WBS 节点「${existing.wbsCode} ${existing.title}」（含 ${existing._count.children} 个直接子节点）`,
-      metadata: {
-        projectId,
-        type: existing.type,
-        directChildCount: existing._count.children,
-      },
+      metadata: { projectId, type: existing.type, directChildCount: existing._count.children },
       ...getRequestAuditMeta(req),
     },
   });

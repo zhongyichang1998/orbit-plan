@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { serializePortfolio } from "@/lib/serializers";
+import { assertWorkspaceMember } from "@/lib/workspace-member";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +49,19 @@ export async function PATCH(
       );
     }
 
+    let nextOwnerId: string | null | undefined;
+    if (parsed.data.ownerId !== undefined) {
+      const ownerCheck = await assertWorkspaceMember(
+        auth.activeWorkspace.id,
+        parsed.data.ownerId,
+        "负责人"
+      );
+      if (!ownerCheck.ok) {
+        return NextResponse.json({ error: ownerCheck.error }, { status: ownerCheck.status });
+      }
+      nextOwnerId = ownerCheck.userId;
+    }
+
     const updated = await prisma.portfolio.update({
       where: { id: portfolioId },
       data: {
@@ -61,7 +75,7 @@ export async function PATCH(
         ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
         ...(parsed.data.ragStatus !== undefined ? { ragStatus: parsed.data.ragStatus } : {}),
         ...(parsed.data.ragOverrideReason !== undefined ? { ragOverrideReason: parsed.data.ragOverrideReason || null } : {}),
-        ...(parsed.data.ownerId !== undefined ? { ownerId: parsed.data.ownerId || null } : {}),
+        ...(nextOwnerId !== undefined ? { ownerId: nextOwnerId } : {}),
         ...(parsed.data.fiscalYear !== undefined ? { fiscalYear: parsed.data.fiscalYear } : {}),
         ...(parsed.data.budgetCap !== undefined ? { budgetCap: parsed.data.budgetCap } : {}),
       },

@@ -12,6 +12,10 @@ export async function DELETE(
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
+  if (!auth.permissions.canEditTask) {
+    return NextResponse.json({ error: "只读角色无权删除休假记录" }, { status: 403 });
+  }
+
   const workspaceId = auth.activeWorkspace.id;
   const { timeOffId } = await context.params;
   const existing = await prisma.userTimeOff.findFirst({

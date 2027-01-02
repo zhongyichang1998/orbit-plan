@@ -175,7 +175,7 @@ export async function POST(
         include: { assignee: { select: { id: true, name: true, email: true } } },
       });
       return { createdCount, projectProgress, tasks };
-    });
+    }, { timeout: 30000, maxWait: 10000 });
 
     const customSource = parsed.data.customSource ?? "custom";
     const sourceMeta =

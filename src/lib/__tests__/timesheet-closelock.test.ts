@@ -158,13 +158,22 @@ describe("validateAndPrepareTimesheetEntries 关账锁（AUDIT-P0-03）", () => 
 
 describe("saveWeeklyTimesheet PUT 保存（AUDIT-P0-03）", () => {
   const txMock = {
+    workspace: { findUnique: (...args: unknown[]) => prismaMock.workspace.findUnique(...args) },
     timesheet: {
+      findUnique: (...args: unknown[]) => prismaMock.timesheet.findUnique(...args),
       upsert: vi.fn(),
       update: vi.fn(),
       findUniqueOrThrow: vi.fn(),
     },
+    project: { findMany: (...args: unknown[]) => prismaMock.project.findMany(...args) },
+    wbsTask: { findMany: (...args: unknown[]) => prismaMock.wbsTask.findMany(...args) },
+    workspaceMember: {
+      findUnique: (...args: unknown[]) => prismaMock.workspaceMember.findUnique(...args),
+    },
+    projectMember: { findMany: (...args: unknown[]) => prismaMock.projectMember.findMany(...args) },
     timesheetEntry: { deleteMany: vi.fn(), createMany: vi.fn() },
     timesheetProjectApproval: { deleteMany: vi.fn(), upsert: vi.fn(), findMany: vi.fn() },
+    $executeRaw: vi.fn().mockResolvedValue(1),
   };
 
   beforeEach(() => {
@@ -290,7 +299,7 @@ describe("saveWeeklyTimesheet PUT 保存（AUDIT-P0-03）", () => {
     if (res.ok) return;
     expect(res.status).toBe(403);
     expect(res.error).toContain("不可新增、修改或删除");
-    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    expect(txMock.timesheet.upsert).not.toHaveBeenCalled();
     expect(txMock.timesheetEntry.deleteMany).not.toHaveBeenCalled();
   });
 
@@ -307,7 +316,8 @@ describe("saveWeeklyTimesheet PUT 保存（AUDIT-P0-03）", () => {
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.status).toBe(403);
-    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    expect(txMock.timesheet.upsert).not.toHaveBeenCalled();
+    expect(txMock.timesheetEntry.deleteMany).not.toHaveBeenCalled();
   });
 
   it("冻结行所属项目用户已被移出成员时，开放期仍可对有权限项目保存（场景 B）", async () => {

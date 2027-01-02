@@ -55,6 +55,11 @@ const txMock = {
     findUnique: vi.fn().mockResolvedValue({ autoScheduleDates: false }),
     update: vi.fn().mockResolvedValue({}),
   },
+  workspaceMember: {
+    count: (...args: unknown[]) => workspaceMemberCountMock(...args),
+    update: (...args: unknown[]) => workspaceMemberUpdateMock(...args),
+    delete: (...args: unknown[]) => workspaceMemberDeleteMock(...args),
+  },
 };
 
 vi.mock("@/lib/auth", () => ({

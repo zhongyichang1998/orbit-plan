@@ -65,16 +65,17 @@ export function verifyCronSecret(
  * 因此当前登录态保持有效，且不会触碰任何真实注册用户的数据。
  */
 export async function resetDemoSandboxes(db: PrismaClient = prisma): Promise<DemoResetResult> {
-  const demoWorkspaces = await db.workspace.findMany({
-    where: { slug: { in: [...DEMO_WORKSPACE_SLUGS] } },
-    select: { id: true },
-  });
-  const demoWsIds = demoWorkspaces.map((workspace) => workspace.id);
-  const scope = { workspaceId: { in: demoWsIds } };
-
   return db.$transaction(async (tx) => {
     // 并发防撞：同秒内并发的 cron 与手动重置串行执行，避免唯一约束冲突
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${DEMO_RESET_ADVISORY_LOCK_KEY}))`;
+
+    // 锁定后再读取演示空间，避免锁前快照与并发重置产生竞态
+    const demoWorkspaces = await tx.workspace.findMany({
+      where: { slug: { in: [...DEMO_WORKSPACE_SLUGS] } },
+      select: { id: true },
+    });
+    const demoWsIds = demoWorkspaces.map((workspace) => workspace.id);
+    const scope = { workspaceId: { in: demoWsIds } };
 
     if (demoWsIds.length > 0) {
       await tx.webhookDelivery.deleteMany({ where: scope });

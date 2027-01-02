@@ -89,7 +89,6 @@ export default async function ProjectDetailPage({
     deliverables,
     reports,
     timesheetEntries,
-    financeBundle,
     programMilestonesRaw,
     workspaceHolidaysRaw,
     userTimeOffsRaw,
@@ -172,7 +171,6 @@ export default async function ProjectDetailPage({
         },
       },
     }),
-    loadProjectFinanceBundle(workspaceId, projectId, { ensureWeeklySnapshot: true }),
     project.programId
       ? prisma.wbsTask.findMany({
           where: {
@@ -254,6 +252,11 @@ export default async function ProjectDetailPage({
     projectOwnerId: project.ownerId,
     projectMemberRole: myProjectMembership?.role ?? null,
   }).ok;
+
+  // 仅对具备项目管理权限的成员触发周 EVM 快照写库，避免 MEMBER/VIEWER SSR 只读访问产生写入
+  const financeBundle = await loadProjectFinanceBundle(workspaceId, projectId, {
+    ensureWeeklySnapshot: canManageThisProject,
+  });
 
   return (
     <ProjectWorkspace

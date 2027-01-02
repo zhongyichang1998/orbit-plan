@@ -45,9 +45,14 @@ export async function GET(req: NextRequest) {
   if (response) return response;
 
   const statusParam = req.nextUrl.searchParams.get("status");
+  const restrictToOwnDemands =
+    auth.activeWorkspace.type === "ENTERPRISE" && !auth.permissions.canManagePortfolio;
   const where: Prisma.DemandRequestWhereInput = {
     workspaceId: auth.activeWorkspace.id,
   };
+  if (restrictToOwnDemands) {
+    where.requesterId = auth.user.id;
+  }
   if (
     statusParam &&
     ["DRAFT", "SUBMITTED", "REVIEWING", "APPROVED", "REJECTED", "CONVERTED"].includes(statusParam)
@@ -61,7 +66,19 @@ export async function GET(req: NextRequest) {
     orderBy: [{ weightedScore: "desc" }, { createdAt: "desc" }],
   });
 
-  return NextResponse.json({ demands: demands.map(serializeDemandRequest) });
+  const serialized = demands.map(serializeDemandRequest).map((d) =>
+    restrictToOwnDemands
+      ? {
+          ...d,
+          reviewerStrategicScore: null,
+          reviewerValueScore: null,
+          reviewerUrgencyScore: null,
+          reviewerRiskScore: null,
+          reviewerWeightedScore: null,
+        }
+      : d
+  );
+  return NextResponse.json({ demands: serialized });
 }
 
 export async function POST(req: NextRequest) {

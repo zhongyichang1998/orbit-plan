@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { canMutateProjectTasks } from "@/lib/project-access";
 import { parseOptionalDate, serializeRaidItem } from "@/lib/serializers";
+import { assertWorkspaceMember } from "@/lib/workspace-member";
 import {
   emitGovernanceEvent,
   getRequestAuditMeta,
@@ -127,6 +128,19 @@ export async function POST(
       changeApprovalStatus = requested;
     }
 
+    let ownerId: string | null = auth.user.id;
+    if (parsed.data.ownerId !== undefined) {
+      const ownerCheck = await assertWorkspaceMember(
+        auth.activeWorkspace.id,
+        parsed.data.ownerId,
+        "负责人"
+      );
+      if (!ownerCheck.ok) {
+        return NextResponse.json({ error: ownerCheck.error }, { status: ownerCheck.status });
+      }
+      ownerId = ownerCheck.userId;
+    }
+
     const prefix = RAID_PREFIX[parsed.data.type];
     const existingCodes = await prisma.raidItem.findMany({
       where: { projectId, type: parsed.data.type },
@@ -155,7 +169,7 @@ export async function POST(
         severity: parsed.data.severity,
         probability: parsed.data.probability ?? null,
         mitigationPlan: parsed.data.mitigationPlan ?? null,
-        ownerId: parsed.data.ownerId ?? auth.user.id,
+        ownerId,
         dueDate: dueDate === undefined ? null : dueDate,
         changeApprovalStatus,
         impactScheduleDays: isChange ? (parsed.data.impactScheduleDays ?? null) : null,

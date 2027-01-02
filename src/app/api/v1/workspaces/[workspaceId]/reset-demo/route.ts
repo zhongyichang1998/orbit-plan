@@ -40,7 +40,7 @@ export async function POST(
     );
   }
 
-  const limit = await checkRateLimitShared(`demo_reset:${auth.activeWorkspace.id}`, RESET_RATE_LIMIT);
+  const limit = await checkRateLimitShared("demo_reset:global", RESET_RATE_LIMIT);
   if (!limit.allowed) {
     return NextResponse.json(
       {

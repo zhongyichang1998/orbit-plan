@@ -283,7 +283,7 @@ export async function POST(
         oldProgress,
         preservedTimesheetCount: preservedTimesheets.count,
       };
-    });
+    }, { timeout: 30000, maxWait: 10000 });
 
     await emitGovernanceEvent({
       audit: {

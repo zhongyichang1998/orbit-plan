@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
+import { canManageProject } from "@/lib/project-access";
 import { computeTaskEffortSummary } from "@/lib/timesheet";
 import type { TimesheetStatus } from "@/types/domain";
 
@@ -16,6 +17,11 @@ export async function GET(
 
   const { projectId } = await context.params;
   const workspaceId = auth.activeWorkspace.id;
+
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
+  }
 
   const [financeBundle, tasks, timesheetEntries] = await Promise.all([
     loadProjectFinanceBundle(workspaceId, projectId, { ensureWeeklySnapshot: true }),

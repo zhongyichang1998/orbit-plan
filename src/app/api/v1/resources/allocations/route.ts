@@ -7,6 +7,7 @@ import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import { canManageProject } from "@/lib/project-access";
 import { detectAllocationConflicts } from "@/lib/resource-capacity";
 import { parseOptionalDate, serializeAllocation } from "@/lib/serializers";
+import { redactAllocationRates, shouldRedactResourceRates } from "@/lib/resource-redaction";
 import type { AllocationConflictDTO, AllocationStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -58,8 +59,12 @@ export async function GET(req: NextRequest) {
     orderBy: [{ startDate: "asc" }, { createdAt: "asc" }],
   });
 
+  const redactRates = shouldRedactResourceRates(auth);
   return NextResponse.json({
-    allocations: allocations.map(serializeAllocation),
+    allocations: allocations
+      .map(serializeAllocation)
+      .map((allocation) => redactAllocationRates(allocation, redactRates)),
+    ...(redactRates ? { ratesRedacted: true } : {}),
   });
 }
 
@@ -248,8 +253,13 @@ export async function POST(req: NextRequest) {
           : undefined,
     });
 
+    const redactRates = shouldRedactResourceRates(auth);
     return NextResponse.json(
-      { allocation: serializeAllocation(created), conflicts },
+      {
+        allocation: redactAllocationRates(serializeAllocation(created), redactRates),
+        conflicts,
+        ...(redactRates ? { ratesRedacted: true } : {}),
+      },
       { status: 201 }
     );
   } catch (error) {

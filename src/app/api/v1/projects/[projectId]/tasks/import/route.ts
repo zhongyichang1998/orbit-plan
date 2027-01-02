@@ -160,7 +160,7 @@ export async function POST(
       });
 
       return { importedCount: result.rows.length, projectProgress, tasks };
-    });
+    }, { timeout: 30000, maxWait: 10000 });
 
     const reqMeta = getRequestAuditMeta(req);
     await emitGovernanceEvent({

@@ -11,6 +11,7 @@ import {
   validateRebaselinePermission,
 } from "@/lib/change-control";
 import { selectTrueLeafTasks } from "@/lib/project-governance";
+import { acquireAdvisoryLock } from "@/lib/db-lock";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +57,14 @@ export async function GET(
     orderBy: { createdAt: "desc" },
   });
 
-  return NextResponse.json({ baselines: baselines.map(serializeBaseline) });
+  // 所有同空间成员可读取任务排期基线；非项目管理者脱敏隐藏冻结预算
+  const manage = await canManageProject(auth, projectId);
+  const redactBudget = !manage.ok;
+  const serialized = baselines.map(serializeBaseline).map((b) =>
+    redactBudget ? { ...b, bacSnapshot: null, budgetSnapshots: [] } : b
+  );
+
+  return NextResponse.json({ baselines: serialized });
 }
 
 export async function POST(
@@ -86,121 +94,140 @@ export async function POST(
     const changeRaidItemId = parsed.data.changeRaidItemId?.trim() || null;
     const rebaselineReason = parsed.data.rebaselineReason?.trim() || null;
 
-    const activeBaseline = await prisma.projectBaseline.findFirst({
-      where: { projectId, isActive: true },
-      select: { id: true },
-    });
-    const permission = validateRebaselinePermission({
-      workspaceType: auth.activeWorkspace.type,
-      hasActiveBaseline: Boolean(activeBaseline),
-      setActive,
-      canManagePortfolio: auth.permissions.canManagePortfolio,
-      changeRaidItemId,
-      rebaselineReason,
-    });
-    if (!permission.ok) {
-      return NextResponse.json({ error: permission.error }, { status: permission.status });
-    }
-
-    if (changeRaidItemId) {
-      const raid = await prisma.raidItem.findFirst({
-        where: { id: changeRaidItemId, projectId, type: "CHANGE" },
-        select: { id: true, type: true, changeApprovalStatus: true },
-      });
-      if (!raid) {
-        return NextResponse.json(
-          { error: "关联的变更单（CHANGE 类型 RAID）不存在" },
-          { status: 400 }
-        );
-      }
-      const changeCheck = assertChangeApprovedForGovernance({
-        workspaceType: auth.activeWorkspace.type,
-        raid,
-      });
-      if (!changeCheck.ok) {
-        return NextResponse.json({ error: changeCheck.error }, { status: changeCheck.status });
-      }
-    }
-
-    const isRebaseline = setActive && Boolean(activeBaseline);
-
-    const result = await prisma.$transaction(async (tx) => {
-      if (setActive) {
-        await tx.projectBaseline.updateMany({
-          where: { projectId },
-          data: { isActive: false },
+    const result = await prisma.$transaction(
+      async (tx) => {
+        await acquireAdvisoryLock(tx, `project_baseline:${projectId}`);
+        const activeBaseline = await tx.projectBaseline.findFirst({
+          where: { projectId, isActive: true },
+          select: { id: true },
         });
-      }
-
-      const tasks = await tx.wbsTask.findMany({
-        where: { projectId },
-        select: {
-          id: true,
-          parentId: true,
-          type: true,
-          wbsCode: true,
-          title: true,
-          startDate: true,
-          endDate: true,
-          progress: true,
-          estimatedHours: true,
-        },
-      });
-      const leafIds = new Set(selectTrueLeafTasks(tasks).map((t) => t.id));
-      const budgetLines = tx.budgetLine
-        ? await tx.budgetLine.findMany({
-            where: { projectId },
-            select: { id: true, name: true, type: true, category: true, plannedAmount: true },
-          })
-        : [];
-      const bacSnapshot = round2(
-        budgetLines.reduce((sum, line) => sum + Math.max(0, line.plannedAmount), 0)
-      );
-
-      const created = await tx.projectBaseline.create({
-        data: {
-          projectId,
-          name,
-          description: description ?? null,
-          isActive: setActive,
-          bacSnapshot,
+        const permission = validateRebaselinePermission({
+          workspaceType: auth.activeWorkspace.type,
+          hasActiveBaseline: Boolean(activeBaseline),
+          setActive,
+          canManagePortfolio: auth.permissions.canManagePortfolio,
           changeRaidItemId,
           rebaselineReason,
-          approvedById: isRebaseline ? auth.user.id : null,
-          createdById: auth.user.id,
-          snapshots: {
-            create: tasks.map((t) => ({
-              taskId: t.id,
-              wbsCode: t.wbsCode,
-              title: t.title,
-              startDate: t.startDate,
-              endDate: t.endDate,
-              progress: t.progress,
-              estimatedHours: t.estimatedHours,
-              isLeaf: leafIds.has(t.id),
-            })),
-          },
-          budgetSnapshots: {
-            create: budgetLines.map((line) => ({
-              budgetLineId: line.id,
-              name: line.name,
-              type: line.type,
-              category: line.category,
-              plannedAmount: line.plannedAmount,
-            })),
-          },
-        },
-        include: BASELINE_INCLUDE,
-      });
+        });
+        if (!permission.ok) {
+          return { ok: false as const, status: permission.status, error: permission.error };
+        }
 
-      const baselines = await tx.projectBaseline.findMany({
-        where: { projectId },
-        include: BASELINE_INCLUDE,
-        orderBy: { createdAt: "desc" },
-      });
+        if (changeRaidItemId) {
+          const raid = await tx.raidItem.findFirst({
+            where: { id: changeRaidItemId, projectId, type: "CHANGE" },
+            select: { id: true, type: true, changeApprovalStatus: true },
+          });
+          if (!raid) {
+            return {
+              ok: false as const,
+              status: 400,
+              error: "关联的变更单（CHANGE 类型 RAID）不存在",
+            };
+          }
+          const changeCheck = assertChangeApprovedForGovernance({
+            workspaceType: auth.activeWorkspace.type,
+            raid,
+          });
+          if (!changeCheck.ok) {
+            return {
+              ok: false as const,
+              status: changeCheck.status,
+              error: changeCheck.error,
+            };
+          }
+        }
 
-      return { created, baselines, budgetSnapshotCount: budgetLines.length };
-    });
+        const isRebaseline = setActive && Boolean(activeBaseline);
+        if (setActive) {
+          await tx.projectBaseline.updateMany({
+            where: { projectId },
+            data: { isActive: false },
+          });
+        }
+
+        const tasks = await tx.wbsTask.findMany({
+          where: { projectId },
+          select: {
+            id: true,
+            parentId: true,
+            type: true,
+            wbsCode: true,
+            title: true,
+            startDate: true,
+            endDate: true,
+            progress: true,
+            estimatedHours: true,
+          },
+        });
+        const leafIds = new Set(selectTrueLeafTasks(tasks).map((t) => t.id));
+        const budgetLines = tx.budgetLine
+          ? await tx.budgetLine.findMany({
+              where: { projectId },
+              select: { id: true, name: true, type: true, category: true, plannedAmount: true },
+            })
+          : [];
+        const bacSnapshot = round2(
+          budgetLines.reduce((sum, line) => sum + Math.max(0, line.plannedAmount), 0)
+        );
+
+        const created = await tx.projectBaseline.create({
+          data: {
+            projectId,
+            name,
+            description: description ?? null,
+            isActive: setActive,
+            bacSnapshot,
+            changeRaidItemId,
+            rebaselineReason,
+            approvedById: isRebaseline ? auth.user.id : null,
+            createdById: auth.user.id,
+            snapshots: {
+              create: tasks.map((t) => ({
+                taskId: t.id,
+                wbsCode: t.wbsCode,
+                title: t.title,
+                startDate: t.startDate,
+                endDate: t.endDate,
+                progress: t.progress,
+                estimatedHours: t.estimatedHours,
+                isLeaf: leafIds.has(t.id),
+              })),
+            },
+            budgetSnapshots: {
+              create: budgetLines.map((line) => ({
+                budgetLineId: line.id,
+                name: line.name,
+                type: line.type,
+                category: line.category,
+                plannedAmount: line.plannedAmount,
+              })),
+            },
+          },
+          include: BASELINE_INCLUDE,
+        });
+
+        const baselines = await tx.projectBaseline.findMany({
+          where: { projectId },
+          include: BASELINE_INCLUDE,
+          orderBy: { createdAt: "desc" },
+        });
+
+        return {
+          ok: true as const,
+          created,
+          baselines,
+          budgetSnapshotCount: budgetLines.length,
+          isRebaseline,
+        };
+      },
+      { timeout: 15000, maxWait: 5000 }
+    );
+
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+    const { created, baselines, budgetSnapshotCount, isRebaseline } = result;
 
     await emitGovernanceEvent({
       audit: {
@@ -208,20 +235,20 @@ export async function POST(
         actorId: auth.user.id,
         action: isRebaseline ? "BASELINE_REBASELINED" : "BASELINE_CREATED",
         entityType: "BASELINE",
-        entityId: result.created.id,
-        entityLabel: result.created.name,
+        entityId: created.id,
+        entityLabel: created.name,
         summary: isRebaseline
-          ? `重设项目生效基线「${result.created.name}」`
-          : `创建项目基线「${result.created.name}」`,
+          ? `重设项目生效基线「${created.name}」`
+          : `创建项目基线「${created.name}」`,
         metadata: {
           projectId,
-          baselineId: result.created.id,
-          name: result.created.name,
-          bacSnapshot: result.created.bacSnapshot,
-          budgetSnapshotCount: result.budgetSnapshotCount,
+          baselineId: created.id,
+          name: created.name,
+          bacSnapshot: created.bacSnapshot,
+          budgetSnapshotCount,
           changeRaidItemId,
           rebaselineReason,
-          approvedById: result.created.approvedById,
+          approvedById: created.approvedById,
         },
         ...getRequestAuditMeta(req),
       },
@@ -229,8 +256,8 @@ export async function POST(
 
     return NextResponse.json(
       {
-        baseline: serializeBaseline(result.created),
-        baselines: result.baselines.map(serializeBaseline),
+        baseline: serializeBaseline(created),
+        baselines: baselines.map(serializeBaseline),
       },
       { status: 201 }
     );

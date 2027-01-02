@@ -9,6 +9,7 @@ import {
   normalizeWeekStart,
 } from "@/lib/timesheet";
 import { isProjectTimesheetLocked } from "@/lib/timesheets/schemas";
+import { acquireAdvisoryLock, buildTimesheetLockKey } from "@/lib/db-lock";
 import type { BudgetType, TimesheetStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -157,144 +158,159 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const existingTs = await prisma.timesheet.findUnique({
-      where: {
-        workspaceId_userId_weekStart: {
-          workspaceId,
-          userId: auth.user.id,
-          weekStart,
-        },
-      },
-      include: {
-        entries: true,
-        projectApprovals: true,
-      },
-    });
+    const result = await prisma.$transaction(
+      async (tx) => {
+        await acquireAdvisoryLock(
+          tx,
+          buildTimesheetLockKey(workspaceId, auth.user.id, weekStart)
+        );
 
-    const projectSlice = existingTs?.projectApprovals.find((pa) => pa.projectId === project.id);
-    if (projectSlice?.status === "SUBMITTED" || projectSlice?.status === "APPROVED") {
-      return NextResponse.json(
-        {
-          error: `本周项目「${project.code}」工时分片已${projectSlice.status === "APPROVED" ? "批准入账" : "提交审批"}，请先撤回或前往工时表处理`,
-        },
-        { status: 409 }
-      );
-    }
+        // 事务内重读工时单与分片状态，封堵与 SUBMIT/APPROVE 并发的 TOCTOU 覆盖
+        const existingTs = await tx.timesheet.findUnique({
+          where: {
+            workspaceId_userId_weekStart: {
+              workspaceId,
+              userId: auth.user.id,
+              weekStart,
+            },
+          },
+          include: {
+            entries: true,
+            projectApprovals: true,
+          },
+        });
 
-    const existingDayHours = (existingTs?.entries ?? [])
-      .filter((e) => formatUtcDateKey(e.workDate) === workDateKey)
-      .reduce((sum, e) => sum + e.hours, 0);
-    if (round1(existingDayHours + hoursToAdd) > 24) {
-      return NextResponse.json(
-        {
-          error: `${workDateKey} 累计工时将达 ${round1(existingDayHours + hoursToAdd)}h，超过单日 24h 上限`,
-        },
-        { status: 400 }
-      );
-    }
+        const projectSlice = existingTs?.projectApprovals.find(
+          (pa) => pa.projectId === project.id
+        );
+        if (projectSlice?.status === "SUBMITTED" || projectSlice?.status === "APPROVED") {
+          return {
+            ok: false as const,
+            status: 409,
+            error: `本周项目「${project.code}」工时分片已${projectSlice.status === "APPROVED" ? "批准入账" : "提交审批"}，请先撤回或前往工时表处理`,
+          };
+        }
 
-    const updated = await prisma.$transaction(async (tx) => {
-      const ts = await tx.timesheet.upsert({
-        where: {
-          workspaceId_userId_weekStart: {
+        const existingDayHours = (existingTs?.entries ?? [])
+          .filter((e) => formatUtcDateKey(e.workDate) === workDateKey)
+          .reduce((sum, e) => sum + e.hours, 0);
+        if (round1(existingDayHours + hoursToAdd) > 24) {
+          return {
+            ok: false as const,
+            status: 400,
+            error: `${workDateKey} 累计工时将达 ${round1(existingDayHours + hoursToAdd)}h，超过单日 24h 上限`,
+          };
+        }
+
+        const ts = await tx.timesheet.upsert({
+          where: {
+            workspaceId_userId_weekStart: {
+              workspaceId,
+              userId: auth.user.id,
+              weekStart,
+            },
+          },
+          update: {},
+          create: {
             workspaceId,
             userId: auth.user.id,
             weekStart,
-          },
-        },
-        update: {},
-        create: {
-          workspaceId,
-          userId: auth.user.id,
-          weekStart,
-          status: "DRAFT",
-          totalHours: 0,
-        },
-      });
-
-      const matchingEntry = await tx.timesheetEntry.findFirst({
-        where: {
-          timesheetId: ts.id,
-          projectId: project.id,
-          taskId,
-          workDate,
-          billable,
-          costType,
-        },
-      });
-
-      if (matchingEntry) {
-        await tx.timesheetEntry.update({
-          where: { id: matchingEntry.id },
-          data: {
-            hours: round1(matchingEntry.hours + hoursToAdd),
-            notes: parsed.data.notes ?? matchingEntry.notes,
+            status: "DRAFT",
+            totalHours: 0,
           },
         });
-      } else {
-        await tx.timesheetEntry.create({
-          data: {
+
+        const matchingEntry = await tx.timesheetEntry.findFirst({
+          where: {
             timesheetId: ts.id,
             projectId: project.id,
             taskId,
             workDate,
-            hours: hoursToAdd,
             billable,
             costType,
-            notes: parsed.data.notes ?? null,
           },
         });
-      }
 
-      const allEntries = await tx.timesheetEntry.findMany({
-        where: { timesheetId: ts.id },
-        select: { projectId: true, hours: true },
-      });
+        if (matchingEntry) {
+          await tx.timesheetEntry.update({
+            where: { id: matchingEntry.id },
+            data: {
+              hours: round1(matchingEntry.hours + hoursToAdd),
+              notes: parsed.data.notes ?? matchingEntry.notes,
+            },
+          });
+        } else {
+          await tx.timesheetEntry.create({
+            data: {
+              timesheetId: ts.id,
+              projectId: project.id,
+              taskId,
+              workDate,
+              hours: hoursToAdd,
+              billable,
+              costType,
+              notes: parsed.data.notes ?? null,
+            },
+          });
+        }
 
-      const projectTotal = round1(
-        allEntries
-          .filter((e) => e.projectId === project.id)
-          .reduce((sum, e) => sum + e.hours, 0)
-      );
-      const totalHours = round1(allEntries.reduce((sum, e) => sum + e.hours, 0));
+        const allEntries = await tx.timesheetEntry.findMany({
+          where: { timesheetId: ts.id },
+          select: { projectId: true, hours: true },
+        });
 
-      await tx.timesheetProjectApproval.upsert({
-        where: {
-          timesheetId_projectId: {
+        const projectTotal = round1(
+          allEntries
+            .filter((e) => e.projectId === project.id)
+            .reduce((sum, e) => sum + e.hours, 0)
+        );
+        const totalHours = round1(allEntries.reduce((sum, e) => sum + e.hours, 0));
+
+        await tx.timesheetProjectApproval.upsert({
+          where: {
+            timesheetId_projectId: {
+              timesheetId: ts.id,
+              projectId: project.id,
+            },
+          },
+          update: {
+            totalHours: projectTotal,
+            status: "DRAFT",
+            reviewComment: projectSlice?.status === "REJECTED" ? null : undefined,
+          },
+          create: {
             timesheetId: ts.id,
             projectId: project.id,
+            status: "DRAFT",
+            totalHours: projectTotal,
           },
-        },
-        update: {
-          totalHours: projectTotal,
-          status: "DRAFT",
-          reviewComment: projectSlice?.status === "REJECTED" ? null : undefined,
-        },
-        create: {
-          timesheetId: ts.id,
-          projectId: project.id,
-          status: "DRAFT",
-          totalHours: projectTotal,
-        },
-      });
+        });
 
-      const allSlices = await tx.timesheetProjectApproval.findMany({
-        where: { timesheetId: ts.id },
-        select: { status: true },
-      });
-      const overallStatus = deriveOverallTimesheetStatus(
-        allSlices.map((s) => s.status as TimesheetStatus)
-      );
+        const allSlices = await tx.timesheetProjectApproval.findMany({
+          where: { timesheetId: ts.id },
+          select: { status: true },
+        });
+        const overallStatus = deriveOverallTimesheetStatus(
+          allSlices.map((s) => s.status as TimesheetStatus)
+        );
 
-      return tx.timesheet.update({
-        where: { id: ts.id },
-        data: {
-          totalHours,
-          status: overallStatus,
-        },
-        include: timesheetInclude,
-      });
-    });
+        const updated = await tx.timesheet.update({
+          where: { id: ts.id },
+          data: {
+            totalHours,
+            status: overallStatus,
+          },
+          include: timesheetInclude,
+        });
+        return { ok: true as const, updated };
+      },
+      { timeout: 15000, maxWait: 5000 }
+    );
+
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+    const updated = result.updated;
 
     return NextResponse.json({
       timesheet: serializeTimesheet(updated),
