@@ -2,6 +2,12 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "regions": ["sin1"],
+  "crons": [
+    {
+      "path": "/api/v1/cron/reset-demo",
+      "schedule": "0 19 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/api/health",

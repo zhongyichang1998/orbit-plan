@@ -3,11 +3,13 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ShieldCheck } from "lucide-react";
+import { RotateCcw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { ROLE_LABELS, type AuthContextDTO } from "@/types/domain";
+import { isDemoWorkspaceSlug } from "@/lib/demo-accounts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -29,9 +31,12 @@ export function WorkspaceSettingsClient({ auth }: WorkspaceSettingsClientProps) 
       : ""
   );
   const [saving, setSaving] = React.useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = React.useState(false);
+  const [resetting, setResetting] = React.useState(false);
 
   const canManage = auth.permissions.canManageWorkspace;
   const isEnterprise = auth.activeWorkspace.type === "ENTERPRISE";
+  const canResetDemoSandbox = auth.role === "OWNER" && isDemoWorkspaceSlug(auth.activeWorkspace.slug);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,6 +68,27 @@ export function WorkspaceSettingsClient({ auth }: WorkspaceSettingsClientProps) 
       toast.error("网络异常，请重试");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleResetDemoSandbox = async () => {
+    setResetting(true);
+    try {
+      const res = await fetch(`/api/v1/workspaces/${auth.activeWorkspace.id}/reset-demo`, {
+        method: "POST",
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: unknown };
+      if (!res.ok) {
+        toast.error(typeof data.error === "string" ? data.error : "重置失败，请稍后重试");
+        return;
+      }
+      toast.success("演示沙箱已还原为初始状态");
+      setResetDialogOpen(false);
+      router.refresh();
+    } catch {
+      toast.error("网络异常，请重试");
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -197,6 +223,48 @@ export function WorkspaceSettingsClient({ auth }: WorkspaceSettingsClientProps) 
           </div>
         </CardContent>
       </Card>
+
+      {canResetDemoSandbox ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <RotateCcw className="h-4 w-4 text-[var(--primary)]" />
+              演示沙箱维护
+            </CardTitle>
+            <CardDescription>
+              当前为向晓科技演示沙箱空间，系统每天凌晨自动还原初始数据；你也可以随时手动一键重置（不会影响任何真实注册空间）。
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button type="button" variant="outline" onClick={() => setResetDialogOpen(true)}>
+              <RotateCcw className="h-4 w-4" />
+              一键重置演示数据
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <Dialog
+        open={resetDialogOpen}
+        onClose={() => !resetting && setResetDialogOpen(false)}
+        title="确认重置演示数据？"
+        description="该操作不可撤销，但只影响演示沙箱空间"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--muted-foreground)]">
+            将同时清空个人与企业两个演示沙箱内所有试玩改动并重新播种初始数据（孙晓戈 / 钟益昌 / 张博源 /
+            张乾）。真实注册空间与你的登录态不受影响。是否继续？
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setResetDialogOpen(false)} disabled={resetting}>
+              取消
+            </Button>
+            <Button type="button" onClick={handleResetDemoSandbox} disabled={resetting}>
+              {resetting ? "重置中…" : "确认重置"}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

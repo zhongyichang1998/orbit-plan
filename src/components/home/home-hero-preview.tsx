@@ -6,7 +6,6 @@ import { ArrowRight, CheckCircle2, ShieldCheck, Sparkles } from "lucide-react";
 
 interface HomeHeroPreviewProps {
   workspaceHref: string | null;
-  signedInUserName: string | null;
 }
 
 type PreviewViewKey = "owner" | "pmo" | "wbs";
@@ -187,7 +186,7 @@ function WbsPreview() {
   );
 }
 
-export function HomeHeroPreview({ workspaceHref, signedInUserName }: HomeHeroPreviewProps) {
+export function HomeHeroPreview({ workspaceHref }: HomeHeroPreviewProps) {
   const [activeView, setActiveView] = React.useState<PreviewViewKey>("owner");
   const primaryCtaClass =
     "inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-6 text-sm font-medium text-[var(--primary-foreground)] shadow-[var(--shadow-primary)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--primary-hover)] active:scale-[0.98]";
@@ -210,7 +209,7 @@ export function HomeHeroPreview({ workspaceHref, signedInUserName }: HomeHeroPre
       <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
         {workspaceHref ? (
           <Link href={workspaceHref} className={primaryCtaClass}>
-            {signedInUserName ? `${signedInUserName}，立即在线体验` : "立即在线体验"}
+            进入工作台
             <ArrowRight className="h-4 w-4" />
           </Link>
         ) : (

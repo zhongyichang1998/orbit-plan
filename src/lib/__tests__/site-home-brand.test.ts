@@ -61,7 +61,7 @@ describe("SITE_CONFIG（向晓科技统一品牌与官网配置）", () => {
     expect(SITE_CONFIG.productShortName).toBe("星轨");
     expect(SITE_CONFIG.contactEmail).toBe("zhongyichang98@gmail.com");
     expect(SITE_CONFIG.showPublicGuide).toBe(false);
-    expect(SITE_CONFIG.copyright).toBe("© 2027 向晓科技（Xiangxiao Tech）. 保留所有权利.");
+    expect(SITE_CONFIG.copyright).toBe("© 2027 向晓科技（Xiangxiao Tech）· 保留所有权利");
   });
 
   it("下载中心包含 Web / macOS / Windows 三项且桌面端下载位预留结构正确", () => {
@@ -121,7 +121,8 @@ describe("DEMO_ACCOUNTS（v1.4 向晓科技四角色演示人设）", () => {
   });
 
   it("seed.ts 已同步演示公司名、个人空间名与 4 位演示账号显示名", () => {
-    const seedSource = readRepoFile("prisma/seed.ts");
+    // v1.4-2 起播种实现迁至 src/lib/demo-seed-core.ts（prisma/seed.ts 仅为 CLI 薄壳），两处一并核对
+    const seedSource = `${readRepoFile("prisma/seed.ts")}\n${readRepoFile("src/lib/demo-seed-core.ts")}`;
     for (const expected of [
       '"孙晓戈 · 总经理"',
       '"钟益昌 · PMO总监"',

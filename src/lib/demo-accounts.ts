@@ -18,6 +18,14 @@ export interface DemoAccount {
 
 export const DEMO_PASSWORD = "Orbit1234!";
 
+/** 演示沙箱空间白名单（客户端安全，单一事实源）：重置与一键还原只作用于这两个 slug。 */
+export const DEMO_WORKSPACE_SLUGS = ["demo-personal", "orbit-tech-demo"] as const;
+
+export function isDemoWorkspaceSlug(slug: string | null | undefined): boolean {
+  if (!slug) return false;
+  return (DEMO_WORKSPACE_SLUGS as readonly string[]).includes(slug);
+}
+
 const DEMO_ACCOUNT_SEEDS: ReadonlyArray<Omit<DemoAccount, "password" | "loginHref">> = [
   { key: "owner", name: "孙晓戈", roleLabel: "总经理", roleCode: "OWNER", email: "demo@orbitplan.local", hasPersonalSpace: true,
     summary: "聚焦经营结果与投资回报：拍板投不投、看清投多少、及时止损是否接着投（含个人 + 企业双空间）。" },
