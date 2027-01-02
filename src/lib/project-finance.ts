@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { computeProjectEvm, computeProjectLaborCosts } from "@/lib/evm";
 import { dedupeWeeklyAutoSnapshots, formatAutoWeeklySnapshotLabel } from "@/lib/evm-snapshot-utils";
@@ -136,19 +136,20 @@ export async function computeBudgetCapWarnings(
     programId?: string | null;
     additionalBac: number;
     excludeProjectId?: string;
-  }
+  },
+  db: Pick<PrismaClient, "program" | "portfolio" | "budgetLine"> = prisma
 ): Promise<string[]> {
   const warnings: string[] = [];
   const delta = Math.max(0, opts.additionalBac);
   if (delta <= 0 && !opts.portfolioId && !opts.programId) return warnings;
 
   if (opts.programId) {
-    const program = await prisma.program.findFirst({
+    const program = await db.program.findFirst({
       where: { id: opts.programId, workspaceId },
       select: { id: true, name: true, budgetCap: true },
     });
     if (program && program.budgetCap > 0) {
-      const agg = await prisma.budgetLine.aggregate({
+      const agg = await db.budgetLine.aggregate({
         _sum: { plannedAmount: true },
         where: {
           project: {
@@ -170,12 +171,12 @@ export async function computeBudgetCapWarnings(
   }
 
   if (opts.portfolioId) {
-    const portfolio = await prisma.portfolio.findFirst({
+    const portfolio = await db.portfolio.findFirst({
       where: { id: opts.portfolioId, workspaceId },
       select: { id: true, name: true, budgetCap: true },
     });
     if (portfolio && portfolio.budgetCap > 0) {
-      const agg = await prisma.budgetLine.aggregate({
+      const agg = await db.budgetLine.aggregate({
         _sum: { plannedAmount: true },
         where: {
           project: {

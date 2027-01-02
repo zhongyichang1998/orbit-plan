@@ -6,6 +6,7 @@ import { requireApiAuth } from "@/lib/auth";
 import { computeDemandWeightedScore } from "@/lib/ppm";
 import { validateProgramPortfolioHierarchy } from "@/lib/project-finance";
 import { serializeDemandRequest } from "@/lib/serializers";
+import { redactDemandForNonPmo } from "@/lib/ppm-redaction";
 import type { DemandStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -45,9 +46,14 @@ export async function GET(req: NextRequest) {
   if (response) return response;
 
   const statusParam = req.nextUrl.searchParams.get("status");
+  const restrictToOwnDemands =
+    auth.activeWorkspace.type === "ENTERPRISE" && !auth.permissions.canManagePortfolio;
   const where: Prisma.DemandRequestWhereInput = {
     workspaceId: auth.activeWorkspace.id,
   };
+  if (restrictToOwnDemands) {
+    where.requesterId = auth.user.id;
+  }
   if (
     statusParam &&
     ["DRAFT", "SUBMITTED", "REVIEWING", "APPROVED", "REJECTED", "CONVERTED"].includes(statusParam)
@@ -61,7 +67,10 @@ export async function GET(req: NextRequest) {
     orderBy: [{ weightedScore: "desc" }, { createdAt: "desc" }],
   });
 
-  return NextResponse.json({ demands: demands.map(serializeDemandRequest) });
+  const serialized = demands.map(serializeDemandRequest).map((d) =>
+    restrictToOwnDemands ? redactDemandForNonPmo(d) : d
+  );
+  return NextResponse.json({ demands: serialized });
 }
 
 export async function POST(req: NextRequest) {

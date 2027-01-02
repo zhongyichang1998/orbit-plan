@@ -40,6 +40,10 @@ export async function POST(req: NextRequest) {
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
+  if (!auth.permissions.canEditTask) {
+    return NextResponse.json({ error: "只读角色无权登记休假" }, { status: 403 });
+  }
+
   const workspaceId = auth.activeWorkspace.id;
 
   try {

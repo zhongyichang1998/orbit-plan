@@ -38,7 +38,7 @@ interface ProjectWorkspaceTabsProps {
   members: MemberDTO[];
   currentUserId: string;
   deliverables: DeliverableDTO[];
-  financeBundle: ProjectFinanceBundle;
+  financeBundle: ProjectFinanceBundle | null;
   reports: StatusReportDTO[];
   onToggleCriticalPath: () => void;
   onToggleAutoCascade: () => void;
@@ -162,7 +162,7 @@ export function ProjectWorkspaceTabs({
           canApprove={canEditProject}
           onDeliverablesChange={onDeliverablesChange}
         />
-      ) : activeTab === "finance" ? (
+      ) : activeTab === "finance" && canEditProject && financeBundle ? (
         <ProjectFinanceView
           projectId={project.id}
           projectStatus={project.status}
@@ -182,7 +182,8 @@ export function ProjectWorkspaceTabs({
           tasks={tasks}
           raidItems={raidItems}
           reports={reports}
-          evm={financeBundle.evm}
+          evm={canEditProject ? (financeBundle?.evm ?? null) : null}
+          canViewFinance={canEditProject}
           baselineComparison={baselineComparison}
           canCreate={canEditProject}
           onReportsChange={onReportsChange}

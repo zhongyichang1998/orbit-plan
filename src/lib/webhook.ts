@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { lookup as dnsLookup } from "node:dns/promises";
 import type { WebhookEventDef } from "@/types/domain";
 
 export const WEBHOOK_EVENT_CATALOG: WebhookEventDef[] = [
@@ -71,18 +72,29 @@ function isPrivateIpv4(host: string): boolean {
   if (!match) return false;
   const octets = match.slice(1).map((n) => Number.parseInt(n, 10));
   if (octets.some((n) => n < 0 || n > 255)) return true;
-  const [a, b] = octets;
+  const [a, b, c] = octets;
   if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24
+  if (a === 192 && b === 0 && c === 2) return true; // 192.0.2.0/24
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15
+  if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24
+  if (a === 203 && b === 0 && c === 113) return true; // 203.0.113.0/24
+  if (a >= 224) return true; // 多播与保留段 224.0.0.0+
   return false;
 }
 
 function isPrivateIpv6(rawHost: string): boolean {
   const host = rawHost.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "::1" || host === "::" || host === "0:0:0:0:0:0:0:1") return true;
-  if (host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) return true;
+  if (host === "::1" || host === "::" || host === "0:0:0:0:0:0:0:1" || host === "0:0:0:0:0:0:0:0") {
+    return true;
+  }
+  if (/^f[cd]/.test(host)) return true; // 唯一本地 fc00::/7
+  if (/^fe[89ab][0-9a-f]:/.test(host)) return true; // 链路本地 fe80::/10
+  if (/^ff[0-9a-f]{2}:/.test(host)) return true; // 多播 ff00::/8
   if (host.startsWith("::ffff:")) {
     const mapped = host.slice(7);
     if (isPrivateIpv4(mapped)) return true;
@@ -90,6 +102,52 @@ function isPrivateIpv6(rawHost: string): boolean {
     if (/^[0-9a-f]{1,4}:[0-9a-f]{1,4}$/i.test(mapped)) return true;
   }
   return false;
+}
+
+function isIpLiteral(hostname: string): boolean {
+  if (/^\[?[0-9a-f:.]+\]?$/i.test(hostname) && hostname.includes(":")) return true;
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname);
+}
+
+function isPrivateAddress(address: string): boolean {
+  const normalized = address.trim().toLowerCase();
+  if (!normalized) return true;
+  if (normalized.includes(":")) return isPrivateIpv6(normalized);
+  return isPrivateIpv4(normalized);
+}
+
+type WebhookDnsLookup = (
+  hostname: string,
+  options: { all: true }
+) => Promise<Array<{ address: string; family?: number }>>;
+
+export async function validateWebhookUrlWithDns(
+  rawUrl: string,
+  options?: { allowLocal?: boolean; lookupImpl?: WebhookDnsLookup }
+): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const allowLocal = options?.allowLocal ?? false;
+  const base = validateWebhookUrl(rawUrl, { allowLocal });
+  if (!base.ok) return base;
+  if (allowLocal) return base;
+
+  const hostname = new URL(base.url).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (isIpLiteral(hostname)) return base;
+
+  const lookupImpl: WebhookDnsLookup =
+    options?.lookupImpl ?? (dnsLookup as unknown as WebhookDnsLookup);
+  let addresses: Array<{ address: string }>;
+  try {
+    addresses = await lookupImpl(hostname, { all: true });
+  } catch {
+    return { ok: false, error: "目标域名无法解析，已拦截推送" };
+  }
+  if (!Array.isArray(addresses) || addresses.length === 0) {
+    return { ok: false, error: "目标域名无法解析，已拦截推送" };
+  }
+  if (addresses.some((entry) => isPrivateAddress(entry.address))) {
+    return { ok: false, error: "出于安全限制，目标域名解析到了本地或私有网络地址" };
+  }
+  return base;
 }
 
 export function validateWebhookUrl(

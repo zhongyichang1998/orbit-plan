@@ -11,6 +11,7 @@ interface ResourceOrgTabProps {
   departments: DepartmentDTO[];
   jobRoles: JobRoleDTO[];
   canManage: boolean;
+  ratesRedacted?: boolean;
   onOpenDeptDialog: (dept?: DepartmentDTO) => void;
   onDeleteDept: (dept: DepartmentDTO) => void;
   onOpenRoleDialog: (role?: JobRoleDTO) => void;
@@ -21,6 +22,7 @@ export function ResourceOrgTab({
   departments,
   jobRoles,
   canManage,
+  ratesRedacted = false,
   onOpenDeptDialog,
   onDeleteDept,
   onOpenRoleDialog,
@@ -130,7 +132,7 @@ export function ResourceOrgTab({
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-[var(--foreground)]">{role.name}</span>
                     <span className="rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--status-success)]">
-                      ¥{role.hourlyRate}/h
+                      {ratesRedacted ? "—" : `¥${role.hourlyRate}/h`}
                     </span>
                     <span className="text-[11px] text-[var(--muted-foreground)]">
                       {role.memberCount ?? 0} 人

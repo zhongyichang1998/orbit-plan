@@ -4,14 +4,8 @@ import * as React from "react";
 import { Plus, Send, Trash2 } from "lucide-react";
 import { computeDemandRoiPct, computeDemandWeightedScore } from "@/lib/ppm";
 import {
-  PRIORITY_LABELS,
-  type DemandRequestDTO,
-  type DemandRoleEstimateDTO,
-  type JobRoleDTO,
-  type PortfolioDTO,
-  type Priority,
-  type ProgramDTO,
-  type RoleCapacityForecastDTO,
+  PRIORITY_LABELS, type DemandRequestDTO, type DemandRoleEstimateDTO, type JobRoleDTO,
+  type PortfolioDTO, type Priority, type ProgramDTO, type RoleCapacityForecastDTO,
 } from "@/types/domain";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -24,8 +18,8 @@ import { formatCapWarnings } from "@/components/ppm/ppm-formatters";
 interface DemandFormDialogProps {
   open: boolean;
   editingDemand: DemandRequestDTO | null;
-  portfolios: PortfolioDTO[];
-  programs: ProgramDTO[];
+  portfolios: Array<Pick<PortfolioDTO, "id" | "name">>;
+  programs: Array<Pick<ProgramDTO, "id" | "name" | "portfolioId">>;
   jobRoles: JobRoleDTO[];
   forecastByRoleId: Map<string, RoleCapacityForecastDTO>;
   onClose: () => void;
@@ -34,15 +28,7 @@ interface DemandFormDialogProps {
 }
 
 export function DemandFormDialog({
-  open,
-  editingDemand,
-  portfolios,
-  programs,
-  jobRoles,
-  forecastByRoleId,
-  onClose,
-  onRefreshDemands,
-  onFeedback,
+  open, editingDemand, portfolios, programs, jobRoles, forecastByRoleId, onClose, onRefreshDemands, onFeedback,
 }: DemandFormDialogProps) {
   const [dTitle, setDTitle] = React.useState("");
   const [dDesc, setDDesc] = React.useState("");
@@ -70,37 +56,19 @@ export function DemandFormDialog({
       setDProgramId(editingDemand.programId ?? "");
       setDBudget(String(editingDemand.estimatedBudget));
       setDBenefit(String(editingDemand.expectedBenefit));
-      setDRoleEstimates(
-        Array.isArray(editingDemand.roleEstimates)
-          ? editingDemand.roleEstimates.map((r) => ({ ...r }))
-          : []
-      );
-      setDStrategic(editingDemand.strategicScore);
-      setDValue(editingDemand.valueScore);
-      setDUrgency(editingDemand.urgencyScore);
-      setDRisk(editingDemand.riskScore);
+      setDRoleEstimates(Array.isArray(editingDemand.roleEstimates) ? editingDemand.roleEstimates.map((r) => ({ ...r })) : []);
+      setDStrategic(editingDemand.strategicScore); setDValue(editingDemand.valueScore);
+      setDUrgency(editingDemand.urgencyScore); setDRisk(editingDemand.riskScore);
     } else {
-      setDTitle("");
-      setDDesc("");
-      setDBusinessCase("");
-      setDPriority("HIGH");
-      setDPortfolioId(portfolios[0]?.id ?? "");
-      setDProgramId("");
-      setDBudget("300000");
-      setDBenefit("650000");
-      setDRoleEstimates([]);
-      setDStrategic(4);
-      setDValue(4);
-      setDUrgency(3);
-      setDRisk(2);
+      setDTitle(""); setDDesc(""); setDBusinessCase(""); setDPriority("HIGH");
+      setDPortfolioId(portfolios[0]?.id ?? ""); setDProgramId("");
+      setDBudget("300000"); setDBenefit("650000"); setDRoleEstimates([]);
+      setDStrategic(4); setDValue(4); setDUrgency(3); setDRisk(2);
     }
   }, [open, editingDemand, portfolios]);
 
   const liveWeightedScore = computeDemandWeightedScore({
-    strategicScore: dStrategic,
-    valueScore: dValue,
-    urgencyScore: dUrgency,
-    riskScore: dRisk,
+    strategicScore: dStrategic, valueScore: dValue, urgencyScore: dUrgency, riskScore: dRisk,
   });
   const liveRoiPct = computeDemandRoiPct(Number(dBudget), Number(dBenefit));
 
@@ -118,19 +86,11 @@ export function DemandFormDialog({
       );
       const payload = {
         mode: "EDIT" as const,
-        title: dTitle,
-        description: dDesc || null,
-        businessCase: dBusinessCase || null,
-        priority: dPriority,
-        portfolioId: dPortfolioId || null,
-        programId: dProgramId || null,
-        estimatedBudget: Number(dBudget),
-        expectedBenefit: Number(dBenefit),
+        title: dTitle, description: dDesc || null, businessCase: dBusinessCase || null,
+        priority: dPriority, portfolioId: dPortfolioId || null, programId: dProgramId || null,
+        estimatedBudget: Number(dBudget), expectedBenefit: Number(dBenefit),
         roleEstimates: cleanedEstimates,
-        strategicScore: dStrategic,
-        valueScore: dValue,
-        urgencyScore: dUrgency,
-        riskScore: dRisk,
+        strategicScore: dStrategic, valueScore: dValue, urgencyScore: dUrgency, riskScore: dRisk,
       };
       const url = editingDemand
         ? `/api/v1/ppm/demands/${editingDemand.id}`
@@ -197,12 +157,7 @@ export function DemandFormDialog({
       >
         <div className="space-y-1.5">
           <label className="text-xs font-medium">需求标题</label>
-          <Input
-            value={dTitle}
-            onChange={(e) => setDTitle(e.target.value)}
-            required
-            placeholder="例如：智能风控引擎升级"
-          />
+          <Input value={dTitle} onChange={(e) => setDTitle(e.target.value)} required placeholder="例如：智能风控引擎升级" />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
@@ -256,29 +211,17 @@ export function DemandFormDialog({
             <label className="text-xs font-medium">优先级</label>
             <Select value={dPriority} onChange={(e) => setDPriority(e.target.value as Priority)}>
               {(Object.keys(PRIORITY_LABELS) as Priority[]).map((p) => (
-                <option key={p} value={p}>
-                  {PRIORITY_LABELS[p]}
-                </option>
+                <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>
               ))}
             </Select>
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium">预估预算 (¥)</label>
-            <Input
-              type="number"
-              min={0}
-              value={dBudget}
-              onChange={(e) => setDBudget(e.target.value)}
-            />
+            <Input type="number" min={0} value={dBudget} onChange={(e) => setDBudget(e.target.value)} />
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium">预期收益 (¥)</label>
-            <Input
-              type="number"
-              min={0}
-              value={dBenefit}
-              onChange={(e) => setDBenefit(e.target.value)}
-            />
+            <Input type="number" min={0} value={dBenefit} onChange={(e) => setDBenefit(e.target.value)} />
           </div>
         </div>
         <div className="rounded-xl border border-[var(--border)] bg-[var(--muted)]/55 p-3">
@@ -306,9 +249,7 @@ export function DemandFormDialog({
                   className="h-8 text-xs"
                 >
                   {[1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>
-                      {n} 分
-                    </option>
+                    <option key={n} value={n}>{n} 分</option>
                   ))}
                 </Select>
               </label>
@@ -363,9 +304,7 @@ export function DemandFormDialog({
                         className="h-8 min-w-[140px] flex-1 text-xs"
                       >
                         {jobRoles.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.name}
-                          </option>
+                          <option key={r.id} value={r.id}>{r.name}</option>
                         ))}
                       </Select>
                       <Input

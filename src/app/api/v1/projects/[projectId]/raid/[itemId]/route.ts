@@ -6,6 +6,8 @@ import { canMutateProjectTasks } from "@/lib/project-access";
 import { parseOptionalDate, serializeRaidItem } from "@/lib/serializers";
 import { emitGovernanceEvent, getRequestAuditMeta, recordAuditLog } from "@/lib/governance";
 import { validateChangeApprovalTransition } from "@/lib/change-control";
+import { assertWorkspaceMember } from "@/lib/workspace-member";
+import { acquireAdvisoryLock } from "@/lib/db-lock";
 import type { ChangeApprovalStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -99,6 +101,19 @@ export async function PATCH(
       );
     }
 
+    let nextOwnerId: string | null | undefined;
+    if (parsed.data.ownerId !== undefined) {
+      const ownerCheck = await assertWorkspaceMember(
+        auth.activeWorkspace.id,
+        parsed.data.ownerId,
+        "负责人"
+      );
+      if (!ownerCheck.ok) {
+        return NextResponse.json({ error: ownerCheck.error }, { status: ownerCheck.status });
+      }
+      nextOwnerId = ownerCheck.userId;
+    }
+
     let nextChangeStatus: ChangeApprovalStatus | undefined;
     const data: Record<string, unknown> = {
       ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
@@ -109,7 +124,7 @@ export async function PATCH(
       ...(parsed.data.mitigationPlan !== undefined
         ? { mitigationPlan: parsed.data.mitigationPlan }
         : {}),
-      ...(parsed.data.ownerId !== undefined ? { ownerId: parsed.data.ownerId } : {}),
+      ...(nextOwnerId !== undefined ? { ownerId: nextOwnerId } : {}),
       ...(dueDate !== undefined ? { dueDate } : {}),
     };
 
@@ -253,21 +268,30 @@ export async function DELETE(
 
   // AUDIT-P1-04：已提交/已批准/已实施的 CHANGE 变更单，或被预算行/基线引用的 RAID 禁止物理删除；
   // 引用计数复检与删除收进同一事务，防止并发写入引用后被外键 SetNull 静默断链（TOCTOU）
-  const changeApprovalStatus = (existing.changeApprovalStatus ?? "DRAFT") as ChangeApprovalStatus;
-  const changeLocked =
-    existing.type === "CHANGE" &&
-    (changeApprovalStatus === "SUBMITTED" ||
-      changeApprovalStatus === "APPROVED" ||
-      changeApprovalStatus === "IMPLEMENTED");
   const gate = await prisma.$transaction(async (tx) => {
+    await acquireAdvisoryLock(tx, `project_raid:${projectId}`);
+    const freshRow =
+      typeof tx.raidItem?.findFirst === "function"
+        ? await tx.raidItem.findFirst({
+            where: { id: itemId, projectId },
+            select: { type: true, changeApprovalStatus: true },
+          })
+        : existing;
+    const freshType = freshRow?.type ?? existing.type;
+    const freshStatus = (freshRow?.changeApprovalStatus ?? "DRAFT") as ChangeApprovalStatus;
+    const freshLocked =
+      freshType === "CHANGE" &&
+      (freshStatus === "SUBMITTED" ||
+        freshStatus === "APPROVED" ||
+        freshStatus === "IMPLEMENTED");
     const [budgetLineRefCount, baselineRefCount] = await Promise.all([
       tx.budgetLine.count({ where: { changeRaidItemId: itemId } }),
       tx.projectBaseline.count({ where: { changeRaidItemId: itemId } }),
     ]);
-    if (changeLocked || budgetLineRefCount > 0 || baselineRefCount > 0) {
+    if (freshLocked || budgetLineRefCount > 0 || baselineRefCount > 0) {
       const reasons: string[] = [];
-      if (changeLocked) {
-        reasons.push(`变更单审批状态为 ${changeApprovalStatus}，已进入审批/实施环节`);
+      if (freshLocked) {
+        reasons.push(`变更单审批状态为 ${freshStatus}，已进入审批/实施环节`);
       }
       if (budgetLineRefCount > 0) reasons.push(`已被 ${budgetLineRefCount} 条预算行引用`);
       if (baselineRefCount > 0) reasons.push(`已被 ${baselineRefCount} 个计划基线引用`);

@@ -12,6 +12,12 @@ import {
 import { formatUtcDateKey, normalizeWeekStart } from "@/lib/timesheet";
 import { selectTrueLeafTasks } from "@/lib/project-governance";
 import { ResourcesClient } from "@/components/resources/resources-client";
+import {
+  redactAllocationRates,
+  redactJobRoleRates,
+  redactProfileRates,
+  shouldRedactResourceRates,
+} from "@/lib/resource-redaction";
 import type { ProjectStatus, TimesheetStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +31,7 @@ export default async function ResourcesPage() {
   }
 
   const workspaceId = auth.activeWorkspace.id;
+  const redactRates = shouldRedactResourceRates(auth);
 
   const [
     members,
@@ -60,7 +67,7 @@ export default async function ResourcesPage() {
     prisma.jobRole.findMany({
       where: { workspaceId },
       include: { _count: { select: { resourceProfiles: true } } },
-      orderBy: [{ hourlyRate: "desc" }, { name: "asc" }],
+      orderBy: redactRates ? [{ name: "asc" }] : [{ hourlyRate: "desc" }, { name: "asc" }],
     }),
     prisma.resourceAllocation.findMany({
       where: {
@@ -129,10 +136,17 @@ export default async function ResourcesPage() {
 
   const profileMap = new Map(rawProfiles.map((p) => [p.userId, p]));
   const profiles = members.map((m) =>
-    serializeResourceProfile(
-      { workspaceId: m.workspaceId, userId: m.userId, user: m.user },
-      profileMap.get(m.userId) ?? null
+    redactProfileRates(
+      serializeResourceProfile(
+        { workspaceId: m.workspaceId, userId: m.userId, user: m.user },
+        profileMap.get(m.userId) ?? null
+      ),
+      redactRates
     )
+  );
+  const serializedJobRoles = jobRoles.map((r) => redactJobRoleRates(serializeJobRole(r), redactRates));
+  const serializedAllocations = allocations.map((a) =>
+    redactAllocationRates(serializeAllocation(a), redactRates)
   );
 
   const wbsTaskOverlays = selectTrueLeafTasks(wbsTasksRaw)
@@ -171,8 +185,8 @@ export default async function ResourcesPage() {
     <ResourcesClient
       initialProfiles={profiles}
       initialDepartments={departments.map(serializeDepartment)}
-      initialJobRoles={jobRoles.map(serializeJobRole)}
-      initialAllocations={allocations.map(serializeAllocation)}
+      initialJobRoles={serializedJobRoles}
+      initialAllocations={serializedAllocations}
       initialHolidays={holidaysRaw.map(serializeWorkspaceHoliday)}
       initialTimeOffs={timeOffsRaw.map(serializeUserTimeOff)}
       wbsTaskOverlays={wbsTaskOverlays}
@@ -183,6 +197,7 @@ export default async function ResourcesPage() {
       canEditTask={auth.permissions.canEditTask}
       canManage={auth.permissions.canManagePortfolio}
       canAllocate={auth.permissions.canCreateProject}
+      ratesRedacted={redactRates}
     />
   );
 }

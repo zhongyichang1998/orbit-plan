@@ -88,6 +88,10 @@ export async function GET(req: NextRequest) {
         ? prisma.demandRequest.findMany({
             where: {
               workspaceId,
+              ...(auth.activeWorkspace.type === "ENTERPRISE" &&
+              !auth.permissions.canManagePortfolio
+                ? { requesterId: auth.user.id }
+                : {}),
               OR: [
                 { code: { contains: query, mode: "insensitive" } },
                 { title: { contains: query, mode: "insensitive" } },

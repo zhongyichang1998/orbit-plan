@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { serializePortfolio } from "@/lib/serializers";
+import { assertWorkspaceMember } from "@/lib/workspace-member";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,13 @@ const createPortfolioSchema = z.object({
 export async function GET() {
   const { auth, response } = await requireApiAuth();
   if (response) return response;
+
+  if (auth.activeWorkspace.type === "ENTERPRISE" && !auth.permissions.canManagePortfolio) {
+    return NextResponse.json(
+      { error: "仅 PMO 及以上角色可查看组合与项目群财务总览" },
+      { status: 403 }
+    );
+  }
 
   const portfolios = await prisma.portfolio.findMany({
     where: { workspaceId: auth.activeWorkspace.id },
@@ -53,6 +61,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    let ownerId: string | null = auth.user.id;
+    if (parsed.data.ownerId !== undefined) {
+      const ownerCheck = await assertWorkspaceMember(
+        auth.activeWorkspace.id,
+        parsed.data.ownerId,
+        "负责人"
+      );
+      if (!ownerCheck.ok) {
+        return NextResponse.json({ error: ownerCheck.error }, { status: ownerCheck.status });
+      }
+      ownerId = ownerCheck.userId;
+    }
+
     const code = parsed.data.code.toUpperCase();
     const created = await prisma.portfolio.create({
       data: {
@@ -63,7 +84,7 @@ export async function POST(req: NextRequest) {
         strategicTheme: parsed.data.strategicTheme || null,
         status: parsed.data.status,
         ragStatus: parsed.data.ragStatus,
-        ownerId: parsed.data.ownerId || auth.user.id,
+        ownerId,
         fiscalYear: parsed.data.fiscalYear,
         budgetCap: parsed.data.budgetCap,
       },

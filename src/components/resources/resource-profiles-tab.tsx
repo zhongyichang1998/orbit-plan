@@ -10,12 +10,14 @@ import { Card } from "@/components/ui/card";
 interface ResourceProfilesTabProps {
   profiles: ResourceProfileDTO[];
   canManage: boolean;
+  ratesRedacted?: boolean;
   onEditProfile: (profile: ResourceProfileDTO) => void;
 }
 
 export function ResourceProfilesTab({
   profiles,
   canManage,
+  ratesRedacted = false,
   onEditProfile,
 }: ResourceProfilesTabProps) {
   return (
@@ -60,17 +62,21 @@ export function ResourceProfilesTab({
                   )}
                 </td>
                 <td className="px-4 py-3.5">
-                  <div className="flex items-center gap-1.5 text-xs font-medium tabular-nums text-[var(--foreground)]">
-                    <span>¥{p.effectiveHourlyRate}/h</span>
-                    {p.hourlyRateOverride !== null ? (
-                      <Badge
-                        variant="neutral"
-                        className="border border-[var(--primary)]/25 bg-[var(--secondary)] text-[10px] text-[var(--secondary-foreground)]"
-                      >
-                        覆盖
-                      </Badge>
-                    ) : null}
-                  </div>
+                  {ratesRedacted ? (
+                    <span className="text-xs text-[var(--muted-foreground)]">—</span>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-xs font-medium tabular-nums text-[var(--foreground)]">
+                      <span>¥{p.effectiveHourlyRate}/h</span>
+                      {p.hourlyRateOverride !== null ? (
+                        <Badge
+                          variant="neutral"
+                          className="border border-[var(--primary)]/25 bg-[var(--secondary)] text-[10px] text-[var(--secondary-foreground)]"
+                        >
+                          覆盖
+                        </Badge>
+                      ) : null}
+                    </div>
+                  )}
                 </td>
                 <td className="px-4 py-3.5 text-xs tabular-nums text-[var(--foreground)]">
                   {p.weeklyCapacityHours}h / 周

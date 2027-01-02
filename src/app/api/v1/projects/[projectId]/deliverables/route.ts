@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { canManageProject, canMutateProjectTasks } from "@/lib/project-access";
 import { parseOptionalDate, serializeDeliverable } from "@/lib/serializers";
+import { assertWorkspaceMember } from "@/lib/workspace-member";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,21 @@ const createDeliverableSchema = z.object({
     .default("NOT_STARTED"),
   ownerId: z.string().nullable().optional(),
   dueDate: z.string().nullable().optional(),
-  artifactUrl: z.string().trim().url("请输入有效的 URL 地址").nullable().optional().or(z.literal("")),
+  artifactUrl: z
+    .string()
+    .trim()
+    .url("请输入有效的 URL 地址")
+    .refine((value) => {
+      try {
+        const protocol = new URL(value).protocol;
+        return protocol === "http:" || protocol === "https:";
+      } catch {
+        return false;
+      }
+    }, "交付物链接仅支持 http:// 或 https:// 协议")
+    .nullable()
+    .optional()
+    .or(z.literal("")),
   notes: z.string().trim().max(2000).nullable().optional(),
 });
 
@@ -99,6 +114,19 @@ export async function POST(
       }
     }
 
+    let ownerId: string | null = auth.user.id;
+    if (parsed.data.ownerId !== undefined) {
+      const ownerCheck = await assertWorkspaceMember(
+        auth.activeWorkspace.id,
+        parsed.data.ownerId,
+        "负责人"
+      );
+      if (!ownerCheck.ok) {
+        return NextResponse.json({ error: ownerCheck.error }, { status: ownerCheck.status });
+      }
+      ownerId = ownerCheck.userId;
+    }
+
     const dueDate = parseOptionalDate(parsed.data.dueDate);
     const created = await prisma.deliverable.create({
       data: {
@@ -108,7 +136,7 @@ export async function POST(
         category: parsed.data.category,
         version: parsed.data.version,
         status: parsed.data.status,
-        ownerId: parsed.data.ownerId ?? auth.user.id,
+        ownerId,
         dueDate: dueDate === undefined ? null : dueDate,
         submittedAt: parsed.data.status === "SUBMITTED" ? new Date() : null,
         artifactUrl: parsed.data.artifactUrl ? parsed.data.artifactUrl : null,

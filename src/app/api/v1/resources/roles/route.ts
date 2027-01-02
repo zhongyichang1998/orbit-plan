@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { serializeJobRole } from "@/lib/serializers";
+import { redactJobRoleRates, shouldRedactResourceRates } from "@/lib/resource-redaction";
 
 export const dynamic = "force-dynamic";
 
@@ -18,13 +19,20 @@ export async function GET() {
   const { auth, response } = await requireApiAuth();
   if (response) return response;
 
+  const redactRates = shouldRedactResourceRates(auth);
   const roles = await prisma.jobRole.findMany({
     where: { workspaceId: auth.activeWorkspace.id },
     include: { _count: { select: { resourceProfiles: true } } },
-    orderBy: [{ hourlyRate: "desc" }, { name: "asc" }],
+    orderBy: redactRates ? [{ name: "asc" }] : [{ hourlyRate: "desc" }, { name: "asc" }],
   });
 
-  return NextResponse.json({ roles: roles.map(serializeJobRole) });
+  const serialized = roles
+    .map(serializeJobRole)
+    .map((role) => redactJobRoleRates(role, redactRates));
+  return NextResponse.json({
+    roles: serialized,
+    ...(redactRates ? { ratesRedacted: true } : {}),
+  });
 }
 
 export async function POST(req: NextRequest) {

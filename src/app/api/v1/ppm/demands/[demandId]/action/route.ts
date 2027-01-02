@@ -3,34 +3,18 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { validateDemandTransition } from "@/lib/ppm";
-import { buildTemplateTasks } from "@/lib/project-templates";
-import {
-  computeBudgetCapWarnings,
-  validateProgramPortfolioHierarchy,
-} from "@/lib/project-finance";
-import { ensureProjectMember } from "@/lib/project-access";
-import {
-  evaluateBudgetCapGate,
-  resolveInitialAutoScheduleDates,
-} from "@/lib/project-governance";
-import { parseOptionalDate, serializeDemandRequest, serializeProject } from "@/lib/serializers";
-import { recalculateProjectRollups } from "@/lib/wbs-rollup";
+import { computeBudgetCapWarnings } from "@/lib/project-finance";
+import { evaluateBudgetCapGate } from "@/lib/project-governance";
+import { serializeDemandRequest, serializeProject } from "@/lib/serializers";
 import {
   emitGovernanceEvent,
   getRequestAuditMeta,
   getWorkspaceManagerUserIds,
 } from "@/lib/governance";
+import { convertDemandToProject, demandInclude } from "@/lib/demand-convert";
 import type { DemandStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
-
-const demandInclude = {
-  requester: { select: { id: true, name: true, email: true } },
-  reviewer: { select: { id: true, name: true, email: true } },
-  portfolio: { select: { id: true, code: true, name: true } },
-  program: { select: { id: true, code: true, name: true } },
-  convertedProject: { select: { id: true, code: true, name: true } },
-};
 
 const actionSchema = z.object({
   action: z.enum(["SUBMIT", "START_REVIEW", "APPROVE", "REJECT", "CONVERT"]),
@@ -85,254 +69,30 @@ export async function POST(
     }
 
     if (action === "CONVERT") {
-      const startDate = parseOptionalDate(parsed.data.startDate) ?? new Date();
-      const endDate = parseOptionalDate(parsed.data.endDate);
-      if (!endDate) {
-        return NextResponse.json(
-          { error: "转立项必须指定计划结束日期（用于计算项目 SPI 进度绩效）" },
-          { status: 400 }
-        );
-      }
-      if (endDate.getTime() < startDate.getTime()) {
-        return NextResponse.json({ error: "计划结束日期不能早于启动日期" }, { status: 400 });
-      }
-
-      const ownerId = parsed.data.ownerId?.trim();
-      if (!ownerId) {
-        return NextResponse.json(
-          { error: "转立项必须明确指派项目经理（负责人）" },
-          { status: 400 }
-        );
-      }
-      const ownerMember = await prisma.workspaceMember.findUnique({
-        where: { workspaceId_userId: { workspaceId, userId: ownerId } },
-        select: { userId: true },
-      });
-      if (!ownerMember) {
-        return NextResponse.json({ error: "所选项目经理不是当前工作空间成员" }, { status: 400 });
-      }
-
-      const hierarchy = await validateProgramPortfolioHierarchy(
+      const converted = await convertDemandToProject({
+        auth,
         workspaceId,
-        existing.portfolioId,
-        existing.programId
-      );
-      if (!hierarchy.ok) {
-        return NextResponse.json({ error: hierarchy.error }, { status: 400 });
-      }
-
-      const year = new Date().getUTCFullYear();
-      let projectCode = parsed.data.projectCode?.toUpperCase();
-      if (!projectCode) {
-        const existingCodes = await prisma.project.findMany({
-          where: { workspaceId },
-          select: { code: true },
-        });
-        let maxNum = 0;
-        const re = new RegExp(`^PRJ-${year}-(\\d+)$`, "i");
-        for (const row of existingCodes) {
-          const m = row.code.match(re);
-          if (m) {
-            const n = Number.parseInt(m[1], 10);
-            if (n > maxNum) maxNum = n;
-          }
-        }
-        projectCode = `PRJ-${year}-${String(maxNum + 1).padStart(3, "0")}`;
-      }
-
-      const duplicate = await prisma.project.findUnique({
-        where: { workspaceId_code: { workspaceId, code: projectCode } },
-        select: { id: true },
+        existing,
+        payload: parsed.data,
+        reviewNotes,
+        auditMeta: getRequestAuditMeta(req),
       });
-      if (duplicate) {
-        return NextResponse.json({ error: `项目编号 ${projectCode} 已存在` }, { status: 409 });
-      }
-
-      const budgetCapWarnings = await computeBudgetCapWarnings(workspaceId, {
-        portfolioId: hierarchy.portfolioId,
-        programId: hierarchy.programId,
-        additionalBac: existing.estimatedBudget,
-      });
-      const capGate = evaluateBudgetCapGate(
-        budgetCapWarnings,
-        parsed.data.budgetCapOverrideReason
-      );
-      if (!capGate.ok) {
+      if (!converted.ok) {
         return NextResponse.json(
           {
-            code: capGate.code,
-            error: capGate.error,
-            budgetCapWarnings: capGate.budgetCapWarnings,
+            error: converted.error,
+            ...(converted.code ? { code: converted.code } : {}),
+            ...(converted.budgetCapWarnings !== undefined
+              ? { budgetCapWarnings: converted.budgetCapWarnings }
+              : {}),
           },
-          { status: capGate.status }
+          { status: converted.status }
         );
       }
-
-      const autoScheduleDates = resolveInitialAutoScheduleDates(
-        true,
-        parsed.data.autoScheduleDates
-      );
-
-      const result = await prisma.$transaction(async (tx) => {
-        const createdProject = await tx.project.create({
-          data: {
-            workspaceId,
-            portfolioId: hierarchy.portfolioId,
-            programId: hierarchy.programId,
-            code: projectCode,
-            name: parsed.data.projectName || existing.title,
-            description: existing.description || existing.businessCase || null,
-            status: "PLANNING",
-            ragStatus: "GREEN",
-            priority: existing.priority,
-            ownerId,
-            startDate,
-            endDate,
-            autoScheduleDates,
-            autoLaborCosting: true,
-            progress: 0,
-          },
-        });
-
-        await ensureProjectMember(tx, createdProject.id, ownerId, "PM");
-
-        const templateNodes = buildTemplateTasks(parsed.data.template, startDate);
-        for (let i = 0; i < templateNodes.length; i += 1) {
-          const node = templateNodes[i];
-          const parent = await tx.wbsTask.create({
-            data: {
-              projectId: createdProject.id,
-              parentId: null,
-              wbsCode: String(i + 1),
-              sortOrder: i + 1,
-              title: node.title,
-              description: node.description ?? null,
-              type: node.type,
-              status: node.status ?? "TODO",
-              priority: node.priority ?? "MEDIUM",
-              assigneeId: null,
-              startDate: node.startDate,
-              endDate: node.endDate,
-              estimatedHours: node.estimatedHours,
-              progress: 0,
-            },
-          });
-
-          for (let j = 0; j < node.children.length; j += 1) {
-            const child = node.children[j];
-            await tx.wbsTask.create({
-              data: {
-                projectId: createdProject.id,
-                parentId: parent.id,
-                wbsCode: `${i + 1}.${j + 1}`,
-                sortOrder: j + 1,
-                title: child.title,
-                description: child.description ?? null,
-                type: child.type,
-                status: child.status ?? "TODO",
-                priority: child.priority ?? "MEDIUM",
-                assigneeId: null,
-                startDate: child.startDate,
-                endDate: child.endDate,
-                estimatedHours: child.estimatedHours,
-                progress: 0,
-              },
-            });
-          }
-        }
-
-        if (templateNodes.length > 0) {
-          await recalculateProjectRollups(tx, createdProject.id);
-        }
-
-        if (existing.estimatedBudget > 0) {
-          await tx.budgetLine.create({
-            data: {
-              projectId: createdProject.id,
-              name: "立项初始总预算",
-              type: "OPEX",
-              category: "LABOR",
-              plannedAmount: existing.estimatedBudget,
-              notes: `由需求 ${existing.code} 一键转立项自动生成`,
-            },
-          });
-        }
-
-        const updatedDemand = await tx.demandRequest.update({
-          where: { id: existing.id },
-          data: {
-            status: "CONVERTED",
-            convertedProjectId: createdProject.id,
-            reviewerId: auth.user.id,
-            reviewNotes: reviewNotes?.trim() || existing.reviewNotes,
-          },
-          include: demandInclude,
-        });
-
-        const freshProject = await tx.project.findUniqueOrThrow({
-          where: { id: createdProject.id },
-          include: {
-            owner: { select: { id: true, name: true, email: true } },
-            portfolio: { select: { id: true, code: true, name: true } },
-            program: { select: { id: true, code: true, name: true } },
-            sourceDemand: { select: { id: true } },
-            tasks: { select: { type: true, status: true } },
-          },
-        });
-
-        return { updatedDemand, freshProject };
-      });
-
-      await emitGovernanceEvent({
-        audit: {
-          workspaceId,
-          actorId: auth.user.id,
-          action: "DEMAND_CONVERTED",
-          entityType: "DEMAND",
-          entityId: result.updatedDemand.id,
-          entityLabel: `${result.updatedDemand.code} → ${result.freshProject.code}`,
-          summary: `需求「${result.updatedDemand.title}」一键立项转化为项目 ${result.freshProject.code}${capGate.overrideReason ? `（超帽特批：${capGate.overrideReason}）` : ""}`,
-          metadata: {
-            demandCode: result.updatedDemand.code,
-            projectId: result.freshProject.id,
-            projectCode: result.freshProject.code,
-            ownerId,
-            template: parsed.data.template,
-            autoScheduleDates,
-            budgetCapWarnings,
-            budgetCapOverrideReason: capGate.overrideReason,
-          },
-          ...getRequestAuditMeta(req),
-        },
-        ...(result.updatedDemand.requesterId
-          ? {
-              notification: {
-                recipientIds: [result.updatedDemand.requesterId],
-                type: "DEMAND_REVIEWED" as const,
-                title: `需求 ${result.updatedDemand.code} 已立项为项目 ${result.freshProject.code}`,
-                body: `项目「${result.freshProject.name}」及初始 WBS/预算已就绪。`,
-                linkUrl: `/projects/${result.freshProject.id}`,
-                entityType: "PROJECT",
-                entityId: result.freshProject.id,
-              },
-            }
-          : {}),
-        webhook: {
-          event: "demand.converted",
-          data: {
-            demandId: result.updatedDemand.id,
-            demandCode: result.updatedDemand.code,
-            projectId: result.freshProject.id,
-            projectCode: result.freshProject.code,
-            projectName: result.freshProject.name,
-          },
-        },
-      });
-
       return NextResponse.json({
-        demand: serializeDemandRequest(result.updatedDemand),
-        project: serializeProject(result.freshProject),
-        budgetCapWarnings,
+        demand: serializeDemandRequest(converted.demand),
+        project: serializeProject(converted.project),
+        budgetCapWarnings: converted.budgetCapWarnings,
       });
     }
 

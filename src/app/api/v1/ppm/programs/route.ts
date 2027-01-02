@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { parseOptionalDate, serializeProgram } from "@/lib/serializers";
+import { assertWorkspaceMember } from "@/lib/workspace-member";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,13 @@ const createProgramSchema = z.object({
 export async function GET() {
   const { auth, response } = await requireApiAuth();
   if (response) return response;
+
+  if (auth.activeWorkspace.type === "ENTERPRISE" && !auth.permissions.canManagePortfolio) {
+    return NextResponse.json(
+      { error: "仅 PMO 及以上角色可查看组合与项目群财务总览" },
+      { status: 403 }
+    );
+  }
 
   const programs = await prisma.program.findMany({
     where: { workspaceId: auth.activeWorkspace.id },
@@ -65,6 +73,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    let managerId: string | null = auth.user.id;
+    if (parsed.data.managerId !== undefined) {
+      const managerCheck = await assertWorkspaceMember(
+        auth.activeWorkspace.id,
+        parsed.data.managerId,
+        "负责人"
+      );
+      if (!managerCheck.ok) {
+        return NextResponse.json({ error: managerCheck.error }, { status: managerCheck.status });
+      }
+      managerId = managerCheck.userId;
+    }
+
     const startDate = parseOptionalDate(parsed.data.startDate);
     const endDate = parseOptionalDate(parsed.data.endDate);
     const created = await prisma.program.create({
@@ -76,7 +97,7 @@ export async function POST(req: NextRequest) {
         description: parsed.data.description || null,
         status: parsed.data.status,
         ragStatus: parsed.data.ragStatus,
-        managerId: parsed.data.managerId || auth.user.id,
+        managerId,
         budgetCap: parsed.data.budgetCap,
         startDate: startDate === undefined ? null : startDate,
         endDate: endDate === undefined ? null : endDate,

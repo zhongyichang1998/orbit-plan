@@ -7,6 +7,11 @@ import {
   serializeJobRole,
   serializeResourceProfile,
 } from "@/lib/serializers";
+import {
+  redactJobRoleRates,
+  redactProfileRates,
+  shouldRedactResourceRates,
+} from "@/lib/resource-redaction";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +31,7 @@ export async function GET() {
   if (response) return response;
 
   const workspaceId = auth.activeWorkspace.id;
+  const redactRates = shouldRedactResourceRates(auth);
 
   const [members, rawProfiles, departments, jobRoles] = await Promise.all([
     prisma.workspaceMember.findMany({
@@ -50,22 +56,27 @@ export async function GET() {
     prisma.jobRole.findMany({
       where: { workspaceId },
       include: { _count: { select: { resourceProfiles: true } } },
-      orderBy: [{ hourlyRate: "desc" }, { name: "asc" }],
+      orderBy: redactRates ? [{ name: "asc" }] : [{ hourlyRate: "desc" }, { name: "asc" }],
     }),
   ]);
 
   const profileMap = new Map(rawProfiles.map((p) => [p.userId, p]));
-  const profiles = members.map((m) =>
-    serializeResourceProfile(
-      { workspaceId: m.workspaceId, userId: m.userId, user: m.user },
-      profileMap.get(m.userId) ?? null
+  const profiles = members
+    .map((m) =>
+      serializeResourceProfile(
+        { workspaceId: m.workspaceId, userId: m.userId, user: m.user },
+        profileMap.get(m.userId) ?? null
+      )
     )
-  );
+    .map((profile) => redactProfileRates(profile, redactRates));
 
   return NextResponse.json({
     profiles,
     departments: departments.map(serializeDepartment),
-    jobRoles: jobRoles.map(serializeJobRole),
+    jobRoles: jobRoles
+      .map(serializeJobRole)
+      .map((role) => redactJobRoleRates(role, redactRates)),
+    ...(redactRates ? { ratesRedacted: true } : {}),
   });
 }
 

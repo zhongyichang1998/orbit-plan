@@ -15,6 +15,7 @@ import {
   serializeWorkspaceHoliday,
 } from "@/lib/serializers";
 import { loadProjectFinanceBundle } from "@/lib/project-finance";
+import { redactBaselineBudgetForNonManager, redactStatusReportForNonManager } from "@/lib/ppm-redaction";
 import { evaluateProjectManageAccess } from "@/lib/project-governance";
 import { computeTaskEffortSummary } from "@/lib/timesheet";
 import { compareWbsCodes } from "@/lib/wbs";
@@ -78,6 +79,19 @@ export default async function ProjectDetailPage({
 
   if (!project) notFound();
 
+  const viewerProjectMembership = await prisma.projectMember.findUnique({
+    where: { projectId_userId: { projectId, userId: auth.user.id } },
+    select: { role: true },
+  });
+  const canManageThisProject = evaluateProjectManageAccess({
+    workspaceType: auth.activeWorkspace.type,
+    canManagePortfolio: auth.permissions.canManagePortfolio,
+    canEditTask: auth.permissions.canEditTask,
+    userId: auth.user.id,
+    projectOwnerId: project.ownerId,
+    projectMemberRole: viewerProjectMembership?.role ?? null,
+  }).ok;
+
   const [
     members,
     projectMembers,
@@ -89,7 +103,6 @@ export default async function ProjectDetailPage({
     deliverables,
     reports,
     timesheetEntries,
-    financeBundle,
     programMilestonesRaw,
     workspaceHolidaysRaw,
     userTimeOffsRaw,
@@ -172,7 +185,6 @@ export default async function ProjectDetailPage({
         },
       },
     }),
-    loadProjectFinanceBundle(workspaceId, projectId, { ensureWeeklySnapshot: true }),
     project.programId
       ? prisma.wbsTask.findMany({
           where: {
@@ -246,26 +258,30 @@ export default async function ProjectDetailPage({
     project.ownerId === auth.user.id ||
     Boolean(myProjectMembership);
 
-  const canManageThisProject = evaluateProjectManageAccess({
-    workspaceType: auth.activeWorkspace.type,
-    canManagePortfolio: auth.permissions.canManagePortfolio,
-    canEditTask: auth.permissions.canEditTask,
-    userId: auth.user.id,
-    projectOwnerId: project.ownerId,
-    projectMemberRole: myProjectMembership?.role ?? null,
-  }).ok;
+  // 仅项目管理者加载完整财务并触发周 EVM 快照写库；其余角色不序列化假零值 EVM（financeBundle 为 null）
+  const financeBundle = canManageThisProject
+    ? await loadProjectFinanceBundle(workspaceId, projectId, { ensureWeeklySnapshot: true })
+    : null;
+  const serializedBaselines = baselines.map(serializeBaseline);
+  const initialBaselines = canManageThisProject
+    ? serializedBaselines
+    : serializedBaselines.map(redactBaselineBudgetForNonManager);
+  const serializedReports = reports.map(serializeStatusReport);
+  const initialReports = canManageThisProject
+    ? serializedReports
+    : serializedReports.map(redactStatusReportForNonManager);
 
   return (
     <ProjectWorkspace
       initialProject={serializeProject(project)}
       initialTasks={sortedTasks}
       initialDependencies={dependencies.map(serializeDependency)}
-      initialBaselines={baselines.map(serializeBaseline)}
+      initialBaselines={initialBaselines}
       initialRaidItems={raidItems.map(serializeRaidItem)}
       initialDeliverables={deliverables.map(serializeDeliverable)}
-      initialReports={reports.map(serializeStatusReport)}
+      initialReports={initialReports}
       effortSummary={effortSummary}
-      financeBundle={financeBundle!}
+      financeBundle={financeBundle}
       programMilestones={programMilestones}
       workspaceHolidays={workspaceHolidaysRaw.map(serializeWorkspaceHoliday)}
       userTimeOffs={userTimeOffsRaw.map(serializeUserTimeOff)}

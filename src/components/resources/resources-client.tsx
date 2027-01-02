@@ -50,23 +50,14 @@ interface ResourcesClientProps {
   canEditTask?: boolean;
   canManage: boolean;
   canAllocate: boolean;
+  ratesRedacted?: boolean;
 }
 
 export function ResourcesClient({
-  initialProfiles,
-  initialDepartments,
-  initialJobRoles,
-  initialAllocations,
-  initialHolidays = [],
-  initialTimeOffs = [],
-  wbsTaskOverlays = [],
-  timesheetOverlays = [],
-  projects,
-  initialWeekAnchor,
-  currentUserId = "",
-  canEditTask = true,
-  canManage,
-  canAllocate,
+  initialProfiles, initialDepartments, initialJobRoles, initialAllocations,
+  initialHolidays = [], initialTimeOffs = [], wbsTaskOverlays = [], timesheetOverlays = [],
+  projects, initialWeekAnchor, currentUserId = "", canEditTask = true,
+  canManage, canAllocate, ratesRedacted = false,
 }: ResourcesClientProps) {
   const [activeTab, setActiveTab] = React.useState<ResourceTab>("heatmap");
   const [heatmapLayer, setHeatmapLayer] = React.useState<HeatmapLayer>("combined");
@@ -90,11 +81,7 @@ export function ResourcesClient({
   const [queueAssigneeMap, setQueueAssigneeMap] = React.useState<Record<string, string>>({});
   const [busyAllocId, setBusyAllocId] = React.useState<string | null>(null);
 
-  const [selectedCell, setSelectedCell] = React.useState<{
-    row: ResourceHeatmapRowDTO;
-    cell: CapacityCellDTO;
-  } | null>(null);
-
+  const [selectedCell, setSelectedCell] = React.useState<{ row: ResourceHeatmapRowDTO; cell: CapacityCellDTO } | null>(null);
   const [allocModalOpen, setAllocModalOpen] = React.useState(false);
   const [allocSeed, setAllocSeed] = React.useState<{ userId?: string; startKey?: string }>({});
   const [editingProfile, setEditingProfile] = React.useState<ResourceProfileDTO | null>(null);
@@ -106,7 +93,6 @@ export function ResourcesClient({
   const showNotice = React.useCallback((type: "ok" | "err", text: string) => {
     setFeedback({ type, text });
   }, []);
-
   const clearFeedback = React.useCallback(() => setFeedback(null), []);
 
   const filteredProfiles = React.useMemo(() => {
@@ -114,7 +100,6 @@ export function ResourcesClient({
     if (deptFilter === "UNASSIGNED") return profiles.filter((p) => !p.departmentId);
     return profiles.filter((p) => p.departmentId === deptFilter);
   }, [profiles, deptFilter]);
-
   const weeks = React.useMemo(() => buildWeekBuckets(weekAnchor, 6), [weekAnchor]);
   const heatmap = React.useMemo(
     () =>
@@ -137,13 +122,10 @@ export function ResourcesClient({
   }, [selectedCell, heatmap]);
 
   const pendingQueue = React.useMemo(
-    () => allocations.filter((a) => a.status === "PROPOSED" || !a.userId),
-    [allocations]
-  );
+    () => allocations.filter((a) => a.status === "PROPOSED" || !a.userId), [allocations]);
 
   const openAllocModal = (userId?: string, startKey?: string) => {
-    setAllocSeed({ userId, startKey });
-    setAllocModalOpen(true);
+    setAllocSeed({ userId, startKey }); setAllocModalOpen(true);
   };
 
   const refreshOrgLists = async () => {
@@ -313,6 +295,7 @@ export function ResourcesClient({
         <ResourceProfilesTab
           profiles={profiles}
           canManage={canManage}
+          ratesRedacted={ratesRedacted}
           onEditProfile={setEditingProfile}
         />
       ) : null}
@@ -322,6 +305,7 @@ export function ResourcesClient({
           departments={departments}
           jobRoles={jobRoles}
           canManage={canManage}
+          ratesRedacted={ratesRedacted}
           onOpenDeptDialog={(dept) => {
             setEditingDept(dept ?? null);
             setDeptDialogOpen(true);

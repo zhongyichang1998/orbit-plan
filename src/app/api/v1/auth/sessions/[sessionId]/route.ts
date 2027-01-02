@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { clearSessionCookie, requireApiAuth } from "@/lib/auth";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
+import { isDemoUserEmail } from "@/lib/demo-accounts";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,14 @@ export async function DELETE(
   if (response) return response;
 
   const { sessionId } = await context.params;
+  if (
+    isDemoUserEmail(auth.user.email) &&
+    process.env.ALLOW_DEMO_PASSWORD_CHANGE !== "1" &&
+    sessionId !== auth.sessionId
+  ) {
+    return NextResponse.json({ error: "公开演示账号不支持注销其他访客会话" }, { status: 403 });
+  }
+
   const existing = await prisma.session.findFirst({
     where: {
       id: sessionId,

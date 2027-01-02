@@ -32,6 +32,7 @@ const projectFindManyMock = vi.fn();
 
 const txMock = {
   project: {
+    findMany: (...args: unknown[]) => projectFindManyMock(...args),
     update: (...args: unknown[]) => projectUpdateMock(...args),
     findUniqueOrThrow: (...args: unknown[]) => projectFindUniqueOrThrowMock(...args),
   },
@@ -40,9 +41,22 @@ const txMock = {
     updateMany: vi.fn().mockResolvedValue({ count: 0 }),
   },
   wbsTask: {
-    findMany: vi.fn().mockResolvedValue([]),
+    findMany: (...args: unknown[]) => wbsTaskFindManyMock(...args),
     update: vi.fn(),
   },
+  workspace: {
+    findUnique: (...args: unknown[]) => workspaceFindUniqueMock(...args),
+  },
+  workspaceMember: {
+    findUnique: (...args: unknown[]) => workspaceMemberFindUniqueMock(...args),
+  },
+  projectMember: {
+    findMany: (...args: unknown[]) => projectMemberFindManyMock(...args),
+  },
+  timesheet: {
+    findUnique: (...args: unknown[]) => timesheetFindUniqueMock(...args),
+  },
+  $executeRaw: vi.fn().mockResolvedValue(1),
 };
 
 vi.mock("@/lib/auth", () => ({

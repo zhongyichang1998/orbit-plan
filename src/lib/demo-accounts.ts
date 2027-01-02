@@ -43,6 +43,13 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = DEMO_ACCOUNT_SEEDS.map((see
   loginHref: `/login?demo=${seed.key}`,
 }));
 
+export function isDemoUserEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  return DEMO_ACCOUNTS.some((account) => account.email.toLowerCase() === normalized);
+}
+
 export function findDemoAccount(key: DemoAccountKey): DemoAccount {
   return DEMO_ACCOUNTS.find((account) => account.key === key) ?? DEMO_ACCOUNTS[0];
 }

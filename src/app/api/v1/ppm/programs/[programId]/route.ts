@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { parseOptionalDate, serializeProgram } from "@/lib/serializers";
+import { assertWorkspaceMember } from "@/lib/workspace-member";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,19 @@ export async function PATCH(
       }
     }
 
+    let nextManagerId: string | null | undefined;
+    if (parsed.data.managerId !== undefined) {
+      const managerCheck = await assertWorkspaceMember(
+        auth.activeWorkspace.id,
+        parsed.data.managerId,
+        "负责人"
+      );
+      if (!managerCheck.ok) {
+        return NextResponse.json({ error: managerCheck.error }, { status: managerCheck.status });
+      }
+      nextManagerId = managerCheck.userId;
+    }
+
     const startDate = parseOptionalDate(parsed.data.startDate);
     const endDate = parseOptionalDate(parsed.data.endDate);
     const updated = await prisma.$transaction(async (tx) => {
@@ -77,7 +91,7 @@ export async function PATCH(
           ...(parsed.data.ragOverrideReason !== undefined
             ? { ragOverrideReason: parsed.data.ragOverrideReason || null }
             : {}),
-          ...(parsed.data.managerId !== undefined ? { managerId: parsed.data.managerId || null } : {}),
+          ...(nextManagerId !== undefined ? { managerId: nextManagerId } : {}),
           ...(parsed.data.budgetCap !== undefined ? { budgetCap: parsed.data.budgetCap } : {}),
           ...(startDate !== undefined ? { startDate } : {}),
           ...(endDate !== undefined ? { endDate } : {}),

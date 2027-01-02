@@ -30,6 +30,10 @@ export async function GET(
   if (response) return response;
 
   const { projectId } = await context.params;
+  const access = await canManageProject(auth, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
+  }
   const bundle = await loadProjectFinanceBundle(auth.activeWorkspace.id, projectId);
   if (!bundle) {
     return NextResponse.json({ error: "项目不存在或无权访问" }, { status: 404 });

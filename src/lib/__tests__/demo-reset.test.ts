@@ -55,6 +55,7 @@ const state = vi.hoisted(() => {
   // Workspace 允许 updateMany（解除关账锁），但绝不允许被 deleteMany
   tx.workspace = {
     deleteMany: forbiddenDeleteMany,
+    findMany: async (args: unknown) => workspaceFindMany(args),
     updateMany: async (args: unknown) => {
       sequence.push("update:workspace");
       workspaceUpdateCalls.push(args);
@@ -409,7 +410,7 @@ describe("POST /api/v1/workspaces/[workspaceId]/reset-demo", () => {
       error: expect.stringContaining("重置过于频繁"),
     });
     expect(state.rateLimitShared).toHaveBeenCalledWith(
-      "demo_reset:ws-personal",
+      "demo_reset:global",
       expect.objectContaining({ limit: 2, windowMs: 300000 })
     );
     expect(state.deleteCalls).toHaveLength(0);

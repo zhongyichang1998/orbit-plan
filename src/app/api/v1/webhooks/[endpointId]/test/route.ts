@@ -2,11 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
-import {
-  deliverWebhookTest,
-  getRequestAuditMeta,
-  recordAuditLog,
-} from "@/lib/governance";
+import { deliverWebhookTest } from "@/lib/webhook-delivery";
+import { getRequestAuditMeta, recordAuditLog } from "@/lib/governance";
+import { checkRateLimitShared } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +23,23 @@ export async function POST(
     return NextResponse.json(
       { error: "仅管理员或所有者可测试 Webhook 端点" },
       { status: 403 }
+    );
+  }
+
+  const rate = await checkRateLimitShared(
+    `webhook_test:${auth.activeWorkspace.id}:${auth.user.id}`,
+    { limit: 10, windowMs: 5 * 60 * 1000 }
+  );
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: `Webhook 测试过于频繁，请 ${rate.retryAfterSeconds} 秒后再试` },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rate.retryAfterSeconds),
+          "Cache-Control": "no-store",
+        },
+      }
     );
   }
 

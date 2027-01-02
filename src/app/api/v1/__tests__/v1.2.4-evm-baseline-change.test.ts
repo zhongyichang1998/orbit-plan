@@ -59,10 +59,15 @@ vi.mock("@/lib/wbs-rollup", () => ({
 
 const txMock = {
   projectBaseline: {
+    findFirst: (...args: unknown[]) => projectBaselineFindFirstMock(...args),
     updateMany: (...args: unknown[]) => projectBaselineUpdateManyMock(...args),
     create: (...args: unknown[]) => projectBaselineCreateMock(...args),
     findMany: (...args: unknown[]) => projectBaselineFindManyMock(...args),
     update: (...args: unknown[]) => projectBaselineUpdateMock(...args),
+  },
+  raidItem: {
+    findFirst: (...args: unknown[]) => raidItemFindFirstMock(...args),
+    update: (...args: unknown[]) => raidItemUpdateMock(...args),
   },
   wbsTask: {
     findMany: (...args: unknown[]) => wbsTaskFindManyMock(...args),

@@ -291,7 +291,9 @@ export function ProjectWorkspaceHeader({
               },
               { value: "deliverables", label: "交付物", icon: FileCheck2, badge: deliverablesCount },
               { value: "reports", label: "周报", icon: FileText, badge: reportsCount },
-              { value: "finance", label: "财务与 EVM", icon: Wallet },
+              ...(canEditProject
+                ? [{ value: "finance" as const, label: "财务与 EVM", icon: Wallet }]
+                : []),
             ]}
           />
 

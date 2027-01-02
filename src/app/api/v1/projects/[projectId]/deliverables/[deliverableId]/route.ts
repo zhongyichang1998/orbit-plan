@@ -5,6 +5,7 @@ import { requireApiAuth } from "@/lib/auth";
 import { canManageProject, canMutateProjectTasks } from "@/lib/project-access";
 import { getRequestAuditMeta, recordAuditLog } from "@/lib/governance";
 import { parseOptionalDate, serializeDeliverable } from "@/lib/serializers";
+import { assertWorkspaceMember } from "@/lib/workspace-member";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,21 @@ const updateDeliverableSchema = z.object({
     .optional(),
   ownerId: z.string().nullable().optional(),
   dueDate: z.string().nullable().optional(),
-  artifactUrl: z.string().trim().url("请输入有效的 URL 地址").nullable().optional().or(z.literal("")),
+  artifactUrl: z
+    .string()
+    .trim()
+    .url("请输入有效的 URL 地址")
+    .refine((value) => {
+      try {
+        const protocol = new URL(value).protocol;
+        return protocol === "http:" || protocol === "https:";
+      } catch {
+        return false;
+      }
+    }, "交付物链接仅支持 http:// 或 https:// 协议")
+    .nullable()
+    .optional()
+    .or(z.literal("")),
   notes: z.string().trim().max(2000).nullable().optional(),
 });
 
@@ -96,6 +111,19 @@ export async function PATCH(
       }
     }
 
+    let nextOwnerId: string | null | undefined;
+    if (parsed.data.ownerId !== undefined) {
+      const ownerCheck = await assertWorkspaceMember(
+        auth.activeWorkspace.id,
+        parsed.data.ownerId,
+        "负责人"
+      );
+      if (!ownerCheck.ok) {
+        return NextResponse.json({ error: ownerCheck.error }, { status: ownerCheck.status });
+      }
+      nextOwnerId = ownerCheck.userId;
+    }
+
     const dueDate = parseOptionalDate(parsed.data.dueDate);
     const updated = await prisma.deliverable.update({
       where: { id: deliverableId },
@@ -110,7 +138,7 @@ export async function PATCH(
               ...(parsed.data.status === "SUBMITTED" ? { submittedAt: new Date() } : {}),
             }
           : {}),
-        ...(parsed.data.ownerId !== undefined ? { ownerId: parsed.data.ownerId } : {}),
+        ...(nextOwnerId !== undefined ? { ownerId: nextOwnerId } : {}),
         ...(dueDate !== undefined ? { dueDate } : {}),
         ...(parsed.data.artifactUrl !== undefined
           ? { artifactUrl: parsed.data.artifactUrl ? parsed.data.artifactUrl : null }
