@@ -68,7 +68,7 @@ test.describe("Timesheets Split Approval, Anti-Self-Approval, REOPEN & Resource 
       );
       expect(selfApprove.status()).toBe(403);
 
-      // Determine which project PM (陈浩) owns (PRJ-2026-001 vs PRJ-2026-002)
+      // Determine which project PM (张博源) owns (PRJ-2026-001 vs PRJ-2026-002)
       const pmProjDetail = (await (
         await pm.context.request.get(`${BASE_URL}/api/v1/projects/${projA}`)
       ).json()) as { project: { ownerId: string | null } };
