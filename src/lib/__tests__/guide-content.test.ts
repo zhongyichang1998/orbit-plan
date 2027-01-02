@@ -140,7 +140,11 @@ describe("DEMO_ACCOUNTS（与 prisma/seed.ts 演示账号对齐）", () => {
   });
 
   it("角色称呼与 v1.4 向晓科技演示人设对齐且与 seed 邮箱一致", () => {
-    const seedSource = fs.readFileSync(path.resolve(process.cwd(), "prisma/seed.ts"), "utf8");
+    // v1.4-2 起播种实现迁至 src/lib/demo-seed-core.ts（prisma/seed.ts 仅为 CLI 薄壳），两处一并核对
+    const seedSource = [
+      fs.readFileSync(path.resolve(process.cwd(), "prisma/seed.ts"), "utf8"),
+      fs.readFileSync(path.resolve(process.cwd(), "src/lib/demo-seed-core.ts"), "utf8"),
+    ].join("\n");
     const byKey = Object.fromEntries(DEMO_ACCOUNTS.map((account) => [account.key, account]));
     expect(byKey.owner.name).toBe("孙晓戈");
     expect(byKey.owner.roleLabel).toBe("总经理");

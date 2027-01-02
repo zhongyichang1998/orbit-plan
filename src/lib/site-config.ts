@@ -56,5 +56,5 @@ export const SITE_CONFIG: SiteConfig = {
       href: null,
     },
   ],
-  copyright: "© 2027 向晓科技（Xiangxiao Tech）. 保留所有权利.",
+  copyright: "© 2027 向晓科技（Xiangxiao Tech）· 保留所有权利",
 };
