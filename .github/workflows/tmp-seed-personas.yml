@@ -1,0 +1,50 @@
+name: TMP seed persona sync
+
+on:
+  push:
+    branches:
+      - feat/v1.4-official-website-and-xiangxiao-brand
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    if: ${{ !contains(github.event.head_commit.message, '[seed-sync-done]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/v1.4-official-website-and-xiangxiao-brand
+      - name: Apply persona display-name sync and remove this workflow
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('prisma/seed.ts')
+          s = p.read_text(encoding='utf-8')
+          repls = [
+            ('"张明 · 演示账号"', '"孙晓戈 · 总经理"'),
+            ('"林悦 · PMO总监"', '"钟益昌 · PMO总监"'),
+            ('"陈浩 · 项目经理"', '"张博源 · 项目经理"'),
+            ('"苏然 · 研发工程师"', '"张乾 · 研发工程师"'),
+            ('"张明的个人空间"', '"孙晓戈的个人空间"'),
+            ('"星轨科技（演示企业）"', '"向晓科技（演示企业）"'),
+            ('entityLabel: "张明 · 上周工时"', 'entityLabel: "孙晓戈 · 上周工时"'),
+            ('批准张明上周 40h', '批准孙晓戈上周 40h'),
+            ('将林悦的工作空间权限', '将钟益昌的工作空间权限'),
+            ('苏然提交了本周工时单', '张乾提交了本周工时单'),
+            ('陈浩发布了 PRJ-2026-001', '张博源发布了 PRJ-2026-001'),
+          ]
+          for old, new in repls:
+            assert old in s, old
+            s = s.replace(old, new)
+          assert '张明' not in s and '林悦' not in s and '陈浩' not in s and '苏然' not in s
+          p.write_text(s, encoding='utf-8')
+          PY
+          rm .github/workflows/tmp-seed-personas.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add prisma/seed.ts
+          git add -u .github/workflows/tmp-seed-personas.yml
+          git commit -m "chore(v1.4): sync prisma seed persona display names [seed-sync-done]"
+          git push
