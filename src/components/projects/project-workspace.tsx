@@ -75,10 +75,14 @@ export function ProjectWorkspace({
   const [editDrawerOpen, setEditDrawerOpen] = React.useState(false);
   const [templateImportOpen, setTemplateImportOpen] = React.useState(false);
   const [aiWbsOpen, setAiWbsOpen] = React.useState(false);
-  const [activeTab, setActiveTab] = React.useState<WorkspaceTab>(initialTab ?? "wbs");
+  const [activeTab, setActiveTab] = React.useState<WorkspaceTab>(
+    () => (initialTab === "finance" && !canEditProject ? "wbs" : initialTab ?? "wbs")
+  );
   const [collapsedIds, setCollapsedIds] = React.useState<Set<string>>(() => new Set());
   const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(initialTaskId);
-  React.useEffect(() => { if (initialTab) setActiveTab(initialTab); }, [initialTab]);
+  React.useEffect(() => {
+    if (initialTab) setActiveTab(initialTab === "finance" && !canEditProject ? "wbs" : initialTab);
+  }, [initialTab, canEditProject]);
   React.useEffect(() => { if (initialTaskId) setSelectedTaskId(initialTaskId); }, [initialTaskId]);
   const [showCriticalPath, setShowCriticalPath] = React.useState(true);
   const [autoCascade, setAutoCascade] = React.useState(true);
@@ -132,6 +136,7 @@ export function ProjectWorkspace({
   };
 
   const refreshProjectAnalytics = React.useCallback(async () => {
+    if (!canEditProject) return;
     try {
       const res = await fetch(`/api/v1/projects/${project.id}/finance`);
       if (!res.ok) return;
@@ -142,7 +147,7 @@ export function ProjectWorkspace({
     } catch {
       // Keep last known snapshot silently on transient network glitches
     }
-  }, [project.id]);
+  }, [project.id, canEditProject]);
 
   React.useEffect(() => {
     if ((activeTab === "finance" || activeTab === "reports") && analyticsDirtyRef.current) void refreshProjectAnalytics();

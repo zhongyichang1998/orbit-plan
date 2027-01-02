@@ -5,9 +5,18 @@ import { loadWorkspacePpmOverview } from "@/lib/project-finance";
 import { computeRoleCapacityForecast } from "@/lib/resource-capacity";
 import {
   serializeAllocation,
+  serializeDemandRequest,
   serializeJobRole,
   serializeResourceProfile,
 } from "@/lib/serializers";
+import {
+  redactAllocationRates,
+  redactJobRoleRates,
+  redactProfileRates,
+  shouldRedactResourceRates,
+} from "@/lib/resource-redaction";
+import { createEmptyExecutiveSummary, redactDemandForNonPmo } from "@/lib/ppm-redaction";
+import { demandInclude } from "@/lib/demand-convert";
 import { PortfoliosClient } from "@/components/ppm/portfolios-client";
 
 export const dynamic = "force-dynamic";
@@ -24,13 +33,36 @@ export default async function PortfoliosPage({
     redirect("/my-day");
   }
 
-  const { tab, demandId, filter } = await searchParams;
-  const initialTab =
-    demandId || tab === "demands" ? "demands" : tab === "manage" ? "manage" : "cockpit";
-  const workspaceId = auth.activeWorkspace.id;
+  const canManagePortfolio = auth.permissions.canManagePortfolio;
+  if (!canManagePortfolio && !auth.permissions.canEditTask) {
+    redirect("/dashboard");
+  }
 
-  const [overview, membersRaw, jobRolesRaw, profilesRaw, allocationsRaw, holidaysRaw, timeOffsRaw] = await Promise.all([
-    loadWorkspacePpmOverview(workspaceId),
+  const { tab, demandId, filter } = await searchParams;
+  const requestedTab =
+    demandId || tab === "demands" ? "demands" : tab === "manage" ? "manage" : "cockpit";
+  const initialTab = canManagePortfolio ? requestedTab : "demands";
+  const workspaceId = auth.activeWorkspace.id;
+  const redactRates = shouldRedactResourceRates(auth);
+
+  const [
+    overview,
+    ownDemandsRaw,
+    membersRaw,
+    jobRolesRaw,
+    profilesRaw,
+    allocationsRaw,
+    holidaysRaw,
+    timeOffsRaw,
+  ] = await Promise.all([
+    canManagePortfolio ? loadWorkspacePpmOverview(workspaceId) : Promise.resolve(null),
+    canManagePortfolio
+      ? Promise.resolve([])
+      : prisma.demandRequest.findMany({
+          where: { workspaceId, requesterId: auth.user.id },
+          include: demandInclude,
+          orderBy: [{ weightedScore: "desc" }, { createdAt: "desc" }],
+        }),
     prisma.workspaceMember.findMany({
       where: { workspaceId },
       include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
@@ -39,7 +71,7 @@ export default async function PortfoliosPage({
     prisma.jobRole.findMany({
       where: { workspaceId },
       include: { _count: { select: { resourceProfiles: true } } },
-      orderBy: [{ hourlyRate: "desc" }, { name: "asc" }],
+      orderBy: canManagePortfolio ? [{ hourlyRate: "desc" }, { name: "asc" }] : { name: "asc" },
     }),
     prisma.resourceProfile.findMany({
       where: { workspaceId },
@@ -71,28 +103,37 @@ export default async function PortfoliosPage({
 
   const profileMap = new Map(profilesRaw.map((p) => [p.userId, p]));
   const profiles = membersRaw.map((m) =>
-    serializeResourceProfile(
-      { workspaceId: m.workspaceId, userId: m.userId, user: m.user },
-      profileMap.get(m.userId) ?? null
+    redactProfileRates(
+      serializeResourceProfile(
+        { workspaceId: m.workspaceId, userId: m.userId, user: m.user },
+        profileMap.get(m.userId) ?? null
+      ),
+      redactRates
     )
   );
-  const jobRoles = jobRolesRaw.map(serializeJobRole);
+  const jobRoles = jobRolesRaw.map((r) => redactJobRoleRates(serializeJobRole(r), redactRates));
+  const allocations = allocationsRaw.map((a) =>
+    redactAllocationRates(serializeAllocation(a), redactRates)
+  );
   const roleCapacityForecast = computeRoleCapacityForecast(
     profiles,
-    allocationsRaw.map(serializeAllocation),
+    allocations,
     jobRoles,
     new Date(),
     12,
     { holidays: holidaysRaw, timeOffs: timeOffsRaw }
   );
+  const demands = overview
+    ? overview.demands
+    : ownDemandsRaw.map(serializeDemandRequest).map(redactDemandForNonPmo);
 
   return (
     <PortfoliosClient
-      initialSummary={overview.summary}
-      initialPortfolios={overview.portfolios}
-      initialPrograms={overview.programs}
-      initialDemands={overview.demands}
-      projectFinancials={overview.projectFinancials}
+      initialSummary={overview ? overview.summary : createEmptyExecutiveSummary()}
+      initialPortfolios={overview ? overview.portfolios : []}
+      initialPrograms={overview ? overview.programs : []}
+      initialDemands={demands}
+      projectFinancials={overview ? overview.projectFinancials : []}
       jobRoles={jobRoles}
       roleCapacityForecast={roleCapacityForecast}
       members={membersRaw.map((m) => ({
@@ -105,9 +146,9 @@ export default async function PortfoliosPage({
       }))}
       currentUserId={auth.user.id}
       canCreateDemand={auth.permissions.canEditTask}
-      canManagePortfolio={auth.permissions.canManagePortfolio}
+      canManagePortfolio={canManagePortfolio}
       initialTab={initialTab}
-      initialKillOnly={filter === "kill"}
+      initialKillOnly={canManagePortfolio && filter === "kill"}
     />
   );
 }

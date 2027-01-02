@@ -52,7 +52,16 @@ class DemandConvertAbortError extends Error {
 }
 
 const CONFLICT_ERROR = "该需求已转立项或状态已变更，请刷新后重试";
+const DUPLICATE_PROJECT_CODE_ERROR = "项目编号已存在，请刷新或更换编号后重试";
 const STATUS_APPROVED: DemandStatus = "APPROVED";
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "P2002"
+  );
+}
 
 export async function convertDemandToProject(params: {
   auth: AuthContextDTO;
@@ -216,6 +225,9 @@ export async function convertDemandToProject(params: {
     };
   } catch (error) {
     if (error instanceof DemandConvertAbortError) return { ok: false, ...error.outcome };
+    if (isUniqueConstraintError(error)) {
+      return { ok: false, status: 409, error: DUPLICATE_PROJECT_CODE_ERROR };
+    }
     throw error;
   }
 }

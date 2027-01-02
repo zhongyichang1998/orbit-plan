@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/auth";
 import { canManageProject } from "@/lib/project-access";
 import { serializeBaseline } from "@/lib/serializers";
+import { redactBaselineBudgetForNonManager } from "@/lib/ppm-redaction";
 import { emitGovernanceEvent, getRequestAuditMeta } from "@/lib/governance";
 import {
   assertChangeApprovedForGovernance,
@@ -61,7 +62,7 @@ export async function GET(
   const manage = await canManageProject(auth, projectId);
   const redactBudget = !manage.ok;
   const serialized = baselines.map(serializeBaseline).map((b) =>
-    redactBudget ? { ...b, bacSnapshot: null, budgetSnapshots: [] } : b
+    redactBudget ? redactBaselineBudgetForNonManager(b) : b
   );
 
   return NextResponse.json({ baselines: serialized });

@@ -57,10 +57,13 @@ export function PortfoliosClient({
   initialKillOnly = false,
 }: PortfoliosClientProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = React.useState<PpmTab>(initialTab);
+  const [activeTab, setActiveTab] = React.useState<PpmTab>(
+    canManagePortfolio ? initialTab : "demands"
+  );
   React.useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
+    setActiveTab(canManagePortfolio ? initialTab : "demands");
+  }, [initialTab, canManagePortfolio]);
+  const visibleTab: PpmTab = canManagePortfolio ? activeTab : "demands";
   const [portfolios, setPortfolios] = React.useState<PortfolioDTO[]>(initialPortfolios);
   const [programs, setPrograms] = React.useState<ProgramDTO[]>(initialPrograms);
   const [demands, setDemands] = React.useState<DemandRequestDTO[]>(initialDemands);
@@ -181,6 +184,10 @@ export function PortfoliosClient({
   };
 
   const refreshPpmLists = async () => {
+    if (!canManagePortfolio) {
+      router.refresh();
+      return;
+    }
     const [ptfRes, prgRes] = await Promise.all([
       fetch("/api/v1/ppm/portfolios"),
       fetch("/api/v1/ppm/programs"),
@@ -230,11 +237,12 @@ export function PortfoliosClient({
   return (
     <div className="space-y-[var(--density-gap)]">
       <PortfolioHeaderBar
-        activeTab={activeTab}
+        activeTab={visibleTab}
         onTabChange={setActiveTab}
         pendingDemandCount={pendingDemandCount}
         portfolioCount={portfolios.length}
         canCreateDemand={canCreateDemand}
+        canManagePortfolio={canManagePortfolio}
         onCreateDemand={() => {
           setEditingDemand(null);
           setDemandModalOpen(true);
@@ -242,7 +250,7 @@ export function PortfoliosClient({
       />
 
       {/* Tab 1: Executive Cockpit */}
-      {activeTab === "cockpit" ? (
+      {visibleTab === "cockpit" ? (
         <PortfolioCockpitTab
           summary={initialSummary}
           activeProjectFinancials={activeProjectFinancials}
@@ -260,7 +268,7 @@ export function PortfoliosClient({
       ) : null}
 
       {/* Tab 2: Demand Intake & Scoring */}
-      {activeTab === "demands" ? (
+      {visibleTab === "demands" ? (
         <DemandIntakeTab
           demands={demands}
           demandFilter={demandFilter}
@@ -282,7 +290,7 @@ export function PortfoliosClient({
       ) : null}
 
       {/* Tab 3: Portfolios & Programs CRUD */}
-      {activeTab === "manage" ? (
+      {visibleTab === "manage" ? (
         <PortfolioManageTab
           portfolios={portfolios}
           programs={programs}

@@ -111,7 +111,7 @@ export async function POST(
             workspaceId,
             fallback: existing,
           });
-          const freshCheck = await validateProjectScoped(fresh);
+          const freshCheck = await validateProjectScoped(fresh, tx);
           if (!freshCheck.ok) return freshCheck;
           const freshSlice = freshCheck.slice;
           const updated = await applyProjectScopedTimesheetActionTx(tx, {

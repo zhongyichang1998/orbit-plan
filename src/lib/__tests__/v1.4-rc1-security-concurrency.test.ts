@@ -766,6 +766,58 @@ describe("V14-P0-04 / P0-05 / P1-06 并发事务建议锁", () => {
     );
   });
 
+  it("需求 CONVERT 遇项目编号唯一冲突 P2002 映射为 409", async () => {
+    authed(makeAuth({ role: "PMO", userId: "u-pmo" }));
+    state.models.demandRequest.findFirst.mockResolvedValue({
+      id: "d-2",
+      workspaceId: "ws-ent",
+      code: "DMD-002",
+      title: "并发立项需求",
+      description: null,
+      businessCase: null,
+      status: "APPROVED",
+      priority: "HIGH",
+      requesterId: "u-2",
+      reviewerId: null,
+      portfolioId: null,
+      programId: null,
+      estimatedBudget: 5000,
+      expectedBenefit: 0,
+      strategicScore: 3,
+      valueScore: 3,
+      urgencyScore: 3,
+      riskScore: 3,
+      weightedScore: 3,
+      reviewNotes: null,
+      roleEstimates: [],
+      convertedProjectId: null,
+      createdAt: new Date("2027-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2027-01-01T00:00:00.000Z"),
+    });
+    state.models.workspaceMember.findUnique.mockResolvedValue({ userId: "u-owner" });
+    state.models.project.findMany.mockResolvedValue([]);
+    state.models.project.findUnique.mockResolvedValue(null);
+    state.provisionProjectFromDemand.mockRejectedValue(
+      Object.assign(new Error("Unique constraint failed on the fields: (`code`)"), {
+        code: "P2002",
+      })
+    );
+
+    const res = await demandActionPost(
+      jsonRequest("http://localhost/api/v1/ppm/demands/d-2/action", "POST", {
+        action: "CONVERT",
+        ownerId: "u-owner",
+        endDate: "2027-06-30",
+        template: "WATERFALL",
+        projectName: "并发冲突项目",
+      }),
+      { params: Promise.resolve({ demandId: "d-2" }) }
+    );
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("项目编号已存在，请刷新或更换编号后重试");
+    expect(state.models.demandRequest.updateMany).not.toHaveBeenCalled();
+  });
+
   it("末位 OWNER 移除在事务内加锁后统计数量并拒绝（400）", async () => {
     authed(makeAuth({ role: "OWNER", userId: "u-owner" }));
     state.models.workspaceMember.findUnique.mockResolvedValue({

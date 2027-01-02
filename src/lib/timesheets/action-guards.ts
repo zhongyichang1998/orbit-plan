@@ -56,6 +56,27 @@ export async function reloadActionSheetInTx(
   return fresh ?? params.fallback;
 }
 
+type TxProjectMemberDelegate = {
+  findUnique?: (args: unknown) => Promise<{ role: string | null } | null>;
+};
+
+/** 事务内优先复用传入的 tx.projectMember 查询，避免占用第二条数据库连接；缺失时回退 prisma。 */
+async function lookupProjectMemberRole(
+  tx: unknown,
+  projectId: string,
+  userId: string
+): Promise<string | null> {
+  const scoped = (tx as { projectMember?: TxProjectMemberDelegate } | null | undefined)
+    ?.projectMember;
+  const args = { where: { projectId_userId: { projectId, userId } }, select: { role: true } };
+  if (scoped && scoped.findUnique) {
+    const membership = await scoped.findUnique(args);
+    return membership?.role ?? null;
+  }
+  const membership = await prisma.projectMember.findUnique(args);
+  return membership?.role ?? null;
+}
+
 export function createProjectScopedValidator(params: {
   auth: AuthContextDTO;
   action: string;
@@ -67,7 +88,7 @@ export function createProjectScopedValidator(params: {
   const isPmoPlus = auth.permissions.canManagePortfolio;
   const closedGate = buildClosedGate(financialClosedThrough);
 
-  return async (sheet: ActionSheet) => {
+  return async (sheet: ActionSheet, tx?: unknown) => {
     const slice = sheet.projectApprovals.find((pa) => pa.projectId === projectId);
     if (!slice) {
       return { ok: false as const, status: 404, error: "未找到该项目的工时审批分片" };
@@ -87,11 +108,7 @@ export function createProjectScopedValidator(params: {
     const isProjectOwner = slice.project.ownerId === auth.user.id;
     let projectMemberRole: string | null = null;
     if (auth.activeWorkspace.type === "ENTERPRISE" && !isPmoPlus && !isProjectOwner) {
-      const membership = await prisma.projectMember.findUnique({
-        where: { projectId_userId: { projectId, userId: auth.user.id } },
-        select: { role: true },
-      });
-      projectMemberRole = membership?.role ?? null;
+      projectMemberRole = await lookupProjectMemberRole(tx, projectId, auth.user.id);
     }
     const isOwner = sheet.userId === auth.user.id;
     const canApproveSlice = canApproveProjectTimesheet({

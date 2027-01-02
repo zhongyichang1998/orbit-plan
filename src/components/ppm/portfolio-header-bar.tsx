@@ -12,6 +12,7 @@ interface PortfolioHeaderBarProps {
   pendingDemandCount: number;
   portfolioCount: number;
   canCreateDemand: boolean;
+  canManagePortfolio: boolean;
   onCreateDemand: () => void;
 }
 
@@ -21,6 +22,7 @@ export function PortfolioHeaderBar({
   pendingDemandCount,
   portfolioCount,
   canCreateDemand,
+  canManagePortfolio,
   onCreateDemand,
 }: PortfolioHeaderBarProps) {
   return (
@@ -62,7 +64,9 @@ export function PortfolioHeaderBar({
         value={activeTab}
         onChange={onTabChange}
         items={[
-          { value: "cockpit", label: "高管驾驶舱", icon: PieChart },
+          ...(canManagePortfolio
+            ? [{ value: "cockpit" as const, label: "高管驾驶舱", icon: PieChart }]
+            : []),
           {
             value: "demands",
             label: "需求池与立项评审",
@@ -70,12 +74,9 @@ export function PortfolioHeaderBar({
             badge: pendingDemandCount,
             badgeTone: "danger",
           },
-          {
-            value: "manage",
-            label: "组合与项目群管理",
-            icon: Layers,
-            badge: portfolioCount,
-          },
+          ...(canManagePortfolio
+            ? [{ value: "manage" as const, label: "组合与项目群管理", icon: Layers, badge: portfolioCount }]
+            : []),
         ]}
       />
     </>

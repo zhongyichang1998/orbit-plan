@@ -6,6 +6,7 @@ import { requireApiAuth } from "@/lib/auth";
 import { computeDemandWeightedScore } from "@/lib/ppm";
 import { validateProgramPortfolioHierarchy } from "@/lib/project-finance";
 import { serializeDemandRequest } from "@/lib/serializers";
+import { redactDemandForNonPmo } from "@/lib/ppm-redaction";
 import type { DemandStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -67,16 +68,7 @@ export async function GET(req: NextRequest) {
   });
 
   const serialized = demands.map(serializeDemandRequest).map((d) =>
-    restrictToOwnDemands
-      ? {
-          ...d,
-          reviewerStrategicScore: null,
-          reviewerValueScore: null,
-          reviewerUrgencyScore: null,
-          reviewerRiskScore: null,
-          reviewerWeightedScore: null,
-        }
-      : d
+    restrictToOwnDemands ? redactDemandForNonPmo(d) : d
   );
   return NextResponse.json({ demands: serialized });
 }
